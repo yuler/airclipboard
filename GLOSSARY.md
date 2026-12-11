@@ -35,3 +35,15 @@ _Avoid_: Agent, worker, background app
 **Pairing URI**:
 The `airclip://pair` URI encoded in a pairing QR code carrying the Master Secret, Relay URL, and optional Direct Endpoint hints.
 _Avoid_: Invite link, join URL, config string
+
+**UI Shell**:
+A thin native desktop front end (such as the macOS menu bar app) that displays and controls the Headless Daemon without owning any sync, encryption, or pairing logic.
+_Avoid_: Client, frontend, GUI app
+
+**Recent Payloads**:
+The last few decrypted Clipboard Payloads held only in the Headless Daemon's memory, lost on restart and never persisted.
+_Avoid_: History, clipboard history, log
+
+**Paused**:
+A daemon state in which local clipboard changes are no longer sent automatically, while incoming Clipboard Payloads and manual push or pull still work.
+_Avoid_: Offline, disabled, muted
