@@ -9,6 +9,26 @@ Decisions for the first iOS client, extending [ARCHITECTURE.md §6](./ARCHITECTU
 - **Leave**: Settings offers Leave (delete the local Master Secret and return to unpaired). The phone offers no Re-key; a lost phone is handled by Re-keying from a desktop and pairing the remaining devices again.
 - **Direct Endpoint discovery**: Candidates are the Pairing URI `d=` hints plus addresses cached from an mDNS `_airclip._tcp` browse each time the host app comes to the foreground. Triggers only probe cached candidates (150 ms cap each); they never browse.
 - **Pull**: Queries every cached Direct Endpoint (`GET /latest`) and the Relay in parallel within a ~1 s budget, decrypts all responses, and keeps the payload with the newest `ts`. Old payloads are still written; the dialog states the sender and age (e.g. "Pulled · from Mac · 2 min ago") and the text is returned as the intent output. With nothing available the clipboard is left untouched.
-- **Push feedback**: The dialog names the route ("Pushed · LAN 14ms", or "Pushed · Relay" when only the Relay succeeded). Failures state the reason. Control Center buttons cannot show dialogs: haptic on success, local notification on failure.
+- **Push feedback**: The dialog names the route ("Pushed · LAN 14ms", or "Pushed · Relay" when only the Relay succeeded). Failures state the reason. Control Center buttons cannot show dialogs, and an intent running in the background cannot play haptics: success relies on the control's own tap feedback, and failure (or nothing to Pull) posts a local notification.
 - **Share Extension**: Takes the first plain-text or URL item (URL sent as its absolute string), rejects images and files, shows no compose UI, Pushes immediately and dismisses with a checkmark. It never writes the phone's own clipboard.
 - **Scope**: Content over 64 KiB or non-text is rejected with a hint, never truncated. Phones cannot create Guest Channels in v1.
+
+## Build & run
+
+| Task                  | What it does                                                                      |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `mise run ios:test`   | `swift test` in `ios/AirClipKit`, including `spec/crypto-test-vectors.json`       |
+| `mise run ios:build`  | Unsigned iOS Simulator build of the app and both extensions (what CI runs)        |
+| `mise run ios:open`   | Generates `ios/AirClip.xcodeproj` and opens Xcode to run on a device              |
+
+Device builds need a paid team for the App Group (`group.dev.yuler.airclip`). Set `APPLE_TEAM_ID` in `.env` (see `.env.example`) or the environment; `scripts/ios-project.sh` passes it to XcodeGen.
+
+| Target            | Bundle ID                        | Sources                             |
+| ----------------- | -------------------------------- | ----------------------------------- |
+| `AirClip`         | `dev.yuler.airclip.ios`          | `ios/AirClip`, `ios/Shared`         |
+| `AirClipShare`    | `dev.yuler.airclip.ios.share`    | `ios/ShareExtension`                |
+| `AirClipControls` | `dev.yuler.airclip.ios.controls` | `ios/AirClipControls`, `ios/Shared` |
+
+`ios/Shared` holds the code every entry point uses (Push/Pull feedback, Control Center intents, the string catalog). The Control Center intents are compiled into both the app and the widget so the system runs them in the app process.
+
+Until desktop daemons advertise `_airclip._tcp`, the mDNS browse finds nothing and Direct Endpoints come only from the Pairing URI `d=` hints.

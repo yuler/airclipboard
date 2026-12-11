@@ -1,0 +1,46 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "${applicationName} pull": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${applicationName}拉取"
+          }
+        }
+      }
+    },
+    "${applicationName} push": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "${applicationName}推送"
+          }
+        }
+      }
+    },
+    "Pull clipboard with ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}拉取剪贴板"
+          }
+        }
+      }
+    },
+    "Push clipboard with ${applicationName}": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用${applicationName}推送剪贴板"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -145,3 +145,35 @@ run = "open AirClip.xcodeproj"
 description = "Remove macOS build artifacts and generated Xcode project"
 dir = "macos"
 run = "rm -rf .build AirClip.xcodeproj"
+
+# ── iOS (Swift / Xcode) ───────────────────────────────────────────────────────
+
+[tasks."ios:project"]
+description = "Generate ios/AirClip.xcodeproj via xcodegen (APPLE_TEAM_ID from env or .env)"
+run = "./scripts/ios-project.sh"
+
+[tasks."ios:test"]
+description = "Run AirClipKit tests, including spec/crypto-test-vectors.json"
+dir = "ios/AirClipKit"
+run = "swift test"
+
+[tasks."ios:build"]
+description = "Build AirClip for the iOS Simulator without code signing"
+depends = ["ios:project"]
+dir = "ios"
+run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/dd CODE_SIGNING_ALLOWED=NO build"
+
+[tasks."ios:check"]
+description = "Run AirClipKit tests and the unsigned simulator build"
+depends = ["ios:test", "ios:build"]
+
+[tasks."ios:open"]
+description = "Generate and open ios/AirClip.xcodeproj in Xcode (run on a device from there)"
+depends = ["ios:project"]
+dir = "ios"
+run = "open AirClip.xcodeproj"
+
+[tasks."ios:clean"]
+description = "Remove iOS build artifacts and generated Xcode project"
+dir = "ios"
+run = "rm -rf .build AirClip.xcodeproj AirClipKit/.build"

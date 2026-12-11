@@ -1,0 +1,124 @@
+name: AirClip
+options:
+  bundleIdPrefix: dev.yuler
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  AirClipKit:
+    path: AirClipKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    # Read from the environment or <repo>/.env by scripts/ios-project.sh; empty for unsigned simulator builds.
+    DEVELOPMENT_TEAM: ${APPLE_TEAM_ID}
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targets:
+  AirClip:
+    type: application
+    platform: iOS
+    sources:
+      - AirClip
+      - Shared
+    dependencies:
+      - package: AirClipKit
+      - target: AirClipShare
+      - target: AirClipControls
+    entitlements:
+      path: AirClip/AirClip.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.yuler.airclip]
+    info:
+      path: AirClip/Info.plist
+      properties:
+        CFBundleDisplayName: AirClip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.yuler.airclip.pair
+            CFBundleURLSchemes: [airclip]
+        NSCameraUsageDescription: AirClip scans the pairing QR code shown on your computer.
+        NSLocalNetworkUsageDescription: AirClip sends and fetches your encrypted clipboard directly from computers on your network.
+        NSBonjourServices: [_airclip._tcp]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios
+  AirClipShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ShareExtension
+      - path: Shared/AirClipService.swift
+      - path: Shared/Localizable.xcstrings
+    dependencies:
+      - package: AirClipKit
+    entitlements:
+      path: ShareExtension/AirClipShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.yuler.airclip]
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: AirClip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios.share
+  AirClipControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - AirClipControls
+      - Shared
+    dependencies:
+      - package: AirClipKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    entitlements:
+      path: AirClipControls/AirClipControls.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.yuler.airclip]
+    info:
+      path: AirClipControls/Info.plist
+      properties:
+        CFBundleDisplayName: AirClip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios.controls
+schemes:
+  AirClip:
+    build:
+      targets:
+        AirClip: all
