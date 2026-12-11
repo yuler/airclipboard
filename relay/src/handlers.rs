@@ -263,12 +263,18 @@ pub async fn ws_channel(
     if !is_valid_channel_id(&channel_id) {
         return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
     }
-    let query_token = params.get("token").map(|s| s.as_str());
-    if let Err(resp) = check_auth(&state, &headers, query_token) {
-        return resp;
+    let owner_token = headers
+        .get("x-airclip-owner-token")
+        .and_then(|v| v.to_str().ok());
+    let is_guest = state.is_active_guest_channel(&channel_id);
+    if !is_guest {
+        let query_token = params.get("token").map(|s| s.as_str());
+        if let Err(resp) = check_auth(&state, &headers, query_token) {
+            return resp;
+        }
     }
 
-    let (cached, rx) = match state.subscribe(&channel_id) {
+    let (cached, rx) = match state.subscribe(&channel_id, owner_token, is_guest) {
         Ok(pair) => pair,
         Err(StoreError::NotFound(msg)) => return json_error(StatusCode::NOT_FOUND, msg),
         Err(StoreError::Forbidden(msg)) => return json_error(StatusCode::FORBIDDEN, msg),

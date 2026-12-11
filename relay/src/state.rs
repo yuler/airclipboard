@@ -280,8 +280,35 @@ impl AppState {
     pub fn subscribe(
         &self,
         channel_id: &str,
+        owner_token: Option<&str>,
+        guest_only: bool,
     ) -> Result<(Option<String>, broadcast::Receiver<String>), StoreError> {
         let now = Instant::now();
+        if guest_only {
+            let mut entry = match self.channels.get_mut(channel_id) {
+                Some(e) => e,
+                None => return Err(StoreError::NotFound("guest channel not found")),
+            };
+            if entry.is_expired(now) {
+                let was_guest = entry.guest.is_some();
+                drop(entry);
+                if was_guest {
+                    self.channels.remove(channel_id);
+                }
+                return Err(StoreError::NotFound("guest channel expired"));
+            }
+            let Some(ref g) = entry.guest else {
+                return Err(StoreError::NotFound("guest channel not found"));
+            };
+            if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
+                return Err(StoreError::Forbidden("invalid owner token"));
+            }
+            entry.last_accessed = now;
+            let cached = entry.latest.clone();
+            let rx = entry.tx.subscribe();
+            return Ok((cached, rx));
+        }
+
         self.ensure_capacity(channel_id);
 
         let mut entry = self
@@ -297,6 +324,12 @@ impl AppState {
             }
             entry.latest = None;
             entry.expires_at = now + self.config.default_ttl;
+        }
+
+        if let Some(ref g) = entry.guest {
+            if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
+                return Err(StoreError::Forbidden("invalid owner token"));
+            }
         }
 
         entry.last_accessed = now;

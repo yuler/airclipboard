@@ -5,6 +5,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
 use airclip_relay::build_router;
@@ -127,9 +128,13 @@ async fn close_ends_websocket_subscribers() {
     let body = create(&app, CH, "write-only").await;
     let token = body["owner_token"].as_str().unwrap().to_string();
 
-    let (mut ws, _) = connect_async(format!("ws://{addr}/v1/channels/{CH}/ws"))
-        .await
+    let mut ws_req = format!("ws://{addr}/v1/channels/{CH}/ws")
+        .into_client_request()
         .unwrap();
+    ws_req
+        .headers_mut()
+        .insert("x-airclip-owner-token", token.parse().unwrap());
+    let (mut ws, _) = connect_async(ws_req).await.unwrap();
     assert_eq!(close(&app, CH, Some(&token)).await, StatusCode::NO_CONTENT);
 
     let end = tokio::time::timeout(std::time::Duration::from_secs(3), async {

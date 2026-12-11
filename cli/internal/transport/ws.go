@@ -44,6 +44,31 @@ func SubscribeLoop(
 	onEnvelope func(crypto.WireEnvelope),
 	onConnected func(bool),
 ) {
+	subscribeLoop(ctx, relayURL, relayToken, channelID, nil, onEnvelope, onConnected)
+}
+
+// SubscribeGuestLoop subscribes to a Guest Channel WebSocket using the owner token
+// in X-Airclip-Owner-Token (and without sending the relay token).
+func SubscribeGuestLoop(
+	ctx context.Context,
+	relayURL, ownerToken, channelID string,
+	onEnvelope func(crypto.WireEnvelope),
+	onConnected func(bool),
+) {
+	var extra http.Header
+	if ownerToken != "" {
+		extra = http.Header{"X-Airclip-Owner-Token": []string{ownerToken}}
+	}
+	subscribeLoop(ctx, relayURL, "", channelID, extra, onEnvelope, onConnected)
+}
+
+func subscribeLoop(
+	ctx context.Context,
+	relayURL, relayToken, channelID string,
+	extraHeaders http.Header,
+	onEnvelope func(crypto.WireEnvelope),
+	onConnected func(bool),
+) {
 	backoff := time.Second
 	const maxBackoff = 15 * time.Second
 
@@ -57,6 +82,11 @@ func SubscribeLoop(
 		}
 
 		headers := http.Header{}
+		for k, vals := range extraHeaders {
+			for _, v := range vals {
+				headers.Add(k, v)
+			}
+		}
 		if relayToken != "" {
 			headers.Set("Authorization", "Bearer "+relayToken)
 		}
