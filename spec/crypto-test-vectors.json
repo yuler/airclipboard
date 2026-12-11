@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "kdf": {
+    "algorithm": "HKDF-SHA256",
+    "salt": "",
+    "channel_id_info": "airclipboard-channel-v1",
+    "enc_key_info": "airclipboard-aes256gcm-v1",
+    "output_bytes": 32
+  },
+  "aead": {
+    "algorithm": "AES-256-GCM",
+    "nonce_bytes": 12,
+    "tag_bytes": 16,
+    "aad_format": "v1:{channel_id}",
+    "encoding": "base64url-no-padding",
+    "wire_ciphertext_layout": "ciphertext || tag"
+  },
+  "main_channel_vectors": [
+    {
+      "name": "ascii-basic",
+      "master_secret_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "master_secret_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "expected_channel_id": "iaC-_wt6iLwkVnF1W4JAfP05QRvn4do6X41GOYlTLGo",
+      "expected_enc_key_hex": "954e45edd7bf0d79c10c1103afe3b2ecbb35ccbdc6b4a0fb91e356b63507b7be",
+      "nonce_hex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "nonce_b64url": "oKGio6Slpqeoqaqr",
+      "aad": "v1:iaC-_wt6iLwkVnF1W4JAfP05QRvn4do6X41GOYlTLGo",
+      "plaintext_json": "{\"text\":\"Hello, airclipboard!\",\"sender\":\"iPhone 16\",\"ts\":1700000000}",
+      "expected_ciphertext_b64url": "RWdMGYxXzxjTOQWZ-1Lz5nZwQIqFA-68Wlsec9JofDHtoly3WXKeGo2yKOfSmf_-0d0z8Io1xmL4pSEycf-W0W89feAoDmcEmDCSZdhH98vh_49E",
+      "expected_ciphertext_only_b64url": "RWdMGYxXzxjTOQWZ-1Lz5nZwQIqFA-68Wlsec9JofDHtoly3WXKeGo2yKOfSmf_-0d0z8Io1xmL4pSEycf-W0W89feA",
+      "expected_tag_b64url": "KA5nBJgwkmXYR_fL4f-PRA",
+      "envelope": {
+        "v": 1,
+        "id": "00000000-0000-4000-8000-000000000001",
+        "sender_id": "device-iphone-16",
+        "nonce": "oKGio6Slpqeoqaqr",
+        "ciphertext": "RWdMGYxXzxjTOQWZ-1Lz5nZwQIqFA-68Wlsec9JofDHtoly3WXKeGo2yKOfSmf_-0d0z8Io1xmL4pSEycf-W0W89feAoDmcEmDCSZdhH98vh_49E"
+      }
+    },
+    {
+      "name": "unicode-multiline",
+      "master_secret_hex": "deadbeef0123456789abcdefdeadbeef0123456789abcdefdeadbeef01234567",
+      "master_secret_b64url": "3q2-7wEjRWeJq83v3q2-7wEjRWeJq83v3q2-7wEjRWc",
+      "expected_channel_id": "RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI",
+      "expected_enc_key_hex": "a89ed7650a148633a3c8aa3bb38a325dacbd33305e293291d74463b5fca3196d",
+      "nonce_hex": "0102030405060708090a0b0c",
+      "nonce_b64url": "AQIDBAUGBwgJCgsM",
+      "aad": "v1:RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI",
+      "plaintext_json": "{\"text\":\"验证码：482910\\nhttps://example.com/a?x=1&y=2 🚀\",\"sender\":\"MacBook Pro\",\"ts\":1700000123}",
+      "expected_ciphertext_b64url": "IJ7hlRzMnrew5XfjH1WqvqRVnxm7jkgVVS6hsaGopSgR9R6RgITJwSkxWOt4L1NszHh5Fnxq4_JM8rt-lubeIaO2bF4Z5Bix8iqBhb6opLAZ8C0Gjwd1JDNs36I4vnTH2ojAjnNWCHEd3PcX6oS7YjXCT9UcfMMc",
+      "expected_ciphertext_only_b64url": "IJ7hlRzMnrew5XfjH1WqvqRVnxm7jkgVVS6hsaGopSgR9R6RgITJwSkxWOt4L1NszHh5Fnxq4_JM8rt-lubeIaO2bF4Z5Bix8iqBhb6opLAZ8C0Gjwd1JDNs36I4vnTH2ojAjnNWCHE",
+      "expected_tag_b64url": "Hdz3F-qEu2I1wk_VHHzDHA",
+      "envelope": {
+        "v": 1,
+        "id": "00000000-0000-4000-8000-000000000002",
+        "sender_id": "device-macbook-pro",
+        "nonce": "AQIDBAUGBwgJCgsM",
+        "ciphertext": "IJ7hlRzMnrew5XfjH1WqvqRVnxm7jkgVVS6hsaGopSgR9R6RgITJwSkxWOt4L1NszHh5Fnxq4_JM8rt-lubeIaO2bF4Z5Bix8iqBhb6opLAZ8C0Gjwd1JDNs36I4vnTH2ojAjnNWCHEd3PcX6oS7YjXCT9UcfMMc"
+      }
+    }
+  ],
+  "guest_channel_vectors": [
+    {
+      "name": "guest-write-only",
+      "guest_channel": "ESIzRFVmd4iZAKq7zN3u_w",
+      "guest_key_hex": "ffeeddccbbaa9988776655443322110000112233445566778899aabbccddeeff",
+      "guest_key_b64url": "_-7dzLuqmYh3ZlVEMyIRAAARIjNEVWZ3iJmqu8zd7v8",
+      "nonce_hex": "cafebabefacedbaddecaf888",
+      "nonce_b64url": "yv66vvrO263eyviI",
+      "aad": "v1:ESIzRFVmd4iZAKq7zN3u_w",
+      "plaintext_json": "{\"text\":\"temporary wifi password: hunter2\",\"sender\":\"Guest\",\"ts\":1700000999}",
+      "expected_ciphertext_b64url": "PPdBLb6l4EuTpBZb02vtvf_IL9RjP70_vGWFQMGLND2p8rz3rFYgSuoLR-8tZq7n2VW5XB7gCGexVpYDAjipXkDwdB8DIuE9ItqzPMgX49QDZotoQkNrT2mSdCc",
+      "expected_ciphertext_only_b64url": "PPdBLb6l4EuTpBZb02vtvf_IL9RjP70_vGWFQMGLND2p8rz3rFYgSuoLR-8tZq7n2VW5XB7gCGexVpYDAjipXkDwdB8DIuE9ItqzPA",
+      "expected_tag_b64url": "yBfj1ANmi2hCQ2tPaZJ0Jw",
+      "envelope": {
+        "v": 1,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "sender_id": "guest-browser",
+        "nonce": "yv66vvrO263eyviI",
+        "ciphertext": "PPdBLb6l4EuTpBZb02vtvf_IL9RjP70_vGWFQMGLND2p8rz3rFYgSuoLR-8tZq7n2VW5XB7gCGexVpYDAjipXkDwdB8DIuE9ItqzPMgX49QDZotoQkNrT2mSdCc"
+      }
+    }
+  ]
+}

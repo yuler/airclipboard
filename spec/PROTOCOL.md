@@ -1,0 +1,180 @@
+# airclipboard Wire Protocol Specification (v1)
+
+This document defines the exact wire protocol, end-to-end encryption (E2EE) construction, URI formats, and local daemon interface shared by all `airclipboard` components (`relay/`, `cli/`, `macos/`, `ios/`, `android/`, `web/`, `cf-worker/`).
+
+All terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
+
+---
+
+## 1. Encoding & Limits
+
+| Parameter                  | Value                                             |
+| -------------------------- | ------------------------------------------------- |
+| Binary encoding            | Base64url without padding (`RFC 4648 §5`)         |
+| Plaintext size cap         | 65,536 bytes (64 KiB) UTF-8                       |
+| Relay HTTP body cap        | 98,304 bytes (96 KiB)                             |
+| Channel ID grammar         | `^[A-Za-z0-9_-]{16,64}$`                          |
+| Default Relay slot TTL     | 300 seconds (5 minutes)                           |
+| Guest Channel TTL bounds   | 30–3,600 seconds (default 600 seconds)            |
+| Direct Endpoint probe cap  | 150 ms per LAN/Tailscale candidate                |
+
+---
+
+## 2. End-to-End Encryption (E2EE)
+
+All implementations **must** pass every vector in [`spec/crypto-test-vectors.json`](./crypto-test-vectors.json).
+
+### 2.1 Main Channel Key Derivation (HKDF-SHA256)
+
+A paired device group shares a 32-byte (256-bit) random **Master Secret**. Keys are derived using `HKDF-SHA256` (`RFC 5869`) with an empty salt (`""`):
+
+- `channel_id`: `base64url(HKDF-SHA256(ikm=master_secret, salt="", info="airclipboard-channel-v1", len=32))` (43 chars). Sent to the Blind Relay for routing.
+- `enc_key`: `HKDF-SHA256(ikm=master_secret, salt="", info="airclipboard-aes256gcm-v1", len=32)` (raw 32 bytes). Never leaves local devices.
+
+### 2.2 Guest Channel Keys
+
+For temporary **Guest Channels**, the owner generates:
+
+- `guest_channel`: 16 random bytes encoded as base64url without padding (22 chars).
+- `guest_key`: 32 random bytes encoded as base64url without padding (43 chars).
+
+Guest channels use the raw 32-byte `guest_key` directly as the AES-256-GCM key (no HKDF step).
+
+### 2.3 Plaintext Payload
+
+Before encryption, the clipboard entry is serialized as UTF-8 JSON:
+
+```json
+{
+  "text": "Hello, airclipboard!",
+  "sender": "iPhone 16",
+  "ts": 1700000000
+}
+```
+
+| Field    | Type    | Required | Description                                                |
+| -------- | ------- | -------- | ---------------------------------------------------------- |
+| `text`   | string  | yes      | Plain-text clipboard content (≤ 64 KiB UTF-8)              |
+| `sender` | string  | no       | Human-readable device name (defaults to `""`)              |
+| `ts`     | integer | yes      | Unix timestamp in seconds (UTC)                            |
+
+### 2.4 AES-256-GCM & Wire Envelope
+
+- **Algorithm**: `AES-256-GCM` with 12-byte (96-bit) fresh random nonce and 16-byte authentication tag.
+- **AAD**: UTF-8 bytes of `v1:<channel_id>` (where `<channel_id>` is either the derived main `channel_id` or `guest_channel`).
+- **Ciphertext layout**: `ciphertext || tag` (tag appended to ciphertext), encoded as base64url without padding.
+
+Wire Envelope JSON:
+
+```json
+{
+  "v": 1,
+  "id": "00000000-0000-4000-8000-000000000001",
+  "sender_id": "device-iphone-16",
+  "nonce": "<base64url-12-bytes>",
+  "ciphertext": "<base64url-ciphertext-plus-tag>"
+}
+```
+
+| Field        | Type    | Description                                                      |
+| ------------ | ------- | ---------------------------------------------------------------- |
+| `v`          | integer | Protocol version. Must be `1`.                                   |
+| `id`         | string  | Unique message ID (1–64 ASCII chars) for cross-tier deduplication |
+| `sender_id`  | string  | Per-device random ID (1–64 ASCII chars) for echo-loop prevention |
+| `nonce`      | string  | Base64url (no padding) of 12-byte random nonce                   |
+| `ciphertext` | string  | Base64url (no padding) of `ciphertext \|\| tag`                  |
+
+---
+
+## 3. URI Formats
+
+### 3.1 Pairing URI
+
+Encoded into pairing QR codes:
+
+```text
+airclip://pair?v=1&s=<master_secret_b64url>&r=<relay_url>[&d=<direct_url>][&t=<relay_token>]
+```
+
+| Param | Required | Description                                                  |
+| ----- | -------- | ------------------------------------------------------------ |
+| `v`   | yes      | Protocol version (`1`)                                       |
+| `s`   | yes      | 32-byte Master Secret (base64url no-pad)                     |
+| `r`   | yes      | Relay base URL (URL-encoded, e.g. `https://relay.example.com`) |
+| `d`   | no       | Repeatable Direct Endpoint base URL (LAN / Tailscale)        |
+| `t`   | no       | Optional `AIRCLIP_RELAY_TOKEN` for private relays            |
+
+### 3.2 Guest Web URL
+
+```text
+https://<relay-host>/guest#c=<guest_channel>&k=<guest_key>&m=<w|r>
+```
+
+| Fragment Param | Values           | Description                                |
+| -------------- | ---------------- | ------------------------------------------ |
+| `c`            | `guest_channel`  | Ephemeral guest channel ID                 |
+| `k`            | `guest_key`      | 32-byte AES-256 key (base64url no-pad)     |
+| `m`            | `w` or `r`       | `w` = `write-only`, `r` = `read-once`      |
+
+The `#fragment` is never transmitted to the server. Guest web code must never include `k` in any network request, query parameter, header, or log.
+
+---
+
+## 4. Blind Relay HTTP & WebSocket API
+
+### 4.1 Authentication (Optional)
+
+When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
+
+- HTTP requests to `/v1/channels/{channel_id}` (main channels) and `/v1/guest` must include `Authorization: Bearer <token>`.
+- WebSocket upgrades to `/v1/channels/{channel_id}/ws` must include `Authorization: Bearer <token>` or query `?token=<token>`.
+- Registered **Guest Channels** and static `/guest` assets do **not** require `AIRCLIP_RELAY_TOKEN` (the 128-bit random `guest_channel` acts as a short-lived capability).
+
+### 4.2 Endpoints
+
+| Method & Path                     | Description                                                                                  |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET /healthz`                    | Health check. Returns `200 OK` `{"status":"ok"}`.                                            |
+| `POST /v1/channels/{channel_id}`  | Store latest Wire Envelope (≤ 96 KiB, 5-min TTL) and broadcast to WS subscribers. Returns `200 OK` `{"ok":true,"id":"..."}`. |
+| `GET /v1/channels/{channel_id}`   | Return latest Wire Envelope (`200 OK`) or `204 No Content`. Optional `?burn=1` deletes slot on read. |
+| `GET /v1/channels/{channel_id}/ws` | Upgrade to WebSocket. Immediately sends cached envelope if present, then pushes new envelopes as text frames. |
+| `POST /v1/guest`                  | Register an ephemeral Guest Channel with `mode` (`write-only` / `read-once`), `ttl_seconds`, and optional initial `envelope`. Returns `201 Created`. |
+| `GET /guest`                      | Serve embedded static Guest Web UI.                                                          |
+
+### 4.3 Guest Channel Enforcement
+
+- **`write-only`**:
+  - `POST /v1/channels/{guest_channel}` stores and broadcasts to the owner's WS subscriber.
+  - `GET /v1/channels/{guest_channel}` returns `403 Forbidden`.
+- **`read-once`**:
+  - Owner supplies initial `envelope` in `POST /v1/guest` (or pushes once before any read).
+  - First `GET /v1/channels/{guest_channel}` returns `200 OK` with the envelope and immediately destroys the guest channel.
+  - Subsequent `GET` returns `404 Not Found`; `POST` once populated returns `403 Forbidden`.
+
+---
+
+## 5. Direct Endpoint HTTP API (LAN / Tailscale)
+
+Desktop daemons listen on a local HTTP port and advertise `_airclip._tcp` via mDNS with TXT records `v=1` and `sender_id=<sender_id>`.
+
+| Method & Path | Description                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `GET /healthz` | Returns `200 OK` `{"status":"ok","v":1,"sender_id":"..."}`.                                 |
+| `POST /push`   | Accepts a Wire Envelope JSON (≤ 96 KiB), decrypts, deduplicates, writes system clipboard.   |
+| `GET /latest`  | Returns the desktop's latest encrypted Wire Envelope (`200 OK`) or `204 No Content`.        |
+
+---
+
+## 6. Headless Daemon Local Socket API
+
+Desktop UI shells and CLI commands communicate with the running `airclip daemon` over a Unix Domain Socket (default `~/.local/state/airclipboard/daemon.sock`, overridable via `$XDG_STATE_HOME` or `AIRCLIP_SOCKET`) using HTTP/1.1 JSON + SSE.
+
+| Method & Path  | Description                                                                        |
+| -------------- | ---------------------------------------------------------------------------------- |
+| `GET /status`  | Returns daemon connection state, pause flag, relay URL, direct addr, and last sync |
+| `POST /push`   | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes.        |
+| `POST /pull`   | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON.   |
+| `POST /pause`  | Pauses automatic clipboard watching.                                               |
+| `POST /resume` | Resumes automatic clipboard watching.                                              |
+| `POST /guest`  | Body `{"mode":"write-only"\|"read-once","ttl_seconds":600,"text":"..."}`. Returns guest URL. |
+| `GET /events`  | SSE (`text/event-stream`) stream of sync and status events.                        |
