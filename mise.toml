@@ -6,9 +6,9 @@ go = "latest"
 rust = { version = "stable", components = "rustfmt,clippy" }
 bun = "latest"
 gum = "latest"
-xcodegen = { version = "latest", os = ["macos"] }
+xcodegen = { version = "latest", os = ["macos"], bin = "asc" }
 # App Store Connect CLI: provisioning profiles and TestFlight uploads (scripts/ios-testflight.sh).
-"github:rudrankriyam/App-Store-Connect-CLI" = { version = "latest", os = ["macos"] }
+"github:rudrankriyam/App-Store-Connect-CLI" = { version = "latest", os = ["macos"], bin = "asc" }
 
 # ── Top-level ─────────────────────────────────────────────────────────────────
 
