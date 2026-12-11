@@ -15,13 +15,22 @@ Decisions for the first iOS client, extending [ARCHITECTURE.md §6](./ARCHITECTU
 
 ## Build & run
 
-| Task                  | What it does                                                                      |
-| --------------------- | --------------------------------------------------------------------------------- |
-| `mise run ios:test`   | `swift test` in `ios/AirClipKit`, including `spec/crypto-test-vectors.json`       |
-| `mise run ios:build`  | Unsigned iOS Simulator build of the app and both extensions (what CI runs)        |
-| `mise run ios:open`   | Generates `ios/AirClip.xcodeproj` and opens Xcode to run on a device              |
+| Task                      | What it does                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `mise run ios:test`       | `swift test` in `ios/AirClipKit`, including `spec/crypto-test-vectors.json`              |
+| `mise run ios:build`      | Unsigned iOS Simulator build of the app and both extensions (what CI runs)               |
+| `mise run ios:open`       | Generates `ios/AirClip.xcodeproj` and opens Xcode to run on a device                     |
+| `mise run ios:testflight` | Archives, signs, and uploads to TestFlight (`DESTINATION=export` only builds the `.ipa`) |
 
 Device builds need a paid team for the App Group (`group.dev.yuler.airclip`). Set `APPLE_TEAM_ID` in `.env` (see `.env.example`) or the environment; `scripts/ios-project.sh` passes it to XcodeGen.
+
+## TestFlight
+
+- **Version**: `MARKETING_VERSION` in `ios/project.yml`; bump it by PR when starting the next version. The build number is Beijing time `YYYYMMDDHHMM`, so builds read like `0.0.1 (202612121030)`.
+- **When**: `.github/workflows/testflight.yml` uploads on PRs labeled `testflight` (again on every push while labeled) or from the Actions tab (`workflow_dispatch`).
+- **Signing**: [`scripts/ios-testflight.sh`](../scripts/ios-testflight.sh) imports the Apple Distribution `.p12` into a temporary keychain, fetches (or creates) the App Store profiles for the app and both extensions with [`asc`](https://github.com/rudrankriyam/App-Store-Connect-CLI), and signs manually. Credentials: `.env.example`.
+- **App Store**: submit a build for review in App Store Connect by hand; after approval tag the commit `ios-vX.Y.Z` and publish a GitHub Release as the record.
+
 
 | Target            | Bundle ID                        | Sources                             |
 | ----------------- | -------------------------------- | ----------------------------------- |
