@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>dev.yuler.airclip.daemon</string>
+  <string>dev.yuler.airclipboard.daemon</string>
   <key>BundleProgram</key>
   <string>Contents/Helpers/airclip</string>
   <key>ProgramArguments</key>

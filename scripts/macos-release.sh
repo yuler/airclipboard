@@ -138,7 +138,7 @@ APP=$OUT/AirClip.app
 ditto "$DD/Build/Products/Release/AirClip.app" "$APP"
 
 log "Signing"
-sign --options runtime --identifier dev.yuler.airclip.daemon "$APP/Contents/Helpers/airclip"
+sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclip"
 sign --options runtime "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

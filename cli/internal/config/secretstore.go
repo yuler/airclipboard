@@ -17,7 +17,7 @@ const (
 
 // KeychainService is the generic-password service name for the Master Secret.
 // The account is the absolute config file path.
-const KeychainService = "dev.yuler.airclip"
+const KeychainService = "dev.yuler.airclipboard"
 
 // SecretStoreEnv set to "file" makes Save keep the Master Secret in the file.
 const SecretStoreEnv = "AIRCLIP_SECRET_STORE"

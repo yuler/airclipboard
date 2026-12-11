@@ -30,4 +30,4 @@ LDFLAGS="-X github.com/yuler/airclipboard/cli/internal/daemon.Version=${VERSION}
 
 lipo -create -output "$DEST/Helpers/airclip" "$BUILD_DIR/airclip-arm64" "$BUILD_DIR/airclip-amd64"
 codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$DEST/Helpers/airclip"
-cp "$MACOS_DIR/LaunchAgent/dev.yuler.airclip.daemon.plist" "$DEST/Library/LaunchAgents/"
+cp "$MACOS_DIR/LaunchAgent/dev.yuler.airclipboard.daemon.plist" "$DEST/Library/LaunchAgents/"

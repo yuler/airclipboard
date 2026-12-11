@@ -28,7 +28,7 @@ targets:
         CFBundleLocalizations: [en, zh-Hans]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_EMIT_LOC_STRINGS: YES
@@ -46,7 +46,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.tests
 schemes:
   AirClip:
     build:

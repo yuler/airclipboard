@@ -31,7 +31,7 @@ targets:
     entitlements:
       path: AirClip/AirClip.entitlements
       properties:
-        com.apple.security.application-groups: [group.dev.yuler.airclip]
+        com.apple.security.application-groups: [group.dev.yuler.airclipboard]
     info:
       path: AirClip/Info.plist
       properties:
@@ -43,7 +43,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         CFBundleURLTypes:
-          - CFBundleURLName: dev.yuler.airclip.pair
+          - CFBundleURLName: dev.yuler.airclipboard.pair
             CFBundleURLSchemes: [airclip]
         NSCameraUsageDescription: AirClip scans the pairing QR code shown on your computer.
         NSLocalNetworkUsageDescription: AirClip sends and fetches your encrypted clipboard directly from computers on your network.
@@ -56,7 +56,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.ios
   AirClipShare:
     type: app-extension
     platform: iOS
@@ -69,7 +69,7 @@ targets:
     entitlements:
       path: ShareExtension/AirClipShare.entitlements
       properties:
-        com.apple.security.application-groups: [group.dev.yuler.airclip]
+        com.apple.security.application-groups: [group.dev.yuler.airclipboard]
     info:
       path: ShareExtension/Info.plist
       properties:
@@ -91,7 +91,7 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios.share
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.ios.share
   AirClipControls:
     type: app-extension
     platform: iOS
@@ -105,7 +105,7 @@ targets:
     entitlements:
       path: AirClipControls/AirClipControls.entitlements
       properties:
-        com.apple.security.application-groups: [group.dev.yuler.airclip]
+        com.apple.security.application-groups: [group.dev.yuler.airclipboard]
     info:
       path: AirClipControls/Info.plist
       properties:
@@ -116,7 +116,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.ios.controls
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.ios.controls
 schemes:
   AirClip:
     build:

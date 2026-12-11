@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Registers the bundled airclip daemon as a per-user LaunchAgent (ADR 0005).
 struct DaemonLauncher {
-    static let plistName = "dev.yuler.airclip.daemon.plist"
+    static let plistName = "dev.yuler.airclipboard.daemon.plist"
     private var service: SMAppService { .agent(plistName: Self.plistName) }
 
     var requiresApproval: Bool { service.status == .requiresApproval }

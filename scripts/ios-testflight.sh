@@ -5,7 +5,7 @@
 # Credentials come from the environment or <repo>/.env (see .env.example).
 # Signing: the Apple Distribution .p12 goes into a temporary keychain; `asc signing fetch`
 # fetches (or creates) the App Store profiles; the archive is signed manually with them.
-# Needs asc (mise.toml) and the App Group group.dev.yuler.airclip on all three bundle ids.
+# Needs asc (mise.toml) and the App Group group.dev.yuler.airclipboard on all three bundle ids.
 # Env: BUILD_NUMBER (default: TZ=Asia/Shanghai date +%Y%m%d%H%M), ENV_FILE (default <repo>/.env),
 #      DESTINATION=upload|export (default upload; both leave the .ipa in ios/.build/testflight).
 set -euo pipefail
@@ -13,7 +13,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 IOS_DIR=$ROOT/ios
 OUT=$IOS_DIR/.build/testflight
-BUNDLE_ID=dev.yuler.airclip.ios
+BUNDLE_ID=dev.yuler.airclipboard.ios
 CRED_VARS=(APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64
   APPLE_TEAM_ID IOS_DISTRIBUTION_CERT_P12_BASE64 IOS_DISTRIBUTION_CERT_PASSWORD)
 

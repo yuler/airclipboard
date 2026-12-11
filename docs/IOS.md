@@ -22,7 +22,7 @@ Decisions for the first iOS client, extending [ARCHITECTURE.md §6](./ARCHITECTU
 | `mise run ios:open`       | Generates `ios/AirClip.xcodeproj` and opens Xcode to run on a device                     |
 | `mise run ios:testflight` | Archives, signs, and uploads to TestFlight (`DESTINATION=export` only builds the `.ipa`) |
 
-Device builds need a paid team for the App Group (`group.dev.yuler.airclip`). Set `APPLE_TEAM_ID` in `.env` (see `.env.example`) or the environment; `scripts/ios-project.sh` passes it to XcodeGen.
+Device builds need a paid team for the App Group (`group.dev.yuler.airclipboard`). Set `APPLE_TEAM_ID` in `.env` (see `.env.example`) or the environment; `scripts/ios-project.sh` passes it to XcodeGen.
 
 ## TestFlight
 
@@ -32,11 +32,11 @@ Device builds need a paid team for the App Group (`group.dev.yuler.airclip`). Se
 - **App Store**: submit a build for review in App Store Connect by hand; after approval tag the commit `ios-vX.Y.Z` and publish a GitHub Release as the record.
 
 
-| Target            | Bundle ID                        | Sources                             |
-| ----------------- | -------------------------------- | ----------------------------------- |
-| `AirClip`         | `dev.yuler.airclip.ios`          | `ios/AirClip`, `ios/Shared`         |
-| `AirClipShare`    | `dev.yuler.airclip.ios.share`    | `ios/ShareExtension`                |
-| `AirClipControls` | `dev.yuler.airclip.ios.controls` | `ios/AirClipControls`, `ios/Shared` |
+| Target            | Bundle ID                             | Sources                             |
+| ----------------- | ------------------------------------- | ----------------------------------- |
+| `AirClip`         | `dev.yuler.airclipboard.ios`          | `ios/AirClip`, `ios/Shared`         |
+| `AirClipShare`    | `dev.yuler.airclipboard.ios.share`    | `ios/ShareExtension`                |
+| `AirClipControls` | `dev.yuler.airclipboard.ios.controls` | `ios/AirClipControls`, `ios/Shared` |
 
 `ios/Shared` holds the code every entry point uses (Push/Pull feedback, Control Center intents, the string catalog). The Control Center intents are compiled into both the app and the widget so the system runs them in the app process.
 
