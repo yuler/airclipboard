@@ -30,10 +30,14 @@ jobs:
             cli:
               - 'cli/**'
               - 'spec/**'
+              - 'mise.toml'
+              - 'scripts/**'
               - '.github/workflows/ci.yml'
             relay:
               - 'relay/**'
               - 'spec/**'
+              - 'mise.toml'
+              - 'scripts/**'
               - '.github/workflows/ci.yml'
 
   cli:
@@ -44,43 +48,26 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: cli
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: jdx/mise-action@v2
         with:
-          go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
-      - name: gofmt
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - run: go vet ./...
-      - run: go test -race ./...
+          install_args: go
+      - run: mise run cli:check
 
   relay:
     needs: changes
     if: needs.changes.outputs.relay == 'true' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: relay
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: jdx/mise-action@v2
         with:
-          components: rustfmt, clippy
+          install_args: rust bun
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: relay
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - name: guest.js crypto vectors
-        run: node --test "tests/web/*.test.mjs"
+      - run: mise run relay:check
 
   ci-ok:
     if: always()
