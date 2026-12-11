@@ -1,0 +1,54 @@
+name: AirClip
+options:
+  bundleIdPrefix: dev.yuler
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+targets:
+  AirClip:
+    type: application
+    platform: macOS
+    sources: [AirClip]
+    info:
+      path: AirClip/Info.plist
+      properties:
+        CFBundleName: AirClip
+        CFBundleDisplayName: AirClip
+        LSUIElement: true
+        LSMinimumSystemVersion: "14.0"
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_EMIT_LOC_STRINGS: YES
+    preBuildScripts:
+      - name: Bundle airclip daemon
+        basedOnDependencyAnalysis: false
+        script: |
+          make -C "${SRCROOT}" bundle-daemon DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
+  AirClipTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [AirClipTests]
+    dependencies:
+      - target: AirClip
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclip.tests
+schemes:
+  AirClip:
+    build:
+      targets:
+        AirClip: all
+    test:
+      targets: [AirClipTests]

@@ -1,0 +1,15 @@
+import SwiftUI
+
+@main
+struct AirClipApp: App {
+    @StateObject private var model = AppModel()
+
+    var body: some Scene {
+        MenuBarExtra {
+            PopoverView(model: model)
+        } label: {
+            Image(systemName: model.paused ? "paperclip.badge.ellipsis" : "paperclip")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
