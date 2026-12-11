@@ -61,6 +61,8 @@
 	<string>AirClip sends and fetches your encrypted clipboard directly from computers on your network.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>UIRequiresFullScreen</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

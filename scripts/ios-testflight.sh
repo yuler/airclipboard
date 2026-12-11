@@ -58,6 +58,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # asc reads these; stored asc credentials and profiles are ignored.
+unset ASC_PROFILE
 export ASC_KEY_ID=$APP_STORE_CONNECT_KEY_ID ASC_ISSUER_ID=$APP_STORE_CONNECT_ISSUER_ID \
   ASC_PRIVATE_KEY_B64=$APP_STORE_CONNECT_API_KEY_BASE64 ASC_BYPASS_KEYCHAIN=1 ASC_CONFIG_PATH=$WORK/asc.json
 
@@ -145,8 +146,9 @@ IPA=$(find "$OUT" -maxdepth 1 -name '*.ipa' | head -n 1)
 
 # ── Upload ────────────────────────────────────────────────────────────────────
 if [[ $DESTINATION == upload ]]; then
-  APP_ID=$(asc apps list --bundle-id "$BUNDLE_ID" --output json | plutil -extract data.0.id raw -o - - 2>/dev/null) ||
-    die "no App Store Connect app with bundle id $BUNDLE_ID"
+  apps=$(asc apps list --bundle-id "$BUNDLE_ID" --output json) || die "asc apps list failed (key $ASC_KEY_ID)"
+  APP_ID=$(plutil -extract data.0.id raw -o - - <<<"$apps" 2>/dev/null) ||
+    die "API key $ASC_KEY_ID (team $APPLE_TEAM_ID) sees no App Store Connect app with bundle id $BUNDLE_ID"
   log "Uploading $(basename "$IPA") to TestFlight (app $APP_ID)"
   asc publish testflight --app "$APP_ID" --ipa "$IPA" --upload-only --output json >/dev/null
 fi
