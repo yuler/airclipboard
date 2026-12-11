@@ -18,7 +18,7 @@ use crate::protocol::{
     is_valid_channel_id, ErrorResponse, GuestCreateRequest, GuestCreateResponse, PushResponse,
     WireEnvelope,
 };
-use crate::state::{AppState, StoreError};
+use crate::state::{AppState, CloseError, StoreError};
 
 #[derive(Embed)]
 #[folder = "web/"]
@@ -210,19 +210,42 @@ pub async fn create_guest(
 
     let ttl = req.ttl_seconds.unwrap_or(600);
     match state.create_guest(req.channel_id.clone(), req.mode, ttl, req.envelope) {
-        Ok(expires_at) => (
+        Ok((expires_at, owner_token)) => (
             StatusCode::CREATED,
             Json(GuestCreateResponse {
                 ok: true,
                 channel_id: req.channel_id,
                 mode: req.mode,
                 expires_at,
+                owner_token,
             }),
         )
             .into_response(),
         Err(StoreError::Conflict(msg)) => json_error(StatusCode::CONFLICT, msg),
         Err(StoreError::Forbidden(msg)) => json_error(StatusCode::FORBIDDEN, msg),
         Err(StoreError::NotFound(msg)) => json_error(StatusCode::NOT_FOUND, msg),
+    }
+}
+
+pub async fn close_guest(
+    State(state): State<Arc<AppState>>,
+    Path(channel_id): Path<String>,
+    headers: HeaderMap,
+    addr: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    if let Err(resp) = check_rate_limit(&state, &headers, addr) {
+        return resp;
+    }
+    if !is_valid_channel_id(&channel_id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
+    }
+    let token = headers
+        .get("x-airclip-owner-token")
+        .and_then(|v| v.to_str().ok());
+    match state.close_guest(&channel_id, token) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(CloseError::Forbidden) => json_error(StatusCode::FORBIDDEN, "invalid owner token"),
+        Err(CloseError::NotFound) => json_error(StatusCode::NOT_FOUND, "guest channel not found"),
     }
 }
 

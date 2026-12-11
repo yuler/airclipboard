@@ -441,11 +441,17 @@ func TestPayloadSkippedSSEEvents(t *testing.T) {
 	}
 }
 
-func TestGuestListAndCancelEndpoints(t *testing.T) {
+func TestGuestListAndCloseEndpoints(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	guestWSOpened := make(chan string, 4)
 	guestWSCanceled := make(chan string, 4)
+	relayDeletes := make(chan string, 4) // "<channel_id>|<owner token header>"
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/guest/") {
+			relayDeletes <- strings.TrimPrefix(r.URL.Path, "/v1/guest/") + "|" + r.Header.Get("X-Airclip-Owner-Token")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/guest" {
 			var req struct {
 				ChannelID  string `json:"channel_id"`
@@ -455,10 +461,11 @@ func TestGuestListAndCancelEndpoints(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"ok":         true,
-				"channel_id": req.ChannelID,
-				"mode":       req.Mode,
-				"expires_at": time.Now().UTC().Unix() + int64(req.TTLSeconds),
+				"ok":          true,
+				"channel_id":  req.ChannelID,
+				"mode":        req.Mode,
+				"expires_at":  time.Now().UTC().Unix() + int64(req.TTLSeconds),
+				"owner_token": "owner-tok-" + req.ChannelID,
 			})
 			return
 		}
@@ -556,9 +563,23 @@ opened:
 		t.Fatalf("unexpected guest list: %+v", guests)
 	}
 
-	// DELETE /guest/{channel_id} cancels listener and removes session
-	if err := sc.CancelGuest(ctx, g1.ChannelID); err != nil {
+	// The owner token is never exposed over the socket.
+	raw, _ := json.Marshal(guests)
+	if strings.Contains(string(raw), "owner") {
+		t.Fatalf("GET /guest leaked owner token: %s", raw)
+	}
+
+	// DELETE /guest/{channel_id} Closes on the relay, cancels listener and removes session
+	if err := sc.CloseGuest(ctx, g1.ChannelID); err != nil {
 		t.Fatalf("DELETE /guest/%s failed: %v", g1.ChannelID, err)
+	}
+	select {
+	case got := <-relayDeletes:
+		if want := g1.ChannelID + "|owner-tok-" + g1.ChannelID; got != want {
+			t.Fatalf("relay DELETE = %q, want %q", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("relay never received DELETE /v1/guest/{id}")
 	}
 	// Confirm the guest WS listener was canceled
 	cancelDeadline := time.After(2 * time.Second)
@@ -582,7 +603,7 @@ canceled:
 	}
 
 	// Deleting again returns 404
-	if err := sc.CancelGuest(ctx, g1.ChannelID); err == nil || !strings.Contains(err.Error(), "404") {
+	if err := sc.CloseGuest(ctx, g1.ChannelID); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("expected 404 on second delete, got %v", err)
 	}
 }
@@ -640,5 +661,64 @@ func TestUnpairedDirectPairAndPullEndpoint(t *testing.T) {
 	recent, _ := sc.Recent(ctx)
 	if len(recent) != 1 || recent[0].Text != "pulled from relay" || recent[0].Direction != "received" {
 		t.Fatalf("expected pulled payload in recent, got %+v", recent)
+	}
+}
+
+func TestCloseGuestRelayErrors(t *testing.T) {
+	status := http.StatusNotFound
+	var deletes int
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/guest" {
+			var req struct {
+				ChannelID string `json:"channel_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "channel_id": req.ChannelID, "mode": "read-once",
+				"expires_at": time.Now().UTC().Unix() + 300, "owner_token": "tok",
+			})
+			return
+		}
+		if r.Method == http.MethodDelete {
+			deletes++
+			w.WriteHeader(status)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(relay.Close)
+
+	secret, _ := crypto.GenerateMasterSecret()
+	cfg := &config.Config{MasterSecret: secret, RelayURL: relay.URL, DeviceName: "D", SenderID: "s", ListenAddr: "127.0.0.1:0"}
+	_, sockPath, cancelDaemon := startTestDaemon(t, cfg, "", clipboard.NewMemoryProvider("x"))
+	defer cancelDaemon()
+	sc := NewSocketClient(sockPath)
+	ctx := context.Background()
+
+	g, err := sc.CreateGuest(ctx, "read-once", 300, "secret text")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Relay failure (e.g. 500): Close fails and the session stays so it can be retried.
+	status = http.StatusInternalServerError
+	if err := sc.CloseGuest(ctx, g.ChannelID); err == nil {
+		t.Fatal("expected error when relay DELETE fails")
+	}
+	if gs, _ := sc.ListGuests(ctx); len(gs) != 1 {
+		t.Fatalf("session should remain after failed close, got %d", len(gs))
+	}
+
+	// Relay 404 (already Expired/Burned/Closed) counts as success.
+	status = http.StatusNotFound
+	if err := sc.CloseGuest(ctx, g.ChannelID); err != nil {
+		t.Fatalf("relay 404 should be success, got %v", err)
+	}
+	if gs, _ := sc.ListGuests(ctx); len(gs) != 0 {
+		t.Fatalf("expected 0 sessions, got %d", len(gs))
+	}
+	if deletes != 2 {
+		t.Fatalf("expected 2 relay DELETEs, got %d", deletes)
 	}
 }

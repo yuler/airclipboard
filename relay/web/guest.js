@@ -3,6 +3,7 @@
 
   const MAX_TEXT_BYTES = 65536;
   const encoder = new TextEncoder();
+  const SHARE_ENDED = "This share has ended.";
 
   const { importAesKey, encryptEnvelope, decryptEnvelope } = window.GuestCrypto;
 
@@ -79,6 +80,9 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(envelope),
         });
+        if (resp.status === 404) {
+          throw new Error(SHARE_ENDED);
+        }
         if (!resp.ok) {
           const err = await resp.json().catch(() => ({}));
           throw new Error(err.error || `Relay returned ${resp.status}`);
@@ -111,7 +115,10 @@
       status.textContent = "Fetching and decrypting...";
       try {
         const resp = await fetch(`/v1/channels/${encodeURIComponent(channel)}`);
-        if (resp.status === 204 || resp.status === 404) {
+        if (resp.status === 404) {
+          throw new Error(SHARE_ENDED);
+        }
+        if (resp.status === 204) {
           throw new Error("Transfer expired or already consumed.");
         }
         if (!resp.ok) {

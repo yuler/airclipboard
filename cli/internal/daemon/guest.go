@@ -14,6 +14,9 @@ import (
 
 var ErrGuestNotFound = errors.New("guest session not found")
 
+// ErrRelayClose means the relay refused or failed to Close a Guest Channel.
+var ErrRelayClose = errors.New("relay could not close guest channel")
+
 type GuestSessionResult struct {
 	GuestURL  string `json:"guest_url"`
 	ChannelID string `json:"channel_id"`
@@ -24,6 +27,8 @@ type GuestSessionResult struct {
 type activeGuest struct {
 	session GuestSessionResult
 	cancel  context.CancelFunc
+	// ownerToken is held in memory only; after a restart the channel can only Expire.
+	ownerToken string
 }
 
 func (d *Daemon) CreateGuest(ctx context.Context, mode string, ttlSeconds int, text string) (*GuestSessionResult, error) {
@@ -96,7 +101,7 @@ func (d *Daemon) CreateGuest(ctx context.Context, mode string, ttlSeconds int, t
 		subCtx, subCancel = context.WithTimeout(parent, time.Duration(ttlSeconds)*time.Second)
 	}
 
-	entry := &activeGuest{session: res, cancel: subCancel}
+	entry := &activeGuest{session: res, cancel: subCancel, ownerToken: resp.OwnerToken}
 	d.mu.Lock()
 	if d.guests == nil {
 		d.guests = make(map[string]*activeGuest)
@@ -147,16 +152,30 @@ func (d *Daemon) ListGuests() []GuestSessionResult {
 	return out
 }
 
-func (d *Daemon) CancelGuest(channelID string) error {
+// CloseGuest Closes a Guest Channel on the relay (404 counts as success), then
+// cancels the local subscription. If the relay call fails the session is kept
+// so the caller can retry.
+func (d *Daemon) CloseGuest(ctx context.Context, channelID string) error {
 	d.mu.Lock()
 	g, ok := d.guests[channelID]
-	if ok {
-		delete(d.guests, channelID)
-	}
 	d.mu.Unlock()
 	if !ok {
 		return ErrGuestNotFound
 	}
+	if g.ownerToken != "" {
+		_, _, _, client := d.currentConfig()
+		if client == nil {
+			return ErrNotPaired
+		}
+		if err := client.CloseGuest(ctx, channelID, g.ownerToken); err != nil {
+			return fmt.Errorf("%w: %v", ErrRelayClose, err)
+		}
+	}
+	d.mu.Lock()
+	if d.guests[channelID] == g {
+		delete(d.guests, channelID)
+	}
+	d.mu.Unlock()
 	if g.cancel != nil {
 		g.cancel()
 	}

@@ -22,6 +22,8 @@ func writeErr(w http.ResponseWriter, err error, fallbackStatus int) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrRecentNotFound), errors.Is(err, ErrGuestNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, ErrRelayClose):
+		http.Error(w, err.Error(), http.StatusBadGateway)
 	default:
 		http.Error(w, err.Error(), fallbackStatus)
 	}
@@ -113,7 +115,7 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("DELETE /guest/{channel_id}", func(w http.ResponseWriter, r *http.Request) {
 		chID := r.PathValue("channel_id")
-		if err := d.CancelGuest(chID); err != nil {
+		if err := d.CloseGuest(r.Context(), chID); err != nil {
 			writeErr(w, err, http.StatusInternalServerError)
 			return
 		}

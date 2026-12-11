@@ -59,6 +59,7 @@ pub struct GuestCreateResponse {
     pub channel_id: String,
     pub mode: GuestMode,
     pub expires_at: u64,
+    pub owner_token: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

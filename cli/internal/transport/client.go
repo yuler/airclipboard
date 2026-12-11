@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -224,6 +225,8 @@ type GuestCreateResponse struct {
 	ChannelID string `json:"channel_id"`
 	Mode      string `json:"mode"`
 	ExpiresAt int64  `json:"expires_at"`
+	// OwnerToken proves ownership for CloseGuest. Returned once by the relay; keep in memory only.
+	OwnerToken string `json:"owner_token"`
 }
 
 func (c *Client) RegisterGuest(ctx context.Context, reqBody GuestCreateRequest) (*GuestCreateResponse, error) {
@@ -258,4 +261,30 @@ func (c *Client) RegisterGuest(ctx context.Context, reqBody GuestCreateRequest) 
 		return nil, err
 	}
 	return &out, nil
+}
+
+// CloseGuest asks the relay to Close a Guest Channel. A 404 (already Expired,
+// Burned, or Closed) is treated as success.
+func (c *Client) CloseGuest(ctx context.Context, channelID, ownerToken string) error {
+	if c.RelayURL == "" {
+		return errors.New("relay URL is required for guest channels")
+	}
+	rCtx, cancel := context.WithTimeout(ctx, RelayTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(rCtx, http.MethodDelete, c.RelayURL+"/v1/guest/"+url.PathEscape(channelID), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Airclip-Owner-Token", ownerToken)
+	resp, err := c.RelayClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNoContent, http.StatusOK, http.StatusNotFound:
+		return nil
+	}
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("relay guest close returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 }
