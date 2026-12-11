@@ -1,11 +1,12 @@
-name: Release
+name: Release Desktop
 
 on:
   push:
-    tags: ['v*']
+    tags: ['desktop-v*']
 
 permissions:
   contents: write # gh release create
+  actions: write # gh workflow run pages.yml
 
 concurrency:
   group: release-${{ github.ref }}
@@ -14,6 +15,7 @@ concurrency:
 jobs:
   release:
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
@@ -37,6 +39,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         working-directory: macos/.build/release
         run: |
-          v=${TAG#v}
-          gh release create "$TAG" --verify-tag --title "AirClip $v" --generate-notes \
+          v=${TAG#desktop-v}
+          # Notes start at the previous desktop release, not at another line's tag.
+          prev=$(git ls-remote --tags --refs origin 'desktop-v*' | sed 's|.*refs/tags/||' |
+            { grep -vxF "$TAG" || true; } | sort -V | tail -1)
+          gh release create "$TAG" --verify-tag --latest --title "AirClip Desktop $v" --generate-notes \
+            ${prev:+--notes-start-tag "$prev"} \
             "AirClip-$v.dmg" "airclip-$v-linux-amd64" "airclip-$v-linux-arm64" SHA256SUMS
+      - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

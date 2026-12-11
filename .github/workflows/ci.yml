@@ -8,64 +8,98 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR or to main supersedes the run in progress.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
+  # One filter per CI line: desktop (macOS app + bundled CLI), relay, mobile (iOS, later Android).
+  # On push to main, changes are compared against the previous commit.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read # paths-filter lists PR files via the API
     outputs:
-      cli: ${{ steps.filter.outputs.cli }}
+      desktop: ${{ steps.filter.outputs.desktop }}
       relay: ${{ steps.filter.outputs.relay }}
-      ios: ${{ steps.filter.outputs.ios }}
+      mobile: ${{ steps.filter.outputs.mobile }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
-            cli:
+            shared: &shared
+              - 'spec/**'
+              - 'mise.toml'
+              - 'scripts/lib/**'
+              - 'scripts/check.sh'
+              - '.github/workflows/ci.yml'
+            desktop:
+              - *shared
               - 'cli/**'
-              - 'spec/**'
-              - 'mise.toml'
-              - 'scripts/**'
-              - '.github/workflows/ci.yml'
+              - 'macos/**'
+              - 'scripts/cli-*'
+              - 'scripts/macos-*'
             relay:
+              - *shared
               - 'relay/**'
-              - 'spec/**'
-              - 'mise.toml'
-              - 'scripts/**'
-              - '.github/workflows/ci.yml'
-            ios:
+            mobile:
+              - *shared
               - 'ios/**'
-              - 'spec/**'
-              - 'mise.toml'
-              - 'scripts/**'
-              - '.github/workflows/ci.yml'
+              - 'android/**'
+              - 'scripts/ios-*'
+              - 'scripts/android-*'
 
+  # Fast Linux feedback for the CLI (also shipped as Linux binaries).
   cli:
     needs: changes
-    if: needs.changes.outputs.cli == 'true' || github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
         with:
           install_args: go
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('cli/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
       - run: mise run cli:check
+
+  # CLI on Darwin plus the macOS app tests (the app build compiles the bundled daemon).
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: go xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/Library/Caches/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('cli/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - run: mise run cli:check
+      - run: mise run macos:test
 
   relay:
     needs: changes
-    if: needs.changes.outputs.relay == 'true' || github.event_name == 'push'
+    if: needs.changes.outputs.relay == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
@@ -78,8 +112,9 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || github.event_name == 'push'
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v2
@@ -89,8 +124,9 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, cli, relay, ios]
+    needs: [changes, cli, desktop, relay, ios]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check results
         run: |
