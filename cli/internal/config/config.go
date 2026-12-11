@@ -13,7 +13,8 @@ import (
 )
 
 type Config struct {
-	MasterSecret    string   `json:"master_secret"`
+	MasterSecret    string   `json:"master_secret,omitempty"`
+	SecretStore     string   `json:"secret_store,omitempty"`
 	RelayURL        string   `json:"relay_url"`
 	RelayToken      string   `json:"relay_token,omitempty"`
 	DirectEndpoints []string `json:"direct_endpoints,omitempty"`
@@ -47,13 +48,22 @@ func DefaultSocketPath() (string, error) {
 	return filepath.Join(home, ".local", "state", "airclipboard", "daemon.sock"), nil
 }
 
+// Load reads the config at path and resolves the Master Secret from the
+// store named by secret_store (see secretstore.go).
 func Load(path string) (*Config, error) {
+	return load(path, platformKeychain)
+}
+
+func load(path string, keychain SecretStore) (*Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, err
+	}
+	if err := resolveSecret(path, &cfg, keychain); err != nil {
 		return nil, err
 	}
 	if cfg.MasterSecret == "" {
@@ -65,11 +75,23 @@ func Load(path string) (*Config, error) {
 	return &cfg, nil
 }
 
+// Save writes cfg to path. On macOS the Master Secret goes to the login
+// Keychain unless AIRCLIP_SECRET_STORE=file is set or the Keychain write
+// fails; then it is written to the 0600 file. Save sets cfg.SecretStore to
+// the store it used.
 func Save(path string, cfg *Config) error {
+	return save(path, cfg, platformKeychain)
+}
+
+func save(path string, cfg *Config, keychain SecretStore) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	onDisk, err := storeSecret(path, cfg, keychain)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(onDisk, "", "  ")
 	if err != nil {
 		return err
 	}
