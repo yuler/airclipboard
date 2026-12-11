@@ -158,9 +158,11 @@ Because encryption is implemented independently in **Go, Swift, Kotlin, and Type
 
 ### iOS (Swift)
 
-1. **Primary (zero app-switch)**: Background `AppIntent` (`PushTextIntent` / `PullTextIntent`) + one-tap importable official Shortcuts (which have privileged clipboard access), bound to **Control Center / Action Button / Back Tap / AssistiveTouch**.
+1. **Primary (zero app-switch)**: Background `AppIntent` (`PushTextIntent` / `PullTextIntent`) exposed through `AppShortcutsProvider` and `ControlWidget`, bound directly to **Control Center / Action Button / Back Tap / AssistiveTouch**. `PushTextIntent` reads `UIPasteboard` itself; onboarding guides the user once to *Settings → AirClip → Paste from Other Apps → Allow* so no paste prompt appears. An optional `text` parameter lets user-built Shortcuts pass content in.
 2. **Copy-free send**: Unobtrusive `Share Extension` to encrypt and send selected text or links directly from the Share Sheet, bypassing the `UIPasteboard` paste-permission prompt.
 3. **v2 enhancement**: `Custom Keyboard Extension` to pull the desktop clipboard directly into any text field with one tap.
+
+iOS v1 decisions (pairing, storage, Pull/Push behavior, project layout) live in [`docs/IOS.md`](./IOS.md).
 
 ### Android (Kotlin)
 
