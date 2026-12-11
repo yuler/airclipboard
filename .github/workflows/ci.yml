@@ -80,7 +80,7 @@ jobs:
         with:
           node-version: 22
       - name: guest.js crypto vectors
-        run: node --test tests/web/
+        run: node --test "tests/web/*.test.mjs"
 
   ci-ok:
     if: always()
