@@ -151,7 +151,7 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
   - Owner supplies initial `envelope` in `POST /v1/guest` (or pushes once before any read).
   - First `GET /v1/channels/{guest_channel}` returns `200 OK` with the envelope and immediately destroys the guest channel.
   - Subsequent `GET` returns `404 Not Found`; `POST` once populated returns `403 Forbidden`.
-- **Owner token and Close** (both modes; see ADR-0005):
+- **Owner token and Close** (both modes; see ADR-0006):
   - `POST /v1/guest` generates a random 32-byte `owner_token` (base64url, no padding), returns it exactly once in the `201` body, and stores only its SHA-256 hash.
   - `DELETE /v1/guest/{channel_id}` with `X-Airclip-Owner-Token: <token>` compares the token in constant time. The standard rate limit applies.
     - `204 No Content`: the slot is removed and every WebSocket subscriber of the channel is closed.
