@@ -14,6 +14,13 @@ type Provider interface {
 	Write(text string) error
 }
 
+// ChangeCounter is implemented by providers that can report a counter which
+// advances whenever the clipboard changes, so a watcher can skip reads when
+// nothing changed.
+type ChangeCounter interface {
+	ChangeCount() int64
+}
+
 func HashText(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
