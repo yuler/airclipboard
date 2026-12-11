@@ -165,16 +165,41 @@ Desktop daemons listen on a local HTTP port and advertise `_airclip._tcp` via mD
 
 ---
 
-## 6. Headless Daemon Local Socket API
+## 6. Headless Daemon Local Socket API (v2)
 
 Desktop UI shells and CLI commands communicate with the running `airclip daemon` over a Unix Domain Socket (default `~/.local/state/airclipboard/daemon.sock`, overridable via `$XDG_STATE_HOME` or `AIRCLIP_SOCKET`) using HTTP/1.1 JSON + SSE.
 
-| Method & Path  | Description                                                                        |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `GET /status`  | Returns daemon connection state, pause flag, relay URL, direct addr, and last sync |
-| `POST /push`   | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes.        |
-| `POST /pull`   | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON.   |
-| `POST /pause`  | Pauses automatic clipboard watching.                                               |
-| `POST /resume` | Resumes automatic clipboard watching.                                              |
-| `POST /guest`  | Body `{"mode":"write-only"\|"read-once","ttl_seconds":600,"text":"..."}`. Returns guest URL. |
-| `GET /events`  | SSE (`text/event-stream`) stream of sync and status events.                        |
+### 6.1 Unpaired Mode & Pause Semantics
+
+- **Unpaired mode**: `airclip daemon` starts even when no config file exists. The Unix socket is available immediately with sync loops (Direct Endpoint listener, Blind Relay WebSocket, clipboard watcher) idle and `paired: false`. Sync and pairing-export endpoints (`POST /push`, `POST /pull`, `POST /guest`, `GET /pairing-uri`, `POST /reset`) return `409 Conflict` until `POST /init` or `POST /pair` succeeds.
+- **Pause semantics**: `POST /pause` pauses only the outgoing automatic clipboard watcher. Incoming sync (Direct Endpoint, Blind Relay, Guest Channel) and manual `POST /push` / `POST /pull` continue normally.
+
+### 6.2 Endpoints
+
+| Method & Path                | Description                                                                                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /status`                | Returns `api_version` (`2`), `daemon_version`, `paired`, `connected`, `paused`, `route` (last successful route, or `relay_connected` before any sync), `channel_prefix`, `relay_url`, `direct_addr`, `device_name`, and last sync info. |
+| `POST /init`                 | Body `{"relay_url","relay_token","direct_endpoints","device_name","listen_addr"}` (all optional). Generates a new Master Secret, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                   |
+| `POST /pair`                 | Body `{"uri":"airclip://pair?...","device_name","listen_addr"}`. Parses Pairing URI, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                               |
+| `GET /pairing-uri`           | Returns `{"pairing_uri":"airclip://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                            |
+| `POST /reset`                | Generates a new Master Secret (preserving relay/device settings), clears in-memory state, saves config (`0600`), restarts sync loops, returns `Status` (`409 Conflict` if unpaired).                                                    |
+| `POST /push`                 | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes (`409 Conflict` if unpaired).                                                                                                                                |
+| `POST /pull`                 | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON (`409 Conflict` if unpaired).                                                                                                                           |
+| `POST /pause`                | Pauses automatic outgoing clipboard watching. Incoming sync and manual push/pull continue.                                                                                                                                              |
+| `POST /resume`               | Resumes automatic outgoing clipboard watching.                                                                                                                                                                                          |
+| `GET /recent`                | Returns the last 5 decrypted payloads (sent and received, newest first) held in memory only (`[]` when empty; cleared on reset).                                                                                                        |
+| `POST /recent/{id}/write`    | Writes the specified recent payload to the local clipboard without triggering a re-push (`404 Not Found` if unknown).                                                                                                                   |
+| `POST /guest`                | Body `{"mode":"write-only"\|"read-once","ttl_seconds":600,"text":"..."}`. Registers a Guest Channel and returns `guest_url`, `channel_id`, `mode`, `expires_at`.                                                                        |
+| `GET /guest`                 | Lists active (non-expired, non-cancelled) guest sessions with `channel_id`, `mode`, `guest_url`, and `expires_at`.                                                                                                                      |
+| `DELETE /guest/{channel_id}` | Cancels the daemon's subscription for `channel_id` and removes it from active sessions (relay channel expires by TTL; `404 Not Found` if unknown).                                                                                      |
+| `GET /events`                | SSE (`text/event-stream`) stream of sync, status, and skip events.                                                                                                                                                                      |
+
+### 6.3 SSE Event Types (`GET /events`)
+
+| `type`               | Extra Fields                                                               | Description                                                |
+| -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `status_changed`     | —                                                                          | Connection, pause, pairing, or guest session state changed |
+| `clipboard_sent`     | `sender`, `route`                                                          | Local clipboard payload pushed                             |
+| `clipboard_received` | `sender`, `route`                                                          | Remote clipboard payload received and written locally      |
+| `guest_received`     | `sender`, `route` (`"guest"`)                                              | Payload received on an active `write-only` Guest Channel   |
+| `payload_skipped`    | `reason` (`"concealed"` \|`"too_large"`), `size` (bytes, when `too_large`) | Outgoing clipboard entry skipped by watcher                |
