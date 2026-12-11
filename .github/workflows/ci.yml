@@ -15,6 +15,9 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists PR files via the API
     outputs:
       cli: ${{ steps.filter.outputs.cli }}
       relay: ${{ steps.filter.outputs.relay }}
