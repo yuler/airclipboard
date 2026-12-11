@@ -231,10 +231,10 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 }
 
 type GuestSessionResult struct {
-	GuestURL   string `json:"guest_url"`
-	ChannelID  string `json:"channel_id"`
-	Mode       string `json:"mode"`
-	ExpiresAt  int64  `json:"expires_at"`
+	GuestURL  string `json:"guest_url"`
+	ChannelID string `json:"channel_id"`
+	Mode      string `json:"mode"`
+	ExpiresAt int64  `json:"expires_at"`
 }
 
 func (d *Daemon) CreateGuest(ctx context.Context, mode string, ttlSeconds int, text string) (*GuestSessionResult, error) {

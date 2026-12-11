@@ -144,9 +144,10 @@ impl AppState {
         let now = Instant::now();
         self.ensure_capacity(channel_id);
 
-        let mut entry = self.channels.entry(channel_id.to_string()).or_insert_with(|| {
-            ChannelSlot::new(now + self.config.default_ttl, None)
-        });
+        let mut entry = self
+            .channels
+            .entry(channel_id.to_string())
+            .or_insert_with(|| ChannelSlot::new(now + self.config.default_ttl, None));
 
         // If previously expired, reset to a normal channel slot (guest channels do not auto-revive).
         if entry.is_expired(now) {
@@ -160,7 +161,9 @@ impl AppState {
 
         if let Some(ref g) = entry.guest {
             if g.mode == GuestMode::ReadOnce && entry.latest.is_some() {
-                return Err(StoreError::Forbidden("read-once guest channel already populated"));
+                return Err(StoreError::Forbidden(
+                    "read-once guest channel already populated",
+                ));
             }
             entry.expires_at = g.expires_at;
         } else {
@@ -225,9 +228,10 @@ impl AppState {
         let now = Instant::now();
         self.ensure_capacity(channel_id);
 
-        let mut entry = self.channels.entry(channel_id.to_string()).or_insert_with(|| {
-            ChannelSlot::new(now + self.config.default_ttl, None)
-        });
+        let mut entry = self
+            .channels
+            .entry(channel_id.to_string())
+            .or_insert_with(|| ChannelSlot::new(now + self.config.default_ttl, None));
 
         if entry.is_expired(now) {
             if entry.guest.is_some() {

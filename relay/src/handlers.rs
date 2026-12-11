@@ -49,7 +49,10 @@ fn check_auth(
     let Some(expected) = state.config.auth_token.as_deref() else {
         return Ok(());
     };
-    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+    if let Some(auth) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
         if let Some(tok) = auth.strip_prefix("Bearer ") {
             if tok == expected {
                 return Ok(());
@@ -61,7 +64,10 @@ fn check_auth(
             return Ok(());
         }
     }
-    Err(json_error(StatusCode::UNAUTHORIZED, "missing or invalid relay token"))
+    Err(json_error(
+        StatusCode::UNAUTHORIZED,
+        "missing or invalid relay token",
+    ))
 }
 
 fn check_rate_limit(
@@ -71,7 +77,10 @@ fn check_rate_limit(
 ) -> Result<(), Response> {
     let ip = client_ip(headers, addr);
     if !state.rate_limiter.allow(&ip) {
-        return Err(json_error(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+        return Err(json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate limit exceeded",
+        ));
     }
     Ok(())
 }
@@ -99,7 +108,10 @@ pub async fn push_channel(
         }
     }
     if body.len() > MAX_BODY_BYTES {
-        return json_error(StatusCode::PAYLOAD_TOO_LARGE, "payload exceeds 96 KiB limit");
+        return json_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload exceeds 96 KiB limit",
+        );
     }
 
     let envelope: WireEnvelope = match serde_json::from_slice(&body) {
@@ -177,7 +189,10 @@ pub async fn create_guest(
         return resp;
     }
     if body.len() > MAX_BODY_BYTES {
-        return json_error(StatusCode::PAYLOAD_TOO_LARGE, "payload exceeds 96 KiB limit");
+        return json_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload exceeds 96 KiB limit",
+        );
     }
 
     let req: GuestCreateRequest = match serde_json::from_slice(&body) {
@@ -323,10 +338,7 @@ fn serve_asset(path: &str) -> Response {
                 StatusCode::OK,
                 [
                     (header::CONTENT_TYPE, mime.as_ref().to_string()),
-                    (
-                        header::CACHE_CONTROL,
-                        "no-store, max-age=0".to_string(),
-                    ),
+                    (header::CACHE_CONTROL, "no-store, max-age=0".to_string()),
                 ],
                 content.data.into_owned(),
             )
