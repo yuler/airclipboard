@@ -29,7 +29,7 @@ jobs:
         with:
           install_args: xcodegen github:rudrankriyam/App-Store-Connect-CLI
       - name: Archive, sign, upload
-        id: upload
+        shell: bash # -eo pipefail: a failed upload must fail the step, not be masked by `tail`
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
