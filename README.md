@@ -63,7 +63,17 @@ curl -fsSL https://airclip.yuler.dev/install.sh | sh
 
 ## 发布
 
-* **正式发布**：推送 `vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，并创建 GitHub Release。
+每条发版线独立打 tag、独立递增版本号：
+
+| 发版线    | Tag              | 产物                                   |
+| --------- | ---------------- | -------------------------------------- |
+| `desktop` | `desktop-vX.Y.Z` | DMG（内置 CLI）、Linux CLI、SHA256SUMS |
+| `relay`   | `relay-vX.Y.Z`   | 待定                                   |
+| `ios`     | `ios-vX.Y.Z`     | 发版记录（分发走 App Store）           |
+| `android` | `android-vX.Y.Z` | APK                                    |
+
+* **桌面发布**：在 `main` 上推送 `desktop-vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，创建 GitHub Release，再触发 Pages 部署。
+* **`latest.json`**：Pages 部署时由 [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) 根据 GitHub Releases 生成 `https://airclip.yuler.dev/releases/<line>/latest.json`，`install.sh` 和各端更新检查读取它。手动修改 Release 后，重新运行 Pages workflow 即可刷新。
 * **本地构建**：`VERSION=X.Y.Z mise run macos:release`，产物在 `macos/.build/release/`。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
 
 ---

@@ -4,7 +4,7 @@
 # macOS: installs AirClip.app into /Applications and links the bundled airclip CLI.
 # Linux: installs the airclip CLI.
 # The CLI lands in ~/.local/bin. Re-running upgrades in place.
-# Env: AIRCLIP_VERSION=X.Y.Z pins a release (default: latest).
+# Env: AIRCLIP_VERSION=X.Y.Z pins a desktop release (default: releases/desktop/latest.json).
 set -eu
 
 REPO=yuler/airclipboard
@@ -41,21 +41,45 @@ case $os in
   *) die "unsupported OS: $os (supported: macOS, Linux)" ;;
 esac
 
+# AIRCLIP_LATEST_URL / AIRCLIP_DOWNLOAD_BASE: undocumented overrides for testing.
+LATEST_URL=${AIRCLIP_LATEST_URL:-https://airclip.yuler.dev/releases/desktop/latest.json}
+
+# json_get KEY < latest.json: string value of KEY (the file has one key per line).
+json_get() {
+  sed -n "s/^ *\"$1\": *\"\([^\"]*\)\".*/\1/p" | head -n 1
+}
+
+case $os in
+  Darwin) asset_key=macos-dmg ;;
+  Linux) asset_key=linux-$arch ;;
+esac
+
 version=${AIRCLIP_VERSION:-}
-if [ -z "$version" ]; then
-  latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest") ||
-    die "could not resolve the latest release from GitHub"
-  version=${latest##*/tag/}
-  [ "$version" != "$latest" ] || die "no published release found at https://github.com/$REPO/releases"
-fi
+version=${version#desktop-}
 version=${version#v}
-# AIRCLIP_DOWNLOAD_BASE: undocumented override for testing against local artifacts.
-base=${AIRCLIP_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/v$version}
+if [ -n "${AIRCLIP_DOWNLOAD_BASE:-}" ] || [ -n "$version" ]; then
+  [ -n "$version" ] || die "AIRCLIP_DOWNLOAD_BASE requires AIRCLIP_VERSION"
+  base=${AIRCLIP_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/desktop-v$version}
+  case $os in
+    Darwin) asset_url=$base/AirClip-$version.dmg ;;
+    Linux) asset_url=$base/airclip-$version-linux-$arch ;;
+  esac
+  sums_url=$base/SHA256SUMS
+else
+  latest=$(curl -fsSL "$LATEST_URL") || die "could not fetch the latest release from $LATEST_URL"
+  version=$(printf '%s\n' "$latest" | json_get version)
+  asset_url=$(printf '%s\n' "$latest" | json_get "$asset_key")
+  sums_url=$(printf '%s\n' "$latest" | json_get sha256sums)
+  [ -n "$version" ] && [ -n "$asset_url" ] && [ -n "$sums_url" ] ||
+    die "$LATEST_URL has no $asset_key asset"
+fi
+asset=${asset_url##*/}
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/airclip-install.XXXXXX")
 
+# fetch URL NAME: download URL to $tmp/NAME.
 fetch() {
-  curl -fsSL -o "$tmp/$1" "$base/$1" || die "download failed: $base/$1"
+  curl -fsSL -o "$tmp/$2" "$1" || die "download failed: $1"
 }
 
 verify() {
@@ -83,10 +107,10 @@ install_macos() {
     die "$APP_DIR is not writable by $(id -un); remove it and re-run (this script does not use sudo)"
   fi
 
-  dmg=AirClip-$version.dmg
+  dmg=$asset
   say "Downloading AirClip $version"
-  fetch SHA256SUMS
-  fetch "$dmg"
+  fetch "$sums_url" SHA256SUMS
+  fetch "$asset_url" "$dmg"
   verify "$dmg"
 
   was_running=0
@@ -125,10 +149,9 @@ install_macos() {
 }
 
 install_linux() {
-  asset=airclip-$version-linux-$arch
   say "Downloading airclip $version ($arch)"
-  fetch SHA256SUMS
-  fetch "$asset"
+  fetch "$sums_url" SHA256SUMS
+  fetch "$asset_url" "$asset"
   verify "$asset"
   mkdir -p "$BIN_DIR"
   chmod 755 "$tmp/$asset"

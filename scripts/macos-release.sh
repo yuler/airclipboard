@@ -5,7 +5,7 @@
 # Credentials come from the environment or <repo>/.env (see .env.example).
 # With all of them: Developer ID signing + notarization + stapling.
 # Without any: ad-hoc signing, notarization skipped.
-# Env: VERSION (default: git describe, else 0.0.0-dev), ENV_FILE (default <repo>/.env),
+# Env: VERSION (X.Y.Z or desktop-vX.Y.Z; default: git describe of desktop-v* tags, else 0.0.0-dev), ENV_FILE (default <repo>/.env),
 #      REQUIRE_SIGNING=1 to fail instead of falling back to ad-hoc.
 set -euo pipefail
 
@@ -30,7 +30,8 @@ if [[ -f $ENV_FILE ]]; then
 fi
 
 # ── Version ───────────────────────────────────────────────────────────────────
-VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --match 'v[0-9]*' 2>/dev/null || true)}
+VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --match 'desktop-v[0-9]*' 2>/dev/null || true)}
+VERSION=${VERSION#desktop-}
 VERSION=${VERSION#v}
 VERSION=${VERSION:-0.0.0-dev}
 BUNDLE_VERSION=${VERSION%%[-+]*}

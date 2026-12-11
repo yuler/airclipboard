@@ -1,10 +1,15 @@
 name: Pages
 
+# Deploys website/public plus releases/<line>/latest.json generated from GitHub Releases.
+# Release workflows run `gh workflow run pages.yml --ref main` after publishing:
+# releases made with GITHUB_TOKEN emit no `release` event, and the github-pages
+# environment only accepts deploys from main. After a release edited by hand, run this manually.
 on:
   push:
     branches: [main]
     paths:
       - 'website/**'
+      - 'scripts/pages-latest-json.sh'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -20,11 +25,17 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - name: Generate latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: ./scripts/pages-latest-json.sh website/public/releases
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
