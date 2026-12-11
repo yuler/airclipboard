@@ -3,29 +3,8 @@
 
   const MAX_TEXT_BYTES = 65536;
   const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
 
-  function fromBase64Url(str) {
-    const base64 = str.replace(/-/g, "+").replace(/_/g, "/");
-    const pad = base64.length % 4 === 0 ? "" : "=".repeat(4 - (base64.length % 4));
-    const bin = atob(base64 + pad);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-
-  function toBase64Url(bytes) {
-    let bin = "";
-    const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-
-  function randomId(bytes = 16) {
-    const buf = new Uint8Array(bytes);
-    crypto.getRandomValues(buf);
-    return toBase64Url(buf);
-  }
+  const { importAesKey, encryptEnvelope, decryptEnvelope } = window.GuestCrypto;
 
   function parseFragment() {
     const raw = window.location.hash.replace(/^#/, "");
@@ -34,51 +13,6 @@
     const key = params.get("k") || "";
     const mode = params.get("m") || "w";
     return { channel, key, mode };
-  }
-
-  async function importAesKey(keyB64Url) {
-    const raw = fromBase64Url(keyB64Url);
-    if (raw.length !== 32) throw new Error("Invalid guest key length");
-    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, [
-      "encrypt",
-      "decrypt",
-    ]);
-  }
-
-  async function encryptEnvelope(channel, aesKey, text) {
-    const nonce = new Uint8Array(12);
-    crypto.getRandomValues(nonce);
-    const aad = encoder.encode(`v1:${channel}`);
-    const payload = JSON.stringify({
-      text,
-      sender: "Guest",
-      ts: Math.floor(Date.now() / 1000),
-    });
-    const ct = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: aad },
-      aesKey,
-      encoder.encode(payload)
-    );
-    return {
-      v: 1,
-      id: randomId(16),
-      sender_id: "guest-" + randomId(8),
-      nonce: toBase64Url(nonce),
-      ciphertext: toBase64Url(new Uint8Array(ct)),
-    };
-  }
-
-  async function decryptEnvelope(channel, aesKey, envelope) {
-    if (!envelope || envelope.v !== 1) throw new Error("Unsupported envelope version");
-    const nonce = fromBase64Url(envelope.nonce);
-    const ct = fromBase64Url(envelope.ciphertext);
-    const aad = encoder.encode(`v1:${channel}`);
-    const pt = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: aad },
-      aesKey,
-      ct
-    );
-    return JSON.parse(decoder.decode(pt));
   }
 
   function showError(msg) {
