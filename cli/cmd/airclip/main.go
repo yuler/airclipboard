@@ -29,6 +29,7 @@ func main() {
 		Use:   "airclip",
 		Short: "Zero-account E2EE cross-device plain-text clipboard sync",
 	}
+	root.Version = daemon.Version
 	root.PersistentFlags().StringVar(&cfgPath, "config", "", "config file path (default ~/.config/airclipboard/config.json)")
 	root.PersistentFlags().StringVar(&sockPath, "socket", "", "daemon unix socket path")
 

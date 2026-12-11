@@ -51,6 +51,23 @@
 
 ---
 
+## 安装
+
+```sh
+curl -fsSL https://airclip.yuler.dev/install.sh | sh
+```
+
+* **macOS 14+**：安装 `AirClip.app` 到 `/Applications`，并把内置的 `airclip` 链接到 `~/.local/bin/airclip`。
+* **Linux（amd64 / arm64）**：安装 `airclip` 到 `~/.local/bin/airclip`。
+* 重复执行即原地升级；`AIRCLIP_VERSION=X.Y.Z` 可指定版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
+
+## 发布
+
+* **正式发布**：推送 `vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，并创建 GitHub Release。
+* **本地构建**：`VERSION=X.Y.Z mise run macos:release`，产物在 `macos/.build/release/`。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
+
+---
+
 ## 部署与使用方式（规划中）
 
 `airclipboard` 支持三种后端连接模式，均可在客户端随时切换或组合降级：
