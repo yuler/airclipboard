@@ -9,9 +9,9 @@ import (
 )
 
 type testVectorFile struct {
-	Version            int                `json:"version"`
-	MainChannelVectors []mainVector       `json:"main_channel_vectors"`
-	GuestVectors       []guestVector      `json:"guest_channel_vectors"`
+	Version            int           `json:"version"`
+	MainChannelVectors []mainVector  `json:"main_channel_vectors"`
+	GuestVectors       []guestVector `json:"guest_channel_vectors"`
 }
 
 type mainVector struct {
