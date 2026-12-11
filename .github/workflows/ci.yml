@@ -76,6 +76,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: guest.js crypto vectors
+        run: node --test tests/web/
 
   ci-ok:
     if: always()
