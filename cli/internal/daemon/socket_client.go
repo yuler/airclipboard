@@ -171,7 +171,7 @@ func (c *SocketClient) ListGuests(ctx context.Context) ([]GuestSessionResult, er
 	return items, nil
 }
 
-func (c *SocketClient) CancelGuest(ctx context.Context, channelID string) error {
+func (c *SocketClient) CloseGuest(ctx context.Context, channelID string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/guest/"+channelID, nil, nil)
 }
 

@@ -132,14 +132,15 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
 
 ### 4.2 Endpoints
 
-| Method & Path                     | Description                                                                                  |
-| --------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET /healthz`                    | Health check. Returns `200 OK` `{"status":"ok"}`.                                            |
-| `POST /v1/channels/{channel_id}`  | Store latest Wire Envelope (≤ 96 KiB, 5-min TTL) and broadcast to WS subscribers. Returns `200 OK` `{"ok":true,"id":"..."}`. |
-| `GET /v1/channels/{channel_id}`   | Return latest Wire Envelope (`200 OK`) or `204 No Content`. Optional `?burn=1` deletes slot on read. |
-| `GET /v1/channels/{channel_id}/ws` | Upgrade to WebSocket. Immediately sends cached envelope if present, then pushes new envelopes as text frames. |
-| `POST /v1/guest`                  | Register an ephemeral Guest Channel with `mode` (`write-only` / `read-once`), `ttl_seconds`, and optional initial `envelope`. Returns `201 Created`. |
-| `GET /guest`                      | Serve embedded static Guest Web UI.                                                          |
+| Method & Path                      | Description                                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                     | Health check. Returns `200 OK` `{"status":"ok"}`.                                                                                                                                  |
+| `POST /v1/channels/{channel_id}`   | Store latest Wire Envelope (≤ 96 KiB, 5-min TTL) and broadcast to WS subscribers. Returns `200 OK` `{"ok":true,"id":"..."}`.                                                       |
+| `GET /v1/channels/{channel_id}`    | Return latest Wire Envelope (`200 OK`) or `204 No Content`. Optional `?burn=1` deletes slot on read.                                                                               |
+| `GET /v1/channels/{channel_id}/ws` | Upgrade to WebSocket. Immediately sends cached envelope if present, then pushes new envelopes as text frames.                                                                      |
+| `POST /v1/guest`                   | Register an ephemeral Guest Channel with `mode` (`write-only` / `read-once`), `ttl_seconds`, and optional initial `envelope`. Returns `201 Created` with a one-time `owner_token`. |
+| `DELETE /v1/guest/{channel_id}`    | **Close** a Guest Channel. Requires header `X-Airclip-Owner-Token`; does not require `AIRCLIP_RELAY_TOKEN`. Returns `204 No Content`, `403 Forbidden`, or `404 Not Found`.         |
+| `GET /guest`                       | Serve embedded static Guest Web UI.                                                                                                                                                |
 
 ### 4.3 Guest Channel Enforcement
 
@@ -150,6 +151,13 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
   - Owner supplies initial `envelope` in `POST /v1/guest` (or pushes once before any read).
   - First `GET /v1/channels/{guest_channel}` returns `200 OK` with the envelope and immediately destroys the guest channel.
   - Subsequent `GET` returns `404 Not Found`; `POST` once populated returns `403 Forbidden`.
+- **Owner token and Close** (both modes; see ADR-0005):
+  - `POST /v1/guest` generates a random 32-byte `owner_token` (base64url, no padding), returns it exactly once in the `201` body, and stores only its SHA-256 hash.
+  - `DELETE /v1/guest/{channel_id}` with `X-Airclip-Owner-Token: <token>` compares the token in constant time. The standard rate limit applies.
+    - `204 No Content`: the slot is removed and every WebSocket subscriber of the channel is closed.
+    - `403 Forbidden`: wrong or missing token.
+    - `404 Not Found`: unknown, Expired, or Burned channel.
+  - There is no tombstone: a Closed channel is indistinguishable from a missing one. Clients treat `404` from `DELETE` as success.
 
 ---
 
@@ -176,23 +184,23 @@ Desktop UI shells and CLI commands communicate with the running `airclip daemon`
 
 ### 6.2 Endpoints
 
-| Method & Path                | Description                                                                                                                                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /status`                | Returns `api_version` (`2`), `daemon_version`, `paired`, `connected`, `paused`, `route` (last successful route, or `relay_connected` before any sync), `channel_prefix`, `relay_url`, `direct_addr`, `device_name`, and last sync info. |
-| `POST /init`                 | Body `{"relay_url","relay_token","direct_endpoints","device_name","listen_addr"}` (all optional). Generates a new Master Secret, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                   |
-| `POST /pair`                 | Body `{"uri":"airclip://pair?...","device_name","listen_addr"}`. Parses Pairing URI, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                               |
-| `GET /pairing-uri`           | Returns `{"pairing_uri":"airclip://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                            |
-| `POST /reset`                | Generates a new Master Secret (preserving relay/device settings), clears in-memory state, saves config (`0600`), restarts sync loops, returns `Status` (`409 Conflict` if unpaired).                                                    |
-| `POST /push`                 | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes (`409 Conflict` if unpaired).                                                                                                                                |
-| `POST /pull`                 | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON (`409 Conflict` if unpaired).                                                                                                                           |
-| `POST /pause`                | Pauses automatic outgoing clipboard watching. Incoming sync and manual push/pull continue.                                                                                                                                              |
-| `POST /resume`               | Resumes automatic outgoing clipboard watching.                                                                                                                                                                                          |
-| `GET /recent`                | Returns the last 5 decrypted payloads (sent and received, newest first) held in memory only (`[]` when empty; cleared on reset).                                                                                                        |
-| `POST /recent/{id}/write`    | Writes the specified recent payload to the local clipboard without triggering a re-push (`404 Not Found` if unknown).                                                                                                                   |
-| `POST /guest`                | Body `{"mode":"write-only"\|"read-once","ttl_seconds":600,"text":"..."}`. Registers a Guest Channel and returns `guest_url`, `channel_id`, `mode`, `expires_at`.                                                                        |
-| `GET /guest`                 | Lists active (non-expired, non-cancelled) guest sessions with `channel_id`, `mode`, `guest_url`, and `expires_at`.                                                                                                                      |
-| `DELETE /guest/{channel_id}` | Cancels the daemon's subscription for `channel_id` and removes it from active sessions (relay channel expires by TTL; `404 Not Found` if unknown).                                                                                      |
-| `GET /events`                | SSE (`text/event-stream`) stream of sync, status, and skip events.                                                                                                                                                                      |
+| Method & Path                | Description                                                                                                                                                                                                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /status`                | Returns `api_version` (`2`), `daemon_version`, `paired`, `connected`, `paused`, `route` (last successful route, or `relay_connected` before any sync), `channel_prefix`, `relay_url`, `direct_addr`, `device_name`, and last sync info.                                                                           |
+| `POST /init`                 | Body `{"relay_url","relay_token","direct_endpoints","device_name","listen_addr"}` (all optional). Generates a new Master Secret, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                                                             |
+| `POST /pair`                 | Body `{"uri":"airclip://pair?...","device_name","listen_addr"}`. Parses Pairing URI, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                                                                                                         |
+| `GET /pairing-uri`           | Returns `{"pairing_uri":"airclip://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                                                                                                      |
+| `POST /reset`                | Generates a new Master Secret (preserving relay/device settings), clears in-memory state, saves config (`0600`), restarts sync loops, returns `Status` (`409 Conflict` if unpaired).                                                                                                                              |
+| `POST /push`                 | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes (`409 Conflict` if unpaired).                                                                                                                                                                                                          |
+| `POST /pull`                 | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON (`409 Conflict` if unpaired).                                                                                                                                                                                                     |
+| `POST /pause`                | Pauses automatic outgoing clipboard watching. Incoming sync and manual push/pull continue.                                                                                                                                                                                                                        |
+| `POST /resume`               | Resumes automatic outgoing clipboard watching.                                                                                                                                                                                                                                                                    |
+| `GET /recent`                | Returns the last 5 decrypted payloads (sent and received, newest first) held in memory only (`[]` when empty; cleared on reset).                                                                                                                                                                                  |
+| `POST /recent/{id}/write`    | Writes the specified recent payload to the local clipboard without triggering a re-push (`404 Not Found` if unknown).                                                                                                                                                                                             |
+| `POST /guest`                | Body `{"mode":"write-only"\|"read-once","ttl_seconds":600,"text":"..."}`. Registers a Guest Channel and returns `guest_url`, `channel_id`, `mode`, `expires_at`. The relay `owner_token` stays in daemon memory only and is never returned; after a daemon restart the channel can only Expire.                   |
+| `GET /guest`                 | Lists active (non-expired, non-cancelled) guest sessions with `channel_id`, `mode`, `guest_url`, and `expires_at`.                                                                                                                                                                                                |
+| `DELETE /guest/{channel_id}` | **Close**: calls relay `DELETE /v1/guest/{channel_id}` with the in-memory `owner_token` (relay `404` counts as success), then cancels the local subscription and removes the session. Returns `502 Bad Gateway` and keeps the session if the relay call fails; `404 Not Found` if the daemon has no such session. |
+| `GET /events`                | SSE (`text/event-stream`) stream of sync, status, and skip events.                                                                                                                                                                                                                                                |
 
 ### 6.3 SSE Event Types (`GET /events`)
 

@@ -1,7 +1,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
 use dashmap::DashMap;
+use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
 use crate::config::RelayConfig;
@@ -13,6 +16,16 @@ pub struct GuestPolicy {
     pub mode: GuestMode,
     pub expires_at: Instant,
     pub expires_at_unix: u64,
+    /// SHA-256 of the owner token; the token itself is never stored.
+    pub owner_hash: [u8; 32],
+}
+
+fn hash_token(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 pub struct ChannelSlot {
@@ -51,6 +64,12 @@ pub enum StoreError {
     Forbidden(&'static str),
     NotFound(&'static str),
     Conflict(&'static str),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum CloseError {
+    Forbidden,
+    NotFound,
 }
 
 pub struct AppState {
@@ -108,7 +127,7 @@ impl AppState {
         mode: GuestMode,
         ttl_seconds: u64,
         initial_envelope: Option<WireEnvelope>,
-    ) -> Result<u64, StoreError> {
+    ) -> Result<(u64, String), StoreError> {
         let now = Instant::now();
         if let Some(existing) = self.channels.get(&channel_id) {
             if !existing.is_expired(now) {
@@ -125,19 +144,56 @@ impl AppState {
             .as_secs()
             + ttl.as_secs();
 
+        let mut raw = [0u8; 32];
+        getrandom::getrandom(&mut raw)
+            .map_err(|_| StoreError::Conflict("random source unavailable"))?;
+        let owner_token = URL_SAFE_NO_PAD.encode(raw);
+
         let mut slot = ChannelSlot::new(
             expires_at,
             Some(GuestPolicy {
                 mode,
                 expires_at,
                 expires_at_unix,
+                owner_hash: hash_token(&owner_token),
             }),
         );
         if let Some(env) = initial_envelope {
             slot.latest = serde_json::to_string(&env).ok();
         }
         self.channels.insert(channel_id, slot);
-        Ok(expires_at_unix)
+        Ok((expires_at_unix, owner_token))
+    }
+
+    /// Close a Guest Channel: remove the slot (dropping the broadcast sender ends
+    /// every WebSocket subscriber). Expired, Burned, unknown and non-guest slots
+    /// are all reported as `NotFound`.
+    pub fn close_guest(&self, channel_id: &str, token: Option<&str>) -> Result<(), CloseError> {
+        let now = Instant::now();
+        let expected = {
+            let Some(slot) = self.channels.get(channel_id) else {
+                return Err(CloseError::NotFound);
+            };
+            match slot.guest {
+                Some(ref g) if !slot.is_expired(now) => g.owner_hash,
+                _ => return Err(CloseError::NotFound),
+            }
+        };
+        let Some(token) = token else {
+            return Err(CloseError::Forbidden);
+        };
+        if !ct_eq(&expected, &hash_token(token)) {
+            return Err(CloseError::Forbidden);
+        }
+        // Remove only if still the same guest slot we verified.
+        match self.channels.remove_if(channel_id, |_, slot| {
+            slot.guest
+                .as_ref()
+                .is_some_and(|g| g.owner_hash == expected)
+        }) {
+            Some(_) => Ok(()),
+            None => Err(CloseError::NotFound),
+        }
     }
 
     pub fn push(&self, channel_id: &str, envelope_json: String) -> Result<(), StoreError> {

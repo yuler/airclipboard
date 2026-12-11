@@ -7,7 +7,7 @@ pub mod state;
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 use crate::config::MAX_BODY_BYTES;
@@ -22,6 +22,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route("/v1/channels/:channel_id/ws", get(handlers::ws_channel))
         .route("/v1/guest", post(handlers::create_guest))
+        .route("/v1/guest/:channel_id", delete(handlers::close_guest))
         .route("/guest", get(handlers::guest_index))
         .route("/guest/", get(handlers::guest_index))
         .route("/guest/*path", get(handlers::guest_asset))
