@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,11 +20,23 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/transport"
 )
 
-const maxBodyBytes = 98304
+const (
+	APIVersion   = 2
+	maxBodyBytes = 98304
+)
+
+// Version is reported as daemon_version in GET /status; override at build time via -ldflags.
+var Version = "dev"
+
+var ErrNotPaired = errors.New("device is not paired")
 
 type Status struct {
+	APIVersion     int    `json:"api_version"`
+	DaemonVersion  string `json:"daemon_version"`
+	Paired         bool   `json:"paired"`
 	Connected      bool   `json:"connected"`
 	Paused         bool   `json:"paused"`
+	Route          string `json:"route"`
 	ChannelPrefix  string `json:"channel_prefix"`
 	RelayURL       string `json:"relay_url"`
 	DirectAddr     string `json:"direct_addr"`
@@ -38,50 +49,102 @@ type Event struct {
 	Type   string `json:"type"`
 	Sender string `json:"sender,omitempty"`
 	Route  string `json:"route,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Size   int    `json:"size,omitempty"`
 	TS     int64  `json:"ts"`
 }
 
 type Daemon struct {
-	cfg        *config.Config
-	channelID  string
-	encKey     []byte
 	clip       clipboard.Provider
-	client     *transport.Client
 	socketPath string
+	configPath string
 
 	connected atomic.Bool
 	paused    atomic.Bool
+	syncGen   atomic.Uint64
 
 	mu             sync.Mutex
+	cfg            *config.Config
+	channelID      string
+	encKey         []byte
+	client         *transport.Client
 	seenIDs        map[string]time.Time
 	lastClipHash   string
 	latestEnvelope *crypto.WireEnvelope
 	lastSyncUnix   int64
 	lastSyncSender string
+	lastRoute      string
 	directAddr     string
+	recent         []RecentPayload
+	guests         map[string]*activeGuest
+
+	syncMu     sync.Mutex
+	runCtx     context.Context
+	syncCancel context.CancelFunc
+	directSrv  *http.Server
 
 	sseMu   sync.Mutex
 	sseSubs map[chan Event]struct{}
 }
 
+// New creates a Headless Daemon. If cfg is nil, the daemon starts in unpaired mode
+// (socket up, sync loops idle) until paired via POST /init or POST /pair.
 func New(cfg *config.Config, clip clipboard.Provider, socketPath string) (*Daemon, error) {
-	chID, encKey, err := cfg.DerivedKeys()
-	if err != nil {
-		return nil, err
-	}
 	if clip == nil {
 		clip = clipboard.NewSystemProvider()
 	}
-	return &Daemon{
-		cfg:        cfg,
-		channelID:  chID,
-		encKey:     encKey,
+	d := &Daemon{
 		clip:       clip,
-		client:     transport.NewClient(cfg.RelayURL, cfg.RelayToken, cfg.DirectEndpoints),
 		socketPath: socketPath,
 		seenIDs:    make(map[string]time.Time),
+		guests:     make(map[string]*activeGuest),
 		sseSubs:    make(map[chan Event]struct{}),
-	}, nil
+	}
+	if cfg != nil {
+		if err := d.applyConfigLocked(cfg); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+func (d *Daemon) SetConfigPath(path string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.configPath = path
+}
+
+func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
+	chID, encKey, err := cfg.DerivedKeys()
+	if err != nil {
+		return err
+	}
+	cfgCopy := *cfg
+	if cfgCopy.ListenAddr == "" {
+		cfgCopy.ListenAddr = ":47890"
+	}
+	d.cfg = &cfgCopy
+	d.channelID = chID
+	d.encKey = encKey
+	d.client = transport.NewClient(cfgCopy.RelayURL, cfgCopy.RelayToken, cfgCopy.DirectEndpoints)
+	d.seenIDs = make(map[string]time.Time)
+	d.latestEnvelope = nil
+	d.lastSyncUnix = 0
+	d.lastSyncSender = ""
+	d.lastRoute = ""
+	d.recent = nil
+	d.cancelAllGuestsLocked()
+	return nil
+}
+
+func (d *Daemon) currentConfig() (cfg *config.Config, chID string, encKey []byte, client *transport.Client) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cfg == nil {
+		return nil, "", nil, nil
+	}
+	c := *d.cfg
+	return &c, d.channelID, d.encKey, d.client
 }
 
 func (d *Daemon) DirectAddr() string {
@@ -93,20 +156,31 @@ func (d *Daemon) DirectAddr() string {
 func (d *Daemon) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	prefix := d.channelID
-	if len(prefix) > 10 {
-		prefix = prefix[:10]
-	}
-	return Status{
+	st := Status{
+		APIVersion:     APIVersion,
+		DaemonVersion:  Version,
+		Paired:         d.cfg != nil,
 		Connected:      d.connected.Load(),
 		Paused:         d.paused.Load(),
-		ChannelPrefix:  prefix,
-		RelayURL:       d.cfg.RelayURL,
 		DirectAddr:     d.directAddr,
-		DeviceName:     d.cfg.DeviceName,
 		LastSyncUnix:   d.lastSyncUnix,
 		LastSyncSender: d.lastSyncSender,
 	}
+	if d.cfg != nil {
+		prefix := d.channelID
+		if len(prefix) > 10 {
+			prefix = prefix[:10]
+		}
+		st.ChannelPrefix = prefix
+		st.RelayURL = d.cfg.RelayURL
+		st.DeviceName = d.cfg.DeviceName
+		if d.lastRoute != "" {
+			st.Route = d.lastRoute
+		} else if st.Connected {
+			st.Route = "relay_connected"
+		}
+	}
+	return st
 }
 
 func (d *Daemon) emit(ev Event) {
@@ -142,7 +216,11 @@ func (d *Daemon) markSeen(id string) bool {
 }
 
 func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnvelope, route string) error {
-	if env.SenderID == d.cfg.SenderID {
+	cfg, _, _, _ := d.currentConfig()
+	if cfg == nil {
+		return ErrNotPaired
+	}
+	if env.SenderID == cfg.SenderID {
 		return nil // echo-loop prevention
 	}
 	if !d.markSeen(env.ID) {
@@ -157,12 +235,22 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	}
 
 	hash := clipboard.HashText(payload.Text)
+	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
 	d.lastClipHash = hash
-	d.lastSyncUnix = time.Now().UTC().Unix()
+	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = payload.Sender
+	d.lastRoute = route
 	envCopy := env
 	d.latestEnvelope = &envCopy
+	d.recordRecentLocked(RecentPayload{
+		ID:        env.ID,
+		Text:      payload.Text,
+		Sender:    payload.Sender,
+		Direction: "received",
+		Route:     route,
+		TS:        nowUnix,
+	})
 	d.mu.Unlock()
 
 	if err := d.clip.Write(payload.Text); err != nil {
@@ -177,6 +265,10 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 }
 
 func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResult, error) {
+	cfg, chID, encKey, client := d.currentConfig()
+	if cfg == nil {
+		return transport.PushResult{}, ErrNotPaired
+	}
 	if text == "" {
 		var err error
 		text, err = d.clip.Read()
@@ -187,7 +279,7 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 	if text == "" {
 		return transport.PushResult{}, errors.New("clipboard is empty")
 	}
-	env, err := crypto.EncryptEnvelope(d.encKey, d.channelID, d.cfg.SenderID, d.cfg.DeviceName, text)
+	env, err := crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
 	if err != nil {
 		return transport.PushResult{}, err
 	}
@@ -199,121 +291,81 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 	d.latestEnvelope = &envCopy
 	d.mu.Unlock()
 
-	res, err := d.client.Push(ctx, d.channelID, env)
+	res, err := client.Push(ctx, chID, env)
 	if err != nil {
 		return res, err
 	}
+	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
-	d.lastSyncUnix = time.Now().UTC().Unix()
-	d.lastSyncSender = d.cfg.DeviceName
+	d.lastSyncUnix = nowUnix
+	d.lastSyncSender = cfg.DeviceName
+	d.lastRoute = res.Route
+	d.recordRecentLocked(RecentPayload{
+		ID:        env.ID,
+		Text:      text,
+		Sender:    cfg.DeviceName,
+		Direction: "sent",
+		Route:     res.Route,
+		TS:        nowUnix,
+	})
 	d.mu.Unlock()
-	d.emit(Event{Type: "clipboard_sent", Sender: d.cfg.DeviceName, Route: res.Route})
+	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
 	return res, nil
 }
 
 func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, string, error) {
-	env, route, err := d.client.Pull(ctx, d.channelID, false)
+	cfg, chID, encKey, client := d.currentConfig()
+	if cfg == nil {
+		return nil, "", ErrNotPaired
+	}
+	env, route, err := client.Pull(ctx, chID, false)
 	if err != nil || env == nil {
 		return nil, route, err
 	}
-	payload, err := crypto.DecryptEnvelope(d.encKey, d.channelID, *env)
+	payload, err := crypto.DecryptEnvelope(encKey, chID, *env)
 	if err != nil {
 		return nil, route, err
 	}
+	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
 	d.lastClipHash = clipboard.HashText(payload.Text)
-	d.lastSyncUnix = time.Now().UTC().Unix()
+	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = payload.Sender
+	d.lastRoute = route
+	d.recordRecentLocked(RecentPayload{
+		ID:        env.ID,
+		Text:      payload.Text,
+		Sender:    payload.Sender,
+		Direction: "received",
+		Route:     route,
+		TS:        nowUnix,
+	})
 	d.mu.Unlock()
 	_ = d.clip.Write(payload.Text)
 	d.emit(Event{Type: "clipboard_received", Sender: payload.Sender, Route: route})
 	return &payload, route, nil
 }
 
-type GuestSessionResult struct {
-	GuestURL   string `json:"guest_url"`
-	ChannelID  string `json:"channel_id"`
-	Mode       string `json:"mode"`
-	ExpiresAt  int64  `json:"expires_at"`
-}
-
-func (d *Daemon) CreateGuest(ctx context.Context, mode string, ttlSeconds int, text string) (*GuestSessionResult, error) {
-	if mode != "write-only" && mode != "read-once" {
-		return nil, fmt.Errorf("invalid guest mode %q (expected write-only or read-once)", mode)
-	}
-	if ttlSeconds <= 0 {
-		ttlSeconds = 600
-	}
-	gCh, gKeyB64, err := crypto.GenerateGuestKeys()
-	if err != nil {
-		return nil, err
-	}
-	gKey, err := crypto.DecodeB64URL(gKeyB64)
-	if err != nil {
-		return nil, err
-	}
-
-	var initialEnv *crypto.WireEnvelope
-	if mode == "read-once" {
-		if text == "" {
-			text, err = d.clip.Read()
-			if err != nil {
-				return nil, err
-			}
-		}
-		if text == "" {
-			return nil, errors.New("read-once guest channel requires text or non-empty clipboard")
-		}
-		env, err := crypto.EncryptEnvelope(gKey, gCh, d.cfg.SenderID, d.cfg.DeviceName, text)
-		if err != nil {
-			return nil, err
-		}
-		initialEnv = &env
-	}
-
-	resp, err := d.client.RegisterGuest(ctx, transport.GuestCreateRequest{
-		ChannelID:  gCh,
-		Mode:       mode,
-		TTLSeconds: ttlSeconds,
-		Envelope:   initialEnv,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if mode == "write-only" {
-		go func() {
-			subCtx, cancel := context.WithTimeout(context.Background(), time.Duration(ttlSeconds)*time.Second)
-			defer cancel()
-			transport.SubscribeLoop(subCtx, d.cfg.RelayURL, d.cfg.RelayToken, gCh, func(env crypto.WireEnvelope) {
-				_ = d.handleIncoming(gKey, gCh, env, "guest")
-			}, nil)
-		}()
-	}
-
-	modeShort := "w"
-	if mode == "read-once" {
-		modeShort = "r"
-	}
-	guestURL := fmt.Sprintf("%s/guest#c=%s&k=%s&m=%s", strings.TrimRight(d.cfg.RelayURL, "/"), gCh, gKeyB64, modeShort)
-	return &GuestSessionResult{
-		GuestURL:  guestURL,
-		ChannelID: gCh,
-		Mode:      mode,
-		ExpiresAt: resp.ExpiresAt,
-	}, nil
-}
-
 func (d *Daemon) directMux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		cfg, _, _, _ := d.currentConfig()
+		senderID := ""
+		if cfg != nil {
+			senderID = cfg.SenderID
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":    "ok",
 			"v":         crypto.ProtocolVersion,
-			"sender_id": d.cfg.SenderID,
+			"sender_id": senderID,
 		})
 	})
 	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		cfg, chID, encKey, _ := d.currentConfig()
+		if cfg == nil {
+			http.Error(w, ErrNotPaired.Error(), http.StatusConflict)
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
 		if err != nil || len(body) > maxBodyBytes {
 			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
@@ -324,7 +376,7 @@ func (d *Daemon) directMux() http.Handler {
 			http.Error(w, "invalid envelope", http.StatusBadRequest)
 			return
 		}
-		if err := d.handleIncoming(d.encKey, d.channelID, env, "direct"); err != nil {
+		if err := d.handleIncoming(encKey, chID, env, "direct"); err != nil {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
@@ -344,97 +396,6 @@ func (d *Daemon) directMux() http.Handler {
 	return mux
 }
 
-func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(d.Status())
-	})
-	mux.HandleFunc("POST /pause", func(w http.ResponseWriter, r *http.Request) {
-		d.paused.Store(true)
-		d.emit(Event{Type: "status_changed"})
-		_ = json.NewEncoder(w).Encode(d.Status())
-	})
-	mux.HandleFunc("POST /resume", func(w http.ResponseWriter, r *http.Request) {
-		d.paused.Store(false)
-		d.emit(Event{Type: "status_changed"})
-		_ = json.NewEncoder(w).Encode(d.Status())
-	})
-	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Text string `json:"text"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		res, err := d.PushText(r.Context(), body.Text)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(res)
-	})
-	mux.HandleFunc("POST /pull", func(w http.ResponseWriter, r *http.Request) {
-		payload, route, err := d.PullLatest(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		if payload == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"payload": payload, "route": route})
-	})
-	mux.HandleFunc("POST /guest", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Mode       string `json:"mode"`
-			TTLSeconds int    `json:"ttl_seconds"`
-			Text       string `json:"text"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		res, err := d.CreateGuest(rootCtx, req.Mode, req.TTLSeconds, req.Text)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(res)
-	})
-	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
-		flusher, ok := w.(http.Flusher)
-		if !ok {
-			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Connection", "keep-alive")
-
-		ch := make(chan Event, 16)
-		d.sseMu.Lock()
-		d.sseSubs[ch] = struct{}{}
-		d.sseMu.Unlock()
-		defer func() {
-			d.sseMu.Lock()
-			delete(d.sseSubs, ch)
-			d.sseMu.Unlock()
-		}()
-
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case ev := <-ch:
-				raw, _ := json.Marshal(ev)
-				_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
-				flusher.Flush()
-			}
-		}
-	})
-	return mux
-}
-
 func (d *Daemon) watchClipboard(ctx context.Context) {
 	if initial, err := d.clip.Read(); err == nil && initial != "" {
 		d.mu.Lock()
@@ -443,6 +404,10 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
+	var (
+		lastSkippedHash  string
+		lastWasConcealed bool
+	)
 	for {
 		select {
 		case <-ctx.Done():
@@ -452,9 +417,30 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 				continue
 			}
 			text, err := d.clip.Read()
-			if err != nil || text == "" || len(text) > crypto.MaxTextBytes {
+			if err != nil {
+				if errors.Is(err, clipboard.ErrConcealed) {
+					if !lastWasConcealed {
+						lastWasConcealed = true
+						lastSkippedHash = ""
+						d.emit(Event{Type: "payload_skipped", Reason: "concealed"})
+					}
+				}
 				continue
 			}
+			lastWasConcealed = false
+			if text == "" {
+				lastSkippedHash = ""
+				continue
+			}
+			if len(text) > crypto.MaxTextBytes {
+				hash := clipboard.HashText(text)
+				if hash != lastSkippedHash {
+					lastSkippedHash = hash
+					d.emit(Event{Type: "payload_skipped", Reason: "too_large", Size: len(text)})
+				}
+				continue
+			}
+			lastSkippedHash = ""
 			hash := clipboard.HashText(text)
 			d.mu.Lock()
 			same := hash == d.lastClipHash
@@ -467,8 +453,34 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 	}
 }
 
-func (d *Daemon) Run(ctx context.Context) error {
-	listenAddr := d.cfg.ListenAddr
+func (d *Daemon) stopSyncLoopsLocked() {
+	if d.syncCancel != nil {
+		d.syncCancel()
+		d.syncCancel = nil
+	}
+	if d.directSrv != nil {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_ = d.directSrv.Shutdown(shutdownCtx)
+		cancel()
+		d.directSrv = nil
+	}
+	d.connected.Store(false)
+	d.mu.Lock()
+	d.directAddr = ""
+	d.cancelAllGuestsLocked()
+	d.mu.Unlock()
+}
+
+func (d *Daemon) startSyncLoopsLocked() error {
+	if d.runCtx == nil {
+		return nil
+	}
+	cfg, chID, encKey, _ := d.currentConfig()
+	if cfg == nil {
+		return nil
+	}
+
+	listenAddr := cfg.ListenAddr
 	if listenAddr == "" {
 		listenAddr = ":47890"
 	}
@@ -481,18 +493,58 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Unlock()
 
 	directSrv := &http.Server{Handler: d.directMux()}
+	d.directSrv = directSrv
 	go func() { _ = directSrv.Serve(directLn) }()
+
+	syncCtx, syncCancel := context.WithCancel(d.runCtx)
+	d.syncCancel = syncCancel
+	gen := d.syncGen.Add(1)
+
+	if cfg.RelayURL != "" {
+		go transport.SubscribeLoop(syncCtx, cfg.RelayURL, cfg.RelayToken, chID, func(env crypto.WireEnvelope) {
+			_ = d.handleIncoming(encKey, chID, env, "relay")
+		}, func(ok bool) {
+			if d.syncGen.Load() != gen {
+				return
+			}
+			d.connected.Store(ok)
+			d.emit(Event{Type: "status_changed"})
+		})
+	}
+	go d.watchClipboard(syncCtx)
+	return nil
+}
+
+func (d *Daemon) restartSyncLoops() error {
+	d.syncMu.Lock()
+	defer d.syncMu.Unlock()
+	d.stopSyncLoopsLocked()
+	return d.startSyncLoopsLocked()
+}
+
+func (d *Daemon) Run(ctx context.Context) error {
+	d.syncMu.Lock()
+	d.runCtx = ctx
+	err := d.startSyncLoopsLocked()
+	d.syncMu.Unlock()
+	if err != nil {
+		return err
+	}
 
 	var sockSrv *http.Server
 	if d.socketPath != "" {
 		if err := os.MkdirAll(filepath.Dir(d.socketPath), 0o700); err != nil {
-			_ = directLn.Close()
+			d.syncMu.Lock()
+			d.stopSyncLoopsLocked()
+			d.syncMu.Unlock()
 			return err
 		}
 		_ = os.Remove(d.socketPath)
 		sockLn, err := net.Listen("unix", d.socketPath)
 		if err != nil {
-			_ = directLn.Close()
+			d.syncMu.Lock()
+			d.stopSyncLoopsLocked()
+			d.syncMu.Unlock()
 			return fmt.Errorf("unix socket failed at %s: %w", d.socketPath, err)
 		}
 		_ = os.Chmod(d.socketPath, 0o600)
@@ -500,22 +552,13 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go func() { _ = sockSrv.Serve(sockLn) }()
 	}
 
-	if d.cfg.RelayURL != "" {
-		go transport.SubscribeLoop(ctx, d.cfg.RelayURL, d.cfg.RelayToken, d.channelID, func(env crypto.WireEnvelope) {
-			_ = d.handleIncoming(d.encKey, d.channelID, env, "relay")
-		}, func(ok bool) {
-			d.connected.Store(ok)
-			d.emit(Event{Type: "status_changed"})
-		})
-	}
-
-	go d.watchClipboard(ctx)
-
 	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_ = directSrv.Shutdown(shutdownCtx)
+	d.syncMu.Lock()
+	d.stopSyncLoopsLocked()
+	d.syncMu.Unlock()
 	if sockSrv != nil {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
 		_ = sockSrv.Shutdown(shutdownCtx)
 		_ = os.Remove(d.socketPath)
 	}

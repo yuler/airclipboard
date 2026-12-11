@@ -1,0 +1,183 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+)
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, err error, fallbackStatus int) {
+	switch {
+	case errors.Is(err, ErrNotPaired):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case errors.Is(err, ErrInvalidPairingURI):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, ErrRecentNotFound), errors.Is(err, ErrGuestNotFound):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	default:
+		http.Error(w, err.Error(), fallbackStatus)
+	}
+}
+
+func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, d.Status())
+	})
+	mux.HandleFunc("POST /init", func(w http.ResponseWriter, r *http.Request) {
+		var req InitRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		st, err := d.Init(req)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("POST /pair", func(w http.ResponseWriter, r *http.Request) {
+		var req PairRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		st, err := d.Pair(req)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("GET /pairing-uri", func(w http.ResponseWriter, r *http.Request) {
+		uri, err := d.PairingURI()
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]string{"pairing_uri": uri})
+	})
+	mux.HandleFunc("POST /reset", func(w http.ResponseWriter, r *http.Request) {
+		st, err := d.Reset()
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("POST /pause", func(w http.ResponseWriter, r *http.Request) {
+		d.paused.Store(true)
+		d.emit(Event{Type: "status_changed"})
+		writeJSON(w, d.Status())
+	})
+	mux.HandleFunc("POST /resume", func(w http.ResponseWriter, r *http.Request) {
+		d.paused.Store(false)
+		d.emit(Event{Type: "status_changed"})
+		writeJSON(w, d.Status())
+	})
+	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		res, err := d.PushText(r.Context(), body.Text)
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, res)
+	})
+	mux.HandleFunc("POST /pull", func(w http.ResponseWriter, r *http.Request) {
+		payload, route, err := d.PullLatest(r.Context())
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		if payload == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, map[string]any{"payload": payload, "route": route})
+	})
+	mux.HandleFunc("GET /guest", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, d.ListGuests())
+	})
+	mux.HandleFunc("DELETE /guest/{channel_id}", func(w http.ResponseWriter, r *http.Request) {
+		chID := r.PathValue("channel_id")
+		if err := d.CancelGuest(chID); err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "channel_id": chID})
+	})
+	mux.HandleFunc("POST /guest", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Mode       string `json:"mode"`
+			TTLSeconds int    `json:"ttl_seconds"`
+			Text       string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		res, err := d.CreateGuest(rootCtx, req.Mode, req.TTLSeconds, req.Text)
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, res)
+	})
+	mux.HandleFunc("GET /recent", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, d.Recent())
+	})
+	mux.HandleFunc("POST /recent/{id}/write", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if err := d.WriteRecent(id); err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "id": id})
+	})
+	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		flusher.Flush()
+
+		ch := make(chan Event, 16)
+		d.sseMu.Lock()
+		d.sseSubs[ch] = struct{}{}
+		d.sseMu.Unlock()
+		defer func() {
+			d.sseMu.Lock()
+			delete(d.sseSubs, ch)
+			d.sseMu.Unlock()
+		}()
+
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case ev := <-ch:
+				raw, _ := json.Marshal(ev)
+				_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
+				flusher.Flush()
+			}
+		}
+	})
+	return mux
+}

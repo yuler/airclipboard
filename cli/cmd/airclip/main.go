@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -281,16 +282,21 @@ func main() {
 				return err
 			}
 			cfg, err := config.Load(p)
-			if err != nil {
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 			d, err := daemon.New(cfg, clipboard.NewSystemProvider(), sp)
 			if err != nil {
 				return err
 			}
+			d.SetConfigPath(p)
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			fmt.Printf("airclip daemon starting (listen=%s, socket=%s, relay=%s)\n", cfg.ListenAddr, sp, cfg.RelayURL)
+			if cfg == nil {
+				fmt.Printf("airclip daemon starting (unpaired, socket=%s)\n", sp)
+			} else {
+				fmt.Printf("airclip daemon starting (listen=%s, socket=%s, relay=%s)\n", cfg.ListenAddr, sp, cfg.RelayURL)
+			}
 			return d.Run(ctx)
 		},
 	}

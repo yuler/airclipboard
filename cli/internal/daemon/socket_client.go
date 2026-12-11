@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/yuler/airclipboard/cli/internal/crypto"
+	"github.com/yuler/airclipboard/cli/internal/transport"
 )
 
 type SocketClient struct {
@@ -74,6 +77,64 @@ func (c *SocketClient) Status(ctx context.Context) (*Status, error) {
 	return &st, nil
 }
 
+func (c *SocketClient) Init(ctx context.Context, req InitRequest) (*Status, error) {
+	var st Status
+	if err := c.doJSON(ctx, http.MethodPost, "/init", req, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+func (c *SocketClient) Pair(ctx context.Context, uri string) (*Status, error) {
+	var st Status
+	if err := c.doJSON(ctx, http.MethodPost, "/pair", PairRequest{URI: uri}, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+func (c *SocketClient) PairingURI(ctx context.Context) (string, error) {
+	var out struct {
+		PairingURI string `json:"pairing_uri"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/pairing-uri", nil, &out); err != nil {
+		return "", err
+	}
+	return out.PairingURI, nil
+}
+
+func (c *SocketClient) Reset(ctx context.Context) (*Status, error) {
+	var st Status
+	if err := c.doJSON(ctx, http.MethodPost, "/reset", nil, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
+type PullResult struct {
+	Payload *crypto.PlaintextPayload `json:"payload"`
+	Route   string                   `json:"route"`
+}
+
+func (c *SocketClient) Pull(ctx context.Context) (*PullResult, error) {
+	var res PullResult
+	if err := c.doJSON(ctx, http.MethodPost, "/pull", nil, &res); err != nil {
+		return nil, err
+	}
+	if res.Payload == nil {
+		return nil, nil
+	}
+	return &res, nil
+}
+
+func (c *SocketClient) Push(ctx context.Context, text string) (*transport.PushResult, error) {
+	var res transport.PushResult
+	if err := c.doJSON(ctx, http.MethodPost, "/push", map[string]string{"text": text}, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *SocketClient) Pause(ctx context.Context) (*Status, error) {
 	var st Status
 	if err := c.doJSON(ctx, http.MethodPost, "/pause", nil, &st); err != nil {
@@ -88,6 +149,30 @@ func (c *SocketClient) Resume(ctx context.Context) (*Status, error) {
 		return nil, err
 	}
 	return &st, nil
+}
+
+func (c *SocketClient) Recent(ctx context.Context) ([]RecentPayload, error) {
+	var items []RecentPayload
+	if err := c.doJSON(ctx, http.MethodGet, "/recent", nil, &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (c *SocketClient) WriteRecent(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodPost, "/recent/"+id+"/write", nil, nil)
+}
+
+func (c *SocketClient) ListGuests(ctx context.Context) ([]GuestSessionResult, error) {
+	var items []GuestSessionResult
+	if err := c.doJSON(ctx, http.MethodGet, "/guest", nil, &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (c *SocketClient) CancelGuest(ctx context.Context, channelID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/guest/"+channelID, nil, nil)
 }
 
 func (c *SocketClient) CreateGuest(ctx context.Context, mode string, ttlSeconds int, text string) (*GuestSessionResult, error) {
