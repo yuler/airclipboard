@@ -65,4 +65,56 @@ final class DaemonClientTests: XCTestCase {
         XCTAssertEqual(defaultSocketPath(env: ["AIRCLIP_SOCKET": "/x.sock"]), "/x.sock")
         XCTAssertEqual(defaultSocketPath(env: ["XDG_STATE_HOME": "/s"]), "/s/airclipboard/daemon.sock")
     }
+
+    func testPairingEndpoints() throws {
+        let statusJSON = #"{"api_version":2,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"relay","device_name":"Mac"}"#
+        let s = try FakeSocketServer { req, fd in
+            switch (req.method, req.path) {
+            case ("GET", "/pairing-uri"):
+                FakeSocketServer.reply(fd, body: #"{"pairing_uri":"airclip://pair?s=abc"}"#)
+            default:
+                FakeSocketServer.reply(fd, body: statusJSON)
+            }
+        }
+        let c = DaemonClient(socketPath: s.path)
+        let st1 = try c.initNew()
+        let st2 = try c.pair(uri: "airclip://pair?s=xyz")
+        let uri = try c.pairingURI()
+        let st3 = try c.reset()
+
+        XCTAssertTrue(st1.paired)
+        XCTAssertTrue(st2.paired)
+        XCTAssertEqual(uri, "airclip://pair?s=abc")
+        XCTAssertTrue(st3.paired)
+        XCTAssertEqual(s.requests.map { "\($0.method) \($0.path)" },
+                       ["POST /init", "POST /pair", "GET /pairing-uri", "POST /reset"])
+        XCTAssertEqual(s.requests[1].body, #"{"uri":"airclip://pair?s=xyz"}"#)
+    }
+
+    func testGuestEndpoints() throws {
+        let sessionJSON = #"{"channel_id":"g 1","mode":"write-only","guest_url":"https://relay.example/guest#c=g1&k=abc&m=w","expires_at":1700000600}"#
+        let s = try FakeSocketServer { req, fd in
+            switch (req.method, req.path) {
+            case ("GET", "/guest"):
+                FakeSocketServer.reply(fd, body: "[\(sessionJSON)]")
+            case ("POST", "/guest"):
+                FakeSocketServer.reply(fd, body: sessionJSON)
+            case ("DELETE", "/guest/g%201"):
+                FakeSocketServer.reply(fd, body: #"{"ok":true,"channel_id":"g 1"}"#)
+            default:
+                FakeSocketServer.reply(fd, status: 404, body: "not found")
+            }
+        }
+        let c = DaemonClient(socketPath: s.path)
+        let created = try c.createGuest(mode: .writeOnly, ttlSeconds: 600)
+        let list = try c.listGuests()
+        try c.closeGuest(channelId: "g 1")
+
+        XCTAssertEqual(created.channelId, "g 1")
+        XCTAssertEqual(created.mode, .writeOnly)
+        XCTAssertEqual(created.expiresAt, 1700000600)
+        XCTAssertEqual(list, [created])
+        XCTAssertEqual(s.requests.map { "\($0.method) \($0.path)" },
+                       ["POST /guest", "GET /guest", "DELETE /guest/g%201"])
+    }
 }

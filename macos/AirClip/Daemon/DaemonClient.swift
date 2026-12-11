@@ -7,7 +7,7 @@ struct DaemonClient: Sendable {
     init(socketPath: String = defaultSocketPath()) { self.socketPath = socketPath }
 
     private func call(_ method: String, _ route: String, json: [String: Any]? = nil) throws -> UnixHTTP.Response {
-        let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+        let body = try json.map { try JSONSerialization.data(withJSONObject: $0, options: [.withoutEscapingSlashes]) }
         let res = try UnixHTTP.request(path: socketPath, method: method, route: route, body: body)
         guard (200..<300).contains(res.status) else { throw DaemonError.http(res.status) }
         return res
@@ -19,6 +19,10 @@ struct DaemonClient: Sendable {
 
     func status() throws -> DaemonStatus { try decode(DaemonStatus.self, call("GET", "/status")) }
     func recent() throws -> [RecentPayload] { try decode([RecentPayload].self, call("GET", "/recent")) }
+    func initNew() throws -> DaemonStatus { try decode(DaemonStatus.self, call("POST", "/init", json: [:])) }
+    func pair(uri: String) throws -> DaemonStatus { try decode(DaemonStatus.self, call("POST", "/pair", json: ["uri": uri])) }
+    func pairingURI() throws -> String { try decode(PairingURIResponse.self, call("GET", "/pairing-uri")).pairingURI }
+    func reset() throws -> DaemonStatus { try decode(DaemonStatus.self, call("POST", "/reset")) }
     func pause() throws { _ = try call("POST", "/pause") }
     func resume() throws { _ = try call("POST", "/resume") }
     /// Empty text pushes the system clipboard.
@@ -27,6 +31,18 @@ struct DaemonClient: Sendable {
     func writeRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try call("POST", "/recent/\(esc)/write")
+    }
+    func listGuests() throws -> [GuestSession] { try decode([GuestSession].self, call("GET", "/guest")) }
+    func createGuest(mode: GuestMode, ttlSeconds: Int = 600, text: String = "") throws -> GuestSession {
+        try decode(GuestSession.self, call("POST", "/guest", json: [
+            "mode": mode.rawValue,
+            "ttl_seconds": ttlSeconds,
+            "text": text,
+        ]))
+    }
+    func closeGuest(channelId: String) throws {
+        let esc = channelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? channelId
+        _ = try call("DELETE", "/guest/\(esc)")
     }
 
     /// Streams `/events` forever, reconnecting with backoff; cancel the consuming task to stop.
