@@ -1,0 +1,118 @@
+package transport
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/yuler/airclipboard/cli/internal/crypto"
+)
+
+func BuildWSURL(relayURL, channelID, token string) (string, error) {
+	u, err := url.Parse(strings.TrimRight(relayURL, "/"))
+	if err != nil {
+		return "", err
+	}
+	switch u.Scheme {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	case "ws", "wss":
+	default:
+		return "", fmt.Errorf("unsupported relay scheme: %s", u.Scheme)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/v1/channels/" + channelID + "/ws"
+	if token != "" {
+		q := u.Query()
+		q.Set("token", token)
+		u.RawQuery = q.Encode()
+	}
+	return u.String(), nil
+}
+
+// SubscribeLoop maintains a persistent WebSocket to the relay channel with exponential backoff.
+func SubscribeLoop(
+	ctx context.Context,
+	relayURL, relayToken, channelID string,
+	onEnvelope func(crypto.WireEnvelope),
+	onConnected func(bool),
+) {
+	backoff := time.Second
+	const maxBackoff = 15 * time.Second
+
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		wsURL, err := BuildWSURL(relayURL, channelID, relayToken)
+		if err != nil {
+			return
+		}
+
+		headers := http.Header{}
+		if relayToken != "" {
+			headers.Set("Authorization", "Bearer "+relayToken)
+		}
+
+		conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, headers)
+		if err != nil {
+			if onConnected != nil {
+				onConnected(false)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, maxBackoff)
+			continue
+		}
+
+		backoff = time.Second
+		if onConnected != nil {
+			onConnected(true)
+		}
+
+		// Close connection when context is cancelled so ReadMessage unblocks immediately.
+		done := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				_ = conn.Close()
+			case <-done:
+			}
+		}()
+
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				break
+			}
+			var env crypto.WireEnvelope
+			if err := json.Unmarshal(data, &env); err == nil && env.V == crypto.ProtocolVersion {
+				if onEnvelope != nil {
+					onEnvelope(env)
+				}
+			}
+		}
+
+		close(done)
+		_ = conn.Close()
+		if onConnected != nil {
+			onConnected(false)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+	}
+}
