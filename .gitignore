@@ -1,0 +1,51 @@
+# ── General ────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.local
+.env
+.env.*
+!.env.example
+
+# ── Worktrees ──────────────────────────────────────────────────────────────────
+.worktree/
+
+# ── Rust (relay) ───────────────────────────────────────────────────────────────
+target/
+
+# ── Go (cli / daemon / tui) ────────────────────────────────────────────────────
+vendor/
+go.work.sum
+*.exe
+*.test
+
+# ── Swift / Xcode (macOS, iOS) ─────────────────────────────────────────────────
+.build/
+.swiftpm/
+xcuserdata/
+*.xcodeproj/xcuserdata/
+DerivedData/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# ── Kotlin / Android ───────────────────────────────────────────────────────────
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+!debug.keystore
+captures/
+*.apk
+*.aab
+
+# ── TypeScript / Node (web, CF Worker) ─────────────────────────────────────────
+node_modules/
+dist/
+.wrangler/
+.cache/
+
+# ── IDE ────────────────────────────────────────────────────────────────────────
+.idea/
+*.swp
+*.swo

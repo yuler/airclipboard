@@ -1,0 +1,37 @@
+# airclipboard
+
+Personal cross-device plain-text clipboard sync built around zero-account pairing, end-to-end encryption, three-tier routing, and a blind relay.
+
+## Language
+
+**Master Secret**:
+The root pairing secret shared only among a user's paired devices, from which channel identity and encryption keys are derived.
+_Avoid_: Password, token, account key
+
+**Channel**:
+The logical sync stream shared by paired devices, identified to the relay only by an opaque derived identifier.
+_Avoid_: Room, topic, inbox, account
+
+**Blind Relay**:
+A stateless-auth forwarding service that routes encrypted clipboard payloads and briefly holds only the latest ciphertext per channel without ever seeing plaintext or keys.
+_Avoid_: Sync server, cloud database, backend
+
+**Direct Endpoint**:
+A desktop device's own reachable address on a local network or Tailscale mesh, preferred over the blind relay when reachable.
+_Avoid_: Local server, peer URL
+
+**Guest Channel**:
+An isolated, short-lived channel scoped to a single temporary sharing session with restricted permissions (write-only or read-once) so guests never access the owner's main channel or Master Secret.
+_Avoid_: Temp room, shared link, public channel
+
+**Clipboard Payload**:
+A single short plain-text clipboard entry encrypted for transit between devices.
+_Avoid_: Clip, message, file, history item
+
+**Headless Daemon**:
+The background sync process on desktop platforms that owns transport, encryption, and system clipboard integration independently of any UI shell.
+_Avoid_: Agent, worker, background app
+
+**Pairing URI**:
+The `airclip://pair` URI encoded in a pairing QR code carrying the Master Secret, Relay URL, and optional Direct Endpoint hints.
+_Avoid_: Invite link, join URL, config string
