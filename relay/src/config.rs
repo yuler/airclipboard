@@ -1,0 +1,66 @@
+use std::env;
+use std::time::Duration;
+
+pub const MAX_BODY_BYTES: usize = 98_304; // 96 KiB
+
+#[derive(Debug, Clone)]
+pub struct RelayConfig {
+    pub bind_addr: String,
+    pub default_ttl: Duration,
+    pub max_channels: usize,
+    pub rate_limit_max: u32,
+    pub rate_limit_window: Duration,
+    pub auth_token: Option<String>,
+}
+
+impl Default for RelayConfig {
+    fn default() -> Self {
+        Self {
+            bind_addr: "0.0.0.0:8080".to_string(),
+            default_ttl: Duration::from_secs(300),
+            max_channels: 10_000,
+            rate_limit_max: 60,
+            rate_limit_window: Duration::from_secs(10),
+            auth_token: None,
+        }
+    }
+}
+
+impl RelayConfig {
+    pub fn from_env() -> Self {
+        let mut cfg = Self::default();
+        if let Ok(v) = env::var("AIRCLIP_BIND") {
+            if !v.trim().is_empty() {
+                cfg.bind_addr = v;
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIP_TTL_SECONDS") {
+            if let Ok(secs) = v.parse::<u64>() {
+                if secs > 0 {
+                    cfg.default_ttl = Duration::from_secs(secs);
+                }
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIP_MAX_CHANNELS") {
+            if let Ok(n) = v.parse::<usize>() {
+                if n > 0 {
+                    cfg.max_channels = n;
+                }
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIP_RATE_LIMIT") {
+            if let Ok(n) = v.parse::<u32>() {
+                if n > 0 {
+                    cfg.rate_limit_max = n;
+                }
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIP_RELAY_TOKEN") {
+            let trimmed = v.trim().to_string();
+            if !trimmed.is_empty() {
+                cfg.auth_token = Some(trimmed);
+            }
+        }
+        cfg
+    }
+}

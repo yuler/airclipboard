@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>airclipboard — Guest Transfer</title>
+  <link rel="stylesheet" href="/guest/style.css">
+</head>
+<body>
+  <main class="card">
+    <header class="header">
+      <h1>airclipboard</h1>
+      <span id="mode-badge" class="badge">Guest</span>
+    </header>
+    <p class="subtitle">End-to-end encrypted in your browser. The relay never sees your key or text.</p>
+
+    <section id="error-view" class="hidden">
+      <p id="error-msg" class="status error"></p>
+    </section>
+
+    <section id="write-view" class="hidden">
+      <label for="text-input" class="label">Text to send (plain text, up to 64 KiB)</label>
+      <textarea id="text-input" rows="6" placeholder="Paste or type text here..."></textarea>
+      <div class="row">
+        <span id="byte-count" class="meta">0 / 65,536 bytes</span>
+        <button id="send-btn" class="btn primary">Encrypt &amp; Send</button>
+      </div>
+      <p id="write-status" class="status"></p>
+    </section>
+
+    <section id="read-view" class="hidden">
+      <p class="hint">This is a read-once transfer. Revealing will destroy the ciphertext on the relay.</p>
+      <button id="reveal-btn" class="btn primary">Reveal &amp; Decrypt</button>
+      <div id="result-box" class="hidden">
+        <pre id="plaintext-out"></pre>
+        <div class="row">
+          <span id="sender-meta" class="meta"></span>
+          <button id="copy-btn" class="btn">Copy</button>
+        </div>
+      </div>
+      <p id="read-status" class="status"></p>
+    </section>
+  </main>
+  <script src="/guest/guest.js" defer></script>
+</body>
+</html>

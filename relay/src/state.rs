@@ -1,0 +1,267 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use dashmap::DashMap;
+use tokio::sync::broadcast;
+
+use crate::config::RelayConfig;
+use crate::protocol::{GuestMode, WireEnvelope};
+use crate::rate_limit::RateLimiter;
+
+#[derive(Debug, Clone)]
+pub struct GuestPolicy {
+    pub mode: GuestMode,
+    pub expires_at: Instant,
+    pub expires_at_unix: u64,
+}
+
+pub struct ChannelSlot {
+    pub latest: Option<String>, // serialized WireEnvelope JSON
+    pub expires_at: Instant,
+    pub last_accessed: Instant,
+    pub guest: Option<GuestPolicy>,
+    pub tx: broadcast::Sender<String>,
+}
+
+impl ChannelSlot {
+    fn new(expires_at: Instant, guest: Option<GuestPolicy>) -> Self {
+        let (tx, _) = broadcast::channel(16);
+        let now = Instant::now();
+        Self {
+            latest: None,
+            expires_at,
+            last_accessed: now,
+            guest,
+            tx,
+        }
+    }
+
+    fn is_expired(&self, now: Instant) -> bool {
+        if let Some(ref g) = self.guest {
+            if now >= g.expires_at {
+                return true;
+            }
+        }
+        now >= self.expires_at
+    }
+}
+
+#[derive(Debug)]
+pub enum StoreError {
+    Forbidden(&'static str),
+    NotFound(&'static str),
+    Conflict(&'static str),
+}
+
+pub struct AppState {
+    pub config: RelayConfig,
+    pub channels: DashMap<String, ChannelSlot>,
+    pub rate_limiter: RateLimiter,
+}
+
+impl AppState {
+    pub fn new(config: RelayConfig) -> Arc<Self> {
+        let rate_limiter = RateLimiter::new(config.rate_limit_max, config.rate_limit_window);
+        Arc::new(Self {
+            config,
+            channels: DashMap::new(),
+            rate_limiter,
+        })
+    }
+
+    pub fn is_active_guest_channel(&self, channel_id: &str) -> bool {
+        let now = Instant::now();
+        match self.channels.get(channel_id) {
+            Some(slot) => slot.guest.as_ref().is_some_and(|g| now < g.expires_at),
+            None => false,
+        }
+    }
+
+    fn ensure_capacity(&self, channel_id: &str) {
+        if self.channels.contains_key(channel_id) || self.channels.len() < self.config.max_channels
+        {
+            return;
+        }
+        self.sweep_expired();
+        if self.channels.len() < self.config.max_channels {
+            return;
+        }
+        // Evict the least recently accessed channel without active WS subscribers first,
+        // or globally oldest if all have subscribers.
+        let mut oldest: Option<(String, Instant)> = None;
+        for entry in self.channels.iter() {
+            let candidate = (entry.key().clone(), entry.value().last_accessed);
+            match &oldest {
+                None => oldest = Some(candidate),
+                Some((_, ts)) if candidate.1 < *ts => oldest = Some(candidate),
+                _ => {}
+            }
+        }
+        if let Some((key, _)) = oldest {
+            self.channels.remove(&key);
+        }
+    }
+
+    pub fn create_guest(
+        &self,
+        channel_id: String,
+        mode: GuestMode,
+        ttl_seconds: u64,
+        initial_envelope: Option<WireEnvelope>,
+    ) -> Result<u64, StoreError> {
+        let now = Instant::now();
+        if let Some(existing) = self.channels.get(&channel_id) {
+            if !existing.is_expired(now) {
+                return Err(StoreError::Conflict("channel already exists"));
+            }
+        }
+        self.ensure_capacity(&channel_id);
+
+        let ttl = Duration::from_secs(ttl_seconds.clamp(30, 3600));
+        let expires_at = now + ttl;
+        let expires_at_unix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs()
+            + ttl.as_secs();
+
+        let mut slot = ChannelSlot::new(
+            expires_at,
+            Some(GuestPolicy {
+                mode,
+                expires_at,
+                expires_at_unix,
+            }),
+        );
+        if let Some(env) = initial_envelope {
+            slot.latest = serde_json::to_string(&env).ok();
+        }
+        self.channels.insert(channel_id, slot);
+        Ok(expires_at_unix)
+    }
+
+    pub fn push(&self, channel_id: &str, envelope_json: String) -> Result<(), StoreError> {
+        let now = Instant::now();
+        self.ensure_capacity(channel_id);
+
+        let mut entry = self.channels.entry(channel_id.to_string()).or_insert_with(|| {
+            ChannelSlot::new(now + self.config.default_ttl, None)
+        });
+
+        // If previously expired, reset to a normal channel slot (guest channels do not auto-revive).
+        if entry.is_expired(now) {
+            if entry.guest.is_some() {
+                drop(entry);
+                self.channels.remove(channel_id);
+                return Err(StoreError::NotFound("guest channel expired"));
+            }
+            entry.latest = None;
+        }
+
+        if let Some(ref g) = entry.guest {
+            if g.mode == GuestMode::ReadOnce && entry.latest.is_some() {
+                return Err(StoreError::Forbidden("read-once guest channel already populated"));
+            }
+            entry.expires_at = g.expires_at;
+        } else {
+            entry.expires_at = now + self.config.default_ttl;
+        }
+
+        entry.last_accessed = now;
+        entry.latest = Some(envelope_json.clone());
+        let _ = entry.tx.send(envelope_json);
+        Ok(())
+    }
+
+    pub fn pull(&self, channel_id: &str, burn: bool) -> Result<Option<String>, StoreError> {
+        let now = Instant::now();
+        let mut destroy_after = false;
+        let result = {
+            let mut entry = match self.channels.get_mut(channel_id) {
+                Some(e) => e,
+                None => return Ok(None),
+            };
+            if entry.is_expired(now) {
+                let was_guest = entry.guest.is_some();
+                drop(entry);
+                self.channels.remove(channel_id);
+                if was_guest {
+                    return Err(StoreError::NotFound("guest channel expired"));
+                }
+                return Ok(None);
+            }
+            entry.last_accessed = now;
+
+            if let Some(ref g) = entry.guest {
+                match g.mode {
+                    GuestMode::WriteOnly => {
+                        return Err(StoreError::Forbidden("guest channel is write-only"));
+                    }
+                    GuestMode::ReadOnce => {
+                        let data = entry.latest.take();
+                        if data.is_some() {
+                            destroy_after = true;
+                        }
+                        data
+                    }
+                }
+            } else if burn {
+                entry.latest.take()
+            } else {
+                entry.latest.clone()
+            }
+        };
+
+        if destroy_after {
+            self.channels.remove(channel_id);
+        }
+        Ok(result)
+    }
+
+    pub fn subscribe(
+        &self,
+        channel_id: &str,
+    ) -> Result<(Option<String>, broadcast::Receiver<String>), StoreError> {
+        let now = Instant::now();
+        self.ensure_capacity(channel_id);
+
+        let mut entry = self.channels.entry(channel_id.to_string()).or_insert_with(|| {
+            ChannelSlot::new(now + self.config.default_ttl, None)
+        });
+
+        if entry.is_expired(now) {
+            if entry.guest.is_some() {
+                drop(entry);
+                self.channels.remove(channel_id);
+                return Err(StoreError::NotFound("guest channel expired"));
+            }
+            entry.latest = None;
+            entry.expires_at = now + self.config.default_ttl;
+        }
+
+        entry.last_accessed = now;
+        let cached = entry.latest.clone();
+        let rx = entry.tx.subscribe();
+        Ok((cached, rx))
+    }
+
+    pub fn sweep_expired(&self) {
+        let now = Instant::now();
+        self.channels.retain(|_, slot| {
+            let expired = slot.is_expired(now);
+            if expired && slot.guest.is_some() {
+                return false;
+            }
+            // Keep non-guest slot if it still has active WS subscribers; just clear stale payload.
+            if expired {
+                if slot.tx.receiver_count() > 0 {
+                    slot.latest = None;
+                    return true;
+                }
+                return false;
+            }
+            true
+        });
+        self.rate_limiter.sweep();
+    }
+}
