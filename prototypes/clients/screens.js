@@ -1,4 +1,4 @@
-// Thin manifest for airclipboard 5-platform × 5-screen layout board.
+// Thin manifest for airclipboard 5-platform × 5-screen layout board (Linear theme).
 (function () {
   window.ROWS = [
     {
@@ -7,8 +7,9 @@
       title: '主界面与状态',
       group: 'Core Sync · 核心收发',
       notes: [
-        '桌面端展示连接/路由层级 + 暂停开关 + 本机内存最近 5 条（重启清空）',
-        '移动端克制为单屏工具页（连通性 + Push/Pull + 配对），Guest Web 为纯静态加密页',
+        '桌面端展示大尺寸桌面窗口上下文 + 路由层级 + 暂停开关 + 本机内存最近 5 条（重启清空）',
+        'iOS 采用 Apple 液态玻璃风格，Android 采用居中挖孔屏 + Google Material 3 风格',
+        'Guest Web 同时提供手机浏览器与桌面浏览器双变种',
       ],
     },
     {
@@ -64,62 +65,62 @@
   window.VARIANTS = [
     {
       name: 'macOS · MenuBarExtra',
-      concept: 'SwiftUI 菜单栏薄 UI 壳，内置 Go airclip Headless Daemon，经 Unix Socket SSE 实时通信。',
+      concept: '桌面窗口上下文 + SwiftUI 菜单栏薄壳，内置 Go airclip Daemon 经 Unix Socket SSE 通信。',
       traits: [
-        '内置统一 Go Daemon，零重复同步逻辑',
-        '原生检测 NSPasteboard ConcealedType',
+        '真实 macOS 桌面窗口比例 + 菜单栏浮层',
+        '内置统一 Go Daemon，原生检测 ConcealedType',
         '本机内存最近 5 条 + 一键暂停/配对/Guest',
       ],
       cls: 'v-mac',
-      meta: 'macOS · MenuBarExtra Popover',
+      meta: 'macOS Desktop · 640×580',
       screens: wire('mac'),
     },
     {
       name: 'Linux · Omarchy (Waybar + TUI)',
-      concept: 'Waybar 自定义 JSON 模块展示实时状态，快捷键唤起浮动终端 Bubble Tea TUI。',
+      concept: 'Hyprland 平铺桌面上下文 + Waybar 实时胶囊 + 浮动终端 Bubble Tea TUI。',
       traits: [
-        'airclip status --watch 驱动 Waybar',
-        'Hyprland 快捷键 + 纯键盘 TUI',
+        '真实 Hyprland 桌面比例 + Waybar JSON 模块',
+        'airclip status --watch 实时驱动状态',
         '终端直接渲染配对码与 Guest 二维码',
       ],
       cls: 'v-linux',
-      meta: 'Omarchy · Waybar + TUI',
+      meta: 'Omarchy Desktop · 640×580',
       screens: wire('linux'),
     },
     {
-      name: 'iOS · AppIntent & Share Ext',
-      concept: '无后台长连接；主 App 单屏极简，日常通过 Shortcuts 与 Share Extension 零切换触发。',
+      name: 'iOS · Liquid Glass',
+      concept: 'Apple 液态玻璃原生风格；主 App 单屏极简，日常通过 Shortcuts 与 Share Ext 零切换触发。',
       traits: [
+        'iPhone 灵动岛 + 液态玻璃毛玻璃卡片/胶囊',
         '无状态 HTTP/HTTPS 请求（<1s 生命周期）',
-        'Share Extension 绕过粘贴权限弹窗',
-        '一键导入官方 Shortcuts 绑定快捷入口',
+        'Share Extension 绕过系统粘贴权限弹窗',
       ],
       cls: 'v-ios',
-      meta: 'iOS · 393×852 pt',
+      meta: 'iPhone · Liquid Glass',
       screens: wire('ios'),
     },
     {
-      name: 'Android · Tile & PROCESS_TEXT',
-      concept: '下拉快捷磁贴拉起透明跳板即发即退，辅以选中文本菜单免复制直发。',
+      name: 'Android · Material 3',
+      concept: '居中挖孔屏 + Google Material 3 风格；下拉磁贴透明跳板即发即退 + 选中文本直发。',
       traits: [
+        'Android 居中单挖孔 + Material 3 色调容器',
         'TileService + 透明 GhostPushActivity',
         'ACTION_PROCESS_TEXT 免碰剪贴板直发',
-        '不依赖无障碍服务常驻后台',
       ],
       cls: 'v-android',
-      meta: 'Android · 393×852 dp',
+      meta: 'Android · Material 3',
       screens: wire('android'),
     },
     {
-      name: 'Guest Web · 嵌入式静态页',
-      concept: '直接打包在 Rust Relay 单二进制中的纯静态 HTML/TS，浏览器内 Web Crypto E2EE。',
+      name: 'Guest Web · Mobile & Desktop',
+      concept: '打包在 Rust Relay 内的纯静态页，同时展示手机浏览器扫码与桌面浏览器打开双变种。',
       traits: [
-        '免装 App、免配对、不接触 Master Secret',
+        '手机浏览器 + 桌面浏览器响应式双变种',
         '密钥仅在 #fragment 中永不上传服务端',
         '同页支持 write-only 与 read-once 阅后即焚',
       ],
       cls: 'v-web',
-      meta: 'Mobile Browser · Guest Web',
+      meta: 'Mobile + Desktop Browser',
       screens: wire('web'),
     },
   ]

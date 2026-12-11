@@ -2,80 +2,84 @@
 window.SCREENS = window.SCREENS || {}
 
 window.SCREENS.trigger = function (v) {
-  const { pin, notes, macFrame, linuxFrame, phoneWrap, webWrap } = window.UI
+  const { pin, notes, macFrame, linuxFrame, iosWrap, androidWrap, webDualWrap } = window.UI
 
   if (v === 'mac') {
-    const body = `
-      <div class="card" style="width:100%; position:relative;">
-        <div class="row-between">
-          <span class="val" style="font-size:11.5px;">🔔 系统通知 · 已收到剪贴板</span>
-          <span class="sub">刚刚</span>
-        </div>
-        <div class="sub">来自 <b>iPhone 16</b> · 经 LAN Direct (6ms)</div>
-        <div class="code">验证码 482910（已写入剪贴板，直接 ⌘V）</div>
-        ${pin(1, '桌面端收到密文后本地解密并静默写入系统剪贴板，带来源设备名提示', 'top:8px; right:36px;', true)}
-      </div>
-
-      <div class="card dashed" style="width:100%; flex:1; justify-content:center; gap:10px; position:relative;">
-        <div class="val" style="text-align:center;">任意应用内操作（零窗口打扰）</div>
-        <div class="row-between sub"><span>⌘C 复制文本</span><span>→ 自动加密推送至其它设备</span></div>
-        <div class="row-between sub"><span>⌘⇧V 拉取最新</span><span>→ 手动强制从 Relay 拉取</span></div>
-        <div class="row-between sub"><span>⌘⇧P 暂停/恢复</span><span>→ 临时关闭自动监听</span></div>
-        ${pin(2, '写入剪贴板时自动标记 sender_id / 内容哈希，防止回环死循环', 'bottom:10px; right:10px;', true)}
+    const leftCtx = `
+      <div class="lbl">ACTIVE APP · Safari / Terminal</div>
+      <div class="code">$ ssh root@8.140.245.144</div>
+      <div class="sub" style="margin-top:6px;">你在电脑任意窗口按下 <b>⌘C</b>，内置 Go Daemon 自动加密并推给其它设备；手机推来内容后直接按 <b>⌘V</b> 粘贴。</div>
+      <div class="card dashed" style="margin-top:auto;">
+        <div class="row-between sub"><span>⌘C 复制</span><span>→ 自动监听推送</span></div>
+        <div class="row-between sub"><span>⌘⇧V 拉取</span><span>→ 强制同步最新</span></div>
+        <div class="row-between sub"><span>⌘⇧P 暂停</span><span>→ 临时停止监听</span></div>
       </div>`
-    return `${macFrame(body, { status: '↓ iPhone' })}${notes([
-      '<b>自动监听</b>：⌘C 后 Go Headless Daemon 静默加密推送到直连与 Relay',
-      '<b>无感落盘剪贴板</b>：手机推送到达后直接 ⌘V 即可粘贴',
+    const right = `
+      <div class="stack" style="width:100%; gap:10px;">
+        <div class="mac-popover" style="position:relative;">
+          <div class="row-between">
+            <span class="val" style="font-size:11.5px;">🔔 系统通知 · 已写入剪贴板</span>
+            <span class="sub">刚刚</span>
+          </div>
+          <div class="sub">来自 <b>iPhone 16</b> · LAN Direct (6ms)</div>
+          <div class="code">验证码 482910（直接 ⌘V 即可粘贴）</div>
+          ${pin(1, '桌面端收到密文后本地解密并静默写入系统剪贴板，带来源设备名提示', 'top:10px; right:38px;', true)}
+        </div>
+        <div class="card" style="position:relative;">
+          <div class="lbl">防回环保护（Echo Prevention）</div>
+          <div class="sub">写入系统剪贴板时记录消息 <span class="mono">id</span> 与 <span class="mono">sender_id</span>，绝不重复广播。</div>
+          ${pin(2, '直连与 Relay 双通道并行推送时靠消息 id 自动去重', 'top:8px; right:8px;', true)}
+        </div>
+      </div>`
+    return `${macFrame(leftCtx, right, { status: '↓ iPhone' })}${notes([
+      '<b>零窗口打扰</b>：日常收发只需 ⌘C / ⌘V 与右上角轻通知，不抢焦点',
     ])}`
   }
 
   if (v === 'linux') {
-    const body = `
-      <div class="card" style="position:relative;">
-        <div class="row-between">
-          <span class="val" style="font-size:11.5px;">mako / dunst 桌面通知</span>
-          <span class="badge ok">LAN · 5ms</span>
-        </div>
-        <div class="sub">AirClip · 来自 iPhone 16：「ssh root@8.140.245.144」</div>
-        ${pin(1, '通过 ext-data-control-v1 / wl-copy 静默写入 Wayland 剪贴板并触发 notify-send', 'top:8px; right:82px;', true)}
+    const leftTile = `
+      <div style="color:var(--fg); font-weight:700;">mako 通知</div>
+      <div class="card" style="padding:7px;">
+        <div class="val" style="font-size:10px;">AirClip · iPhone 16</div>
+        <div class="sub" style="font-size:9.5px;">已写入 Wayland 剪贴板 (5ms)</div>
       </div>
-
-      <div class="tui-win" style="flex:1;">
+      <div style="margin-top:auto;">ext-data-control-v1 / wl-copy 静默写入</div>`
+    const win = `
+      <div class="tui-win">
         <div class="tui-head"><span>Hyprland Keybinds · Omarchy Plugin</span><span>hyprland.conf</span></div>
         <div class="code">bind = SUPER SHIFT, V, exec, airclip pull</div>
         <div class="code">bind = SUPER SHIFT, C, exec, airclip push</div>
         <div class="code">bind = SUPER SHIFT, A, exec, ghostty --class=airclip-tui -e airclip tui</div>
         <div class="code">bind = SUPER SHIFT, P, exec, airclip pause --toggle</div>
-        ${pin(2, 'Omarchy 插件仅需几条 Hyprland 快捷键 + Waybar 配置，核心全走 airclip CLI', 'bottom:42px; right:10px;', true)}
+        ${pin(1, 'Omarchy 插件仅需几条 Hyprland 快捷键 + Waybar 配置，核心全走 airclip CLI', 'bottom:48px; right:10px;', true)}
         <div class="tui-foot"><span>Waybar click → <b>airclip tui</b></span><span>Right click → <b>pause toggle</b></span></div>
       </div>`
-    return `${linuxFrame(body, { pill: '󰅌 ↓ iPhone · 5ms' })}${notes([
+    return `${linuxFrame(leftTile, win, { pill: '󰅌 ↓ iPhone · 5ms' })}${notes([
       '<b>Omarchy 零侵入集成</b>：Waybar JSON 模块 + 4 条 Hyprland 快捷键',
-      '<b>CLI 即核心</b>：单次命令直接与本地 Daemon Unix Socket 通信',
     ])}`
   }
 
   if (v === 'ios') {
     const body = `
-      <div class="toast-pill" style="position:relative;">
+      <div class="lg-pill pri" style="position:relative; padding:9px 12px; font-size:11px;">
         ✓ 已加密发送到 MacBook (LAN · 11ms)
-        ${pin(1, 'Action Button / 控制中心 / 轻点背面触发 AppIntent，全程不切出当前 App', 'top:28px; right:8px;', true)}
+        ${pin(1, 'Action Button / 控制中心 / 轻点背面触发 AppIntent，全程不切出当前 App', 'top:30px; right:8px;', true)}
       </div>
 
-      <div class="card dashed" style="margin-top:8px;">
-        <div class="lbl">背景页面（Safari / 微信 / 短信）</div>
+      <div class="lg-card" style="margin-top:6px;">
+        <div class="lbl">背景 App（Safari / 微信 / 短信）</div>
         <div class="bar w80"></div>
         <div class="bar w60"></div>
-        <div class="sub" style="margin-top:4px;">选中文本或链接 → 点「共享」</div>
+        <div class="sub" style="margin-top:4px;">选中文本或链接 → 点击「共享」</div>
       </div>
 
-      <div class="sheet">
-        <div class="sheet-handle"></div>
+      <div class="lg-card" style="margin-top:auto; border-radius:24px; padding:12px;">
+        <div style="width:34px; height:3.5px; border-radius:2px; background:var(--line-strong); margin:0 auto 4px;"></div>
         <div class="row-between">
           <span class="val" style="font-size:11.5px;">iOS Share Sheet</span>
           <span class="sub">免复制直发</span>
         </div>
-        <div class="card accent" style="position:relative;">
+        <div class="lg-card tint" style="position:relative;">
           <div class="row-between">
             <span class="val" style="font-size:11.5px;">⚡ Send to PC (AirClip)</span>
             <span class="badge ok">E2EE</span>
@@ -84,14 +88,13 @@ window.SCREENS.trigger = function (v) {
           ${pin(2, 'Share Extension 不碰 UIPasteboard，零弹窗、1 秒内发完即关', 'top:-8px; right:8px;', true)}
         </div>
         <div class="row-gap">
-          <span class="btn sm" style="flex:1;">拷贝</span>
-          <span class="btn sm" style="flex:1;">备忘录</span>
-          <span class="btn sm" style="flex:1;">更多</span>
+          <span class="lg-pill" style="flex:1; padding:6px;">拷贝</span>
+          <span class="lg-pill" style="flex:1; padding:6px;">备忘录</span>
+          <span class="lg-pill" style="flex:1; padding:6px;">更多</span>
         </div>
       </div>`
-    return phoneWrap(body, [
-      '<b>路径 1（Shortcuts/AppIntent）</b>：绑定控制中心/轻点背面，一键 Push/Pull',
-      '<b>路径 2（Share Extension）</b>：免复制直发选中文本，绕过系统粘贴弹窗',
+    return iosWrap(body, [
+      '<b>Shortcuts + Share Sheet 双路径</b>：零 App 切换、零粘贴弹窗摩擦',
     ])
   }
 
@@ -108,7 +111,7 @@ window.SCREENS.trigger = function (v) {
 
       <div class="toast-pill">✓ 已推送至 MacBook &amp; Omarchy</div>
 
-      <div class="card dashed" style="margin-top:auto; gap:8px; position:relative;">
+      <div class="m3-card" style="margin-top:auto; gap:8px; position:relative;">
         <div class="lbl">任意 App 长按选中文本（免复制直发）</div>
         <div class="sel-bar">
           <span>复制</span><span>分享</span><span class="hl">⚡ 发到电脑</span>
@@ -117,28 +120,33 @@ window.SCREENS.trigger = function (v) {
         <div class="bar w80"></div>
         <div class="bar w60"></div>
       </div>`
-    return phoneWrap(body, [
-      '<b>TileService 透明跳板</b>：解决 Android 10+ 后台禁读剪贴板限制，发完即退',
-      '<b>ACTION_PROCESS_TEXT</b>：选中文本菜单直发，连复制都省掉',
+    return androidWrap(body, [
+      '<b>TileService 透明跳板 + PROCESS_TEXT</b>：发完即退，不占前台',
     ])
   }
 
-  // Guest Web
-  const body = `
-    <div class="row-between">
-      <span class="val">AirClip Guest</span>
-      <span class="badge ok">✓ 已送达</span>
+  // Guest Web dual
+  const mob = `
+    <div class="row-between"><span class="val" style="font-size:11px;">AirClip Guest</span><span class="badge ok">✓ 已送达</span></div>
+    <div class="card accent" style="margin:auto 0; text-align:center; padding:14px;">
+      <div style="font-size:22px;">✅</div>
+      <div class="val" style="font-size:11.5px;">已加密发送到电脑</div>
+      <div class="sub" style="font-size:10px;">密文已直达对方剪贴板。</div>
     </div>
-
-    <div class="card accent" style="margin:auto 0; padding:16px; text-align:center; gap:8px; position:relative;">
-      <div style="font-size:26px;">✅</div>
-      <div class="val">已加密发送到对方剪贴板</div>
-      <div class="sub">使用 Web Crypto AES-256-GCM 本地加密，密文已直达桌面端。</div>
-      ${pin(1, '桌面端收到后直接写入系统剪贴板，访客侧可选择继续发送或直接关闭网页', 'top:8px; right:8px;', true)}
+    <div class="btn sm" style="margin-top:auto;">再发一条 (07:55)</div>`
+  const desk = `
+    <div class="row-between"><span class="val" style="font-size:14px;">AirClip · Guest Channel</span><span class="badge ok">✓ 已送达</span></div>
+    <div class="card accent" style="margin:auto 0; padding:24px; text-align:center; gap:10px; position:relative;">
+      <div style="font-size:30px;">✅</div>
+      <div class="val" style="font-size:15px;">已通过 Web Crypto 加密并送达对方剪贴板</div>
+      <div class="sub">对方桌面端收到后会自动本地解密并写入系统剪贴板，你可以直接关闭此标签页或继续发送。</div>
+      ${pin(1, '支持继续发送下一条（覆盖该 Guest Channel 内存单槽）或直接关闭标签页', 'top:10px; right:10px;', true)}
     </div>
-
-    <div class="btn sm" style="margin-top:auto;">再发一条（剩余 07:55）</div>`
-  return webWrap('relay.yuler.cc/guest', '#c=9f2a&k=•••&m=w', body, [
-    '<b>极简回执</b>：发完即给明确反馈，无多余页面跳转',
+    <div class="row-between" style="margin-top:auto;">
+      <span class="sub">剩余有效期 07:55</span>
+      <span class="btn">再发送一条</span>
+    </div>`
+  return webDualWrap('relay.yuler.cc/guest', '#c=9f2a&k=•••&m=w', mob, desk, [
+    '<b>极简回执</b>：手机端与桌面浏览器发完即给明确反馈',
   ])
 }

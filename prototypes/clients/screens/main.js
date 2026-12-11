@@ -2,9 +2,16 @@
 window.SCREENS = window.SCREENS || {}
 
 window.SCREENS.main = function (v) {
-  const { pin, notes, macFrame, linuxFrame, phoneWrap, webWrap } = window.UI
+  const { pin, notes, macFrame, linuxFrame, iosWrap, androidWrap, webDualWrap } = window.UI
 
   if (v === 'mac') {
+    const leftCtx = `
+      <div class="lbl">WORKSPACE · 后台工作窗口</div>
+      <div class="bar w80"></div>
+      <div class="bar w60"></div>
+      <div class="bar w80"></div>
+      <div class="code" style="margin-top:8px;">$ airclip status --json<br/>{"tier":"lan","peers":2,"paused":false}</div>
+      <div class="sub" style="margin-top:auto;">macOS 菜单栏常驻，不占用 Dock 图标，点击右上角即呼出薄 UI 浮层。</div>`
     const pop = `
       <div class="mac-popover">
         <div class="row-between">
@@ -45,17 +52,23 @@ window.SCREENS.main = function (v) {
         <div class="btn-grid" style="position:relative;">
           <span class="btn sm">📱 配对新设备</span>
           <span class="btn sm">🔗 临时 Guest 码</span>
-          ${pin(3, 'SwiftUI MenuBarExtra 薄壳，无加解密逻辑；点击直接调用本地 Daemon API', 'bottom:-6px; left:6px;')}
+          ${pin(3, 'SwiftUI MenuBarExtra 薄壳，无加解密逻辑；点击直接调用内置 airclip Daemon', 'bottom:-6px; left:6px;')}
         </div>
       </div>`
-    return `${macFrame(pop, { status: 'LAN' })}${notes([
-      '<b>Unix Socket SSE</b>：MenuBarExtra 通过 ~/.local/state/airclipboard/daemon.sock 实时刷新',
-      '<b>内存最近 5 条</b>：防误覆盖，不落盘不上传云端',
-      '<b>内置 airclip</b>：所有同步/mDNS/防回环由内置 Go Daemon 接管',
+    return `${macFrame(leftCtx, pop, { status: 'LAN' })}${notes([
+      '<b>桌面窗口上下文</b>：右上角菜单栏浮层呼出，不打断当前编辑器/浏览器窗口',
+      '<b>Unix Socket SSE</b>：经 ~/.local/state/airclipboard/daemon.sock 实时刷新',
     ])}`
   }
 
   if (v === 'linux') {
+    const leftTile = `
+      <div style="color:var(--fg); font-weight:700;">nvim · relay/main.rs</div>
+      <div class="bar w80"></div>
+      <div class="bar w60"></div>
+      <div class="bar w80"></div>
+      <div class="bar w45"></div>
+      <div style="margin-top:auto;">Hyprland 平铺工作区<br/>Super+Shift+A 唤起右侧浮动 TUI</div>`
     const win = `
       <div class="tui-win">
         <div class="tui-head">
@@ -83,18 +96,13 @@ window.SCREENS.main = function (v) {
         </div>
 
         <div class="tui-foot">
-          <span><b>[p]</b> pause</span>
-          <span><b>[u]</b> push</span>
-          <span><b>[l]</b> pull</span>
-          <span><b>[g]</b> guest QR</span>
-          <span><b>[r]</b> pair QR</span>
-          <span><b>[q]</b> quit</span>
+          <span><b>[p]</b> pause</span><span><b>[u]</b> push</span><span><b>[l]</b> pull</span>
+          <span><b>[g]</b> guest</span><span><b>[r]</b> pair</span><span><b>[q]</b> quit</span>
         </div>
       </div>`
-    const pillPin = pin(1, 'Waybar custom module 消费 airclip status --watch (JSON SSE)，点击唤起浮动 TUI', 'top:22px; left:10px;')
-    return `${linuxFrame(win, { pill: '󰅌 LAN · MacBook', pillPin })}${notes([
-      '<b>Waybar 状态模块</b>：直接执行 <span class="code">airclip status --watch</span> 渲染图标与提示',
-      '<b>浮动 TUI</b>：Omarchy 快捷键唤起浮动终端运行 <span class="code">airclip tui</span>，纯键盘操作',
+    const pillPin = pin(1, 'Waybar custom module 消费 airclip status --watch (JSON SSE)，点击唤起浮动 TUI', 'top:24px; left:8px;')
+    return `${linuxFrame(leftTile, win, { pill: '󰅌 LAN · MacBook', pillPin })}${notes([
+      '<b>Omarchy 桌面形态</b>：顶部 Waybar 实时胶囊 + Hyprland 浮动终端 TUI，纯键盘驱动',
     ])}`
   }
 
@@ -105,100 +113,127 @@ window.SCREENS.main = function (v) {
         <span class="badge ok"><i class="dot"></i>LAN · 14ms</span>
       </div>
 
-      <div class="card">
+      <div class="lg-card">
         <div class="row-between">
-          <span class="lbl">端点连通性（三层自动探活）</span>
-          <span class="sub" style="color:var(--pri);">测速</span>
+          <span class="lbl">端点连通性（Liquid Glass）</span>
+          <span class="sub" style="color:var(--pri); font-weight:600;">测速</span>
         </div>
         <div class="row-between sub"><span>L1 LAN Direct (HTTP)</span><span style="color:var(--ok);">● 14ms</span></div>
         <div class="row-between sub"><span>L2 Tailscale (HTTP)</span><span style="color:var(--ok);">● 38ms</span></div>
         <div class="row-between sub"><span>L3 Blind Relay (HTTPS)</span><span style="color:var(--ok);">● 62ms</span></div>
-        ${pin(1, '无后台长连接；仅在触发时 150ms 探测直连，失败自动回退 Relay', 'top:6px; right:42px;', true)}
+        ${pin(1, 'Apple 液态玻璃半透明卡片 + 顶部高光描边；无后台长连接，按需 150ms 探测直连', 'top:8px; right:42px;', true)}
       </div>
 
-      <div class="stack" style="position:relative; margin-top:4px;">
-        <div class="btn pri" style="padding:14px;">↑ Push 当前剪贴板到电脑</div>
-        <div class="btn" style="padding:14px;">↓ Pull 电脑最新剪贴板</div>
+      <div class="stack" style="position:relative; margin-top:4px; gap:8px;">
+        <div class="lg-pill pri">↑ Push 当前剪贴板到电脑</div>
+        <div class="lg-pill">↓ Pull 电脑最新剪贴板</div>
         ${pin(2, '单屏极简：主 App 仅作应急收发与配对，95% 日常走 Shortcuts / Share Sheet', 'top:10px; right:8px;', true)}
       </div>
 
-      <div class="card accent" style="position:relative; margin-top:auto;">
+      <div class="lg-card tint" style="position:relative; margin-top:auto;">
         <div class="val" style="font-size:11.5px;">⚡ 一键导入官方 Shortcuts</div>
         <div class="sub">绑定控制中心 / Action Button / 轻点背面，零切换推送。</div>
         ${pin(3, 'iOS 专属引导：通过 Shortcuts 绕过 UIPasteboard 弹窗限制', 'top:8px; right:8px;', true)}
       </div>
 
-      <div class="btn sm">📷 扫码配对 / 更换 Channel</div>`
-    return phoneWrap(body, [
-      '<b>单屏极简</b>：无历史 Tab，打开即用、用完即走',
-      '<b>无状态请求</b>：仅发 HTTP/HTTPS 短请求，省电不被杀后台',
+      <div class="lg-pill" style="padding:8px 12px; font-size:11px;">📷 扫码配对 / 更换 Channel</div>`
+    return iosWrap(body, [
+      '<b>iOS 液态玻璃风格</b>：Dynamic Island + 通透毛玻璃卡片与悬浮胶囊按钮',
     ])
   }
 
   if (v === 'android') {
     const body = `
       <div class="row-between">
-        <span class="val" style="font-size:15px;">AirClip</span>
+        <span class="val" style="font-size:16px; letter-spacing:-0.01em;">AirClip</span>
         <span class="badge ts"><i class="dot"></i>Tailscale · 32ms</span>
       </div>
 
-      <div class="card">
+      <div class="m3-card">
         <div class="row-between">
-          <span class="lbl">端点连通性（三层自动探活）</span>
-          <span class="sub" style="color:var(--pri);">重试</span>
+          <span class="lbl">端点连通性（Material 3）</span>
+          <span class="sub" style="color:var(--pri); font-weight:600;">重试</span>
         </div>
         <div class="row-between sub"><span>L1 LAN Direct (HTTP)</span><span>○ 不在局域网</span></div>
         <div class="row-between sub"><span>L2 Tailscale (HTTP)</span><span style="color:var(--ok);">● 32ms</span></div>
         <div class="row-between sub"><span>L3 Blind Relay (HTTPS)</span><span style="color:var(--ok);">● 58ms</span></div>
-        ${pin(1, '自动探测 LAN → Tailscale → Relay，优先直连且同时兜底同步 Relay', 'top:6px; right:40px;', true)}
+        ${pin(1, '居中挖孔屏 + Google Material 3 大圆角色调容器；自动探活 LAN → Tailscale → Relay', 'top:8px; right:40px;', true)}
       </div>
 
-      <div class="stack" style="margin-top:4px;">
-        <div class="btn pri" style="padding:14px; border-radius:20px;">↑ Push 当前剪贴板</div>
-        <div class="btn" style="padding:14px; border-radius:20px;">↓ Pull 电脑最新内容</div>
+      <div class="stack" style="margin-top:4px; gap:8px;">
+        <div class="m3-btn filled">↑ Push 当前剪贴板</div>
+        <div class="m3-btn">↓ Pull 电脑最新内容</div>
       </div>
 
-      <div class="card" style="position:relative; margin-top:auto;">
-        <div class="val" style="font-size:11.5px;">快捷入口状态</div>
-        <div class="sub">✓ 下拉磁贴 (TileService) 已启用</div>
-        <div class="sub">✓ 选中文本「发送到电脑」已注册</div>
+      <div class="m3-card tonal" style="position:relative; margin-top:auto;">
+        <div class="val" style="font-size:11.5px; color:inherit;">快捷入口已就绪</div>
+        <div class="sub">✓ 下拉磁贴 (TileService)</div>
+        <div class="sub">✓ 选中文本「发送到电脑」</div>
         ${pin(2, '不依赖无障碍服务常驻后台，零电量焦虑', 'top:8px; right:8px;', true)}
       </div>
 
-      <div class="btn sm" style="border-radius:20px;">📷 扫码配对 / 管理端点</div>`
-    return phoneWrap(body, [
-      '<b>Material 3 单屏</b>：与 iOS 保持一致的极简信息密度',
-      '<b>零后台常驻</b>：快捷磁贴与文本选中均由系统按需拉起',
+      <div class="m3-btn outlined">📷 扫码配对 / 管理端点</div>`
+    return androidWrap(body, [
+      '<b>Android 原生辨识度</b>：居中单挖孔镜头 + Material 3 色调卡片与药丸按钮',
     ])
   }
 
-  // Guest Web
-  const body = `
+  // Guest Web: Mobile + Desktop Browser side by side
+  const mob = `
     <div class="row-between">
-      <span class="val">AirClip Guest</span>
-      <span class="badge pri">Write-Only · 08:42</span>
+      <span class="val" style="font-size:11.5px;">AirClip Guest</span>
+      <span class="badge pri" style="font-size:9.5px;">Write · 08:42</span>
+    </div>
+    <div class="card accent">
+      <div class="val" style="font-size:10.5px;">🔐 零安装 E2EE</div>
+      <div class="sub" style="font-size:10px;">密钥仅存于 #fragment，服务端不可见。</div>
+    </div>
+    <div class="card" style="flex:1;">
+      <span class="lbl">粘贴纯文本（≤ 64KB）</span>
+      <div class="bar w80" style="margin-top:4px;"></div>
+      <div class="bar w60"></div>
+      <span class="sub" style="margin-top:auto; font-size:10px;">Mobile textarea slot</span>
+    </div>
+    <div class="btn pri" style="padding:10px; font-size:11px;">🔒 加密并发送</div>`
+
+  const desk = `
+    <div class="row-between">
+      <div>
+        <div class="val" style="font-size:15px;">AirClip · Temporary Guest Channel</div>
+        <div class="sub">无需安装任何客户端 · 浏览器原生 Web Crypto AES-256-GCM 端到端加密</div>
+      </div>
+      <span class="badge pri">Write-Only · 剩余 08:42</span>
     </div>
 
     <div class="card accent">
-      <div class="val" style="font-size:11px;">🔐 端到端加密（零安装）</div>
-      <div class="sub">密钥仅在浏览器地址栏 #fragment 中，服务器永远看不到明文。</div>
+      <div class="row-between">
+        <span class="val" style="font-size:11.5px;">🔐 零信任验证：密钥仅停留在本地 URL #fragment</span>
+        <span class="badge ok">E2EE Ready</span>
+      </div>
+      <div class="sub">浏览器协议规定 # 后的内容永不随 HTTP 请求发送，Blind Relay 只看到密文。</div>
     </div>
 
     <div class="card" style="flex:1; position:relative;">
-      <span class="lbl">粘贴要发给对方电脑的纯文本（≤ 64KB）</span>
-      <div class="stack" style="margin-top:6px;">
+      <div class="row-between">
+        <span class="lbl">粘贴要发往机主电脑剪贴板的短纯文本</span>
+        <span class="mono sub">0 / 64 KB</span>
+      </div>
+      <div class="stack" style="margin-top:10px; gap:8px;">
         <div class="bar w80"></div>
         <div class="bar w60"></div>
         <div class="bar w45"></div>
       </div>
-      <span class="sub" style="margin-top:auto;">Text input slot · plain text only</span>
-      ${pin(2, '浏览器原生 Web Crypto API (AES-256-GCM) 本地加密后直接 POST 密文', 'bottom:8px; right:8px;', true)}
+      <div class="sub" style="margin-top:auto;">Desktop browser textarea · 支持 ⌘+Enter 快捷发送</div>
+      ${pin(2, '手机扫码与电脑临时打开共用同一份打包进 Rust Relay 的纯静态 HTML/TS', 'bottom:10px; right:10px;', true)}
     </div>
 
-    <div class="btn pri" style="padding:12px;">🔒 本地加密并发送</div>`
-  const barPin = pin(1, '#c=guest_channel&k=guest_key&m=w 不会发往服务端', 'top:22px; right:8px;', true)
-  return webWrap('relay.yuler.cc/guest', '#c=9f2a&k=•••&m=w', body, [
-    '<b>嵌入式纯静态页</b>：直接打包在 Rust Relay 二进制里，零前端框架依赖',
-    '<b>#fragment 零信任</b>：密钥永不进入 HTTP 请求与服务端日志',
+    <div class="row-between">
+      <span class="sub">仅发送单条纯文本，不保留历史记录</span>
+      <span class="btn pri">🔒 本地加密并发送 (⌘↵)</span>
+    </div>`
+
+  const barPin = pin(1, '#c=guest_channel&k=guest_key&m=w 永不上传服务端', 'top:22px; right:8px;', true)
+  return webDualWrap('relay.yuler.cc/guest', '#c=9f2a&k=•••&m=w', mob, desk, [
+    '<b>手机 + 桌面浏览器双形态</b>：同一份嵌入式静态页响应式适配手机扫码与临时借用电脑浏览器',
   ], barPin)
 }
