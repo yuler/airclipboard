@@ -22,7 +22,23 @@ _Avoid_: Local server, peer URL
 
 **Guest Channel**:
 An isolated, short-lived channel scoped to a single temporary sharing session with restricted permissions (write-only or read-once) so guests never access the owner's main channel or Master Secret.
-_Avoid_: Temp room, shared link, public channel
+_Avoid_: Temp room, shared link, public channel, guest session
+
+**Guest Owner**:
+The single device that created a Guest Channel and the only party allowed to Close it.
+_Avoid_: Host, creator, admin
+
+**Expire**:
+The end of a Guest Channel when its TTL elapses.
+_Avoid_: Timeout, lapse
+
+**Burn**:
+The end of a read-once Guest Channel when its Clipboard Payload is read for the first time.
+_Avoid_: Consume, self-destruct
+
+**Close**:
+The Guest Owner ending a Guest Channel before it would Expire or Burn.
+_Avoid_: Revoke, delete, cancel, stop sharing
 
 **Clipboard Payload**:
 A single short plain-text clipboard entry encrypted for transit between devices.
@@ -35,3 +51,15 @@ _Avoid_: Agent, worker, background app
 **Pairing URI**:
 The `airclip://pair` URI encoded in a pairing QR code carrying the Master Secret, Relay URL, and optional Direct Endpoint hints.
 _Avoid_: Invite link, join URL, config string
+
+**UI Shell**:
+A thin native desktop front end (such as the macOS menu bar app) that displays and controls the Headless Daemon without owning any sync, encryption, or pairing logic.
+_Avoid_: Client, frontend, GUI app
+
+**Recent Payloads**:
+The last few decrypted Clipboard Payloads held only in the Headless Daemon's memory, lost on restart and never persisted.
+_Avoid_: History, clipboard history, log
+
+**Paused**:
+A daemon state in which local clipboard changes are no longer sent automatically, while incoming Clipboard Payloads and manual push or pull still work.
+_Avoid_: Offline, disabled, muted

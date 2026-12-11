@@ -397,6 +397,7 @@ func (d *Daemon) directMux() http.Handler {
 }
 
 func (d *Daemon) watchClipboard(ctx context.Context) {
+	changed := newChangeGate(d.clip)
 	if initial, err := d.clip.Read(); err == nil && initial != "" {
 		d.mu.Lock()
 		d.lastClipHash = clipboard.HashText(initial)
@@ -413,7 +414,7 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if d.paused.Load() {
+			if d.paused.Load() || !changed() {
 				continue
 			}
 			text, err := d.clip.Read()

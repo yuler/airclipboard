@@ -14,16 +14,16 @@ import (
 func TestThreeTierRoutingPushAndPull(t *testing.T) {
 	var directHits atomic.Int32
 	var relayHits atomic.Int32
-	var stored crypto.WireEnvelope
+	var directStored, relayStored crypto.WireEnvelope
 
 	directSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/push":
 			directHits.Add(1)
-			_ = json.NewDecoder(r.Body).Decode(&stored)
+			_ = json.NewDecoder(r.Body).Decode(&directStored)
 			w.WriteHeader(http.StatusOK)
 		case "/latest":
-			_ = json.NewEncoder(w).Encode(stored)
+			_ = json.NewEncoder(w).Encode(directStored)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -33,11 +33,11 @@ func TestThreeTierRoutingPushAndPull(t *testing.T) {
 	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			relayHits.Add(1)
-			_ = json.NewDecoder(r.Body).Decode(&stored)
+			_ = json.NewDecoder(r.Body).Decode(&relayStored)
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(stored)
+		_ = json.NewEncoder(w).Encode(relayStored)
 	}))
 	defer relaySrv.Close()
 
