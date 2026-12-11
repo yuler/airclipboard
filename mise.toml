@@ -131,6 +131,10 @@ depends = ["macos:project"]
 dir = "macos"
 run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -derivedDataPath .build/dd test"
 
+[tasks."macos:release"]
+description = "Build signed + notarized DMG and Linux binaries into macos/.build/release (VERSION=X.Y.Z; ad-hoc without .env credentials)"
+run = "./scripts/macos-release.sh"
+
 [tasks."macos:open"]
 description = "Generate and open AirClip.xcodeproj in Xcode"
 depends = ["macos:project"]
