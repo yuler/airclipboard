@@ -127,8 +127,9 @@ The `#fragment` is never transmitted to the server. Guest web code must never in
 When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
 
 - HTTP requests to `/v1/channels/{channel_id}` (main channels) and `/v1/guest` must include `Authorization: Bearer <token>`.
-- WebSocket upgrades to `/v1/channels/{channel_id}/ws` must include `Authorization: Bearer <token>` or query `?token=<token>`.
-- Registered **Guest Channels** and static `/guest` assets do **not** require `AIRCLIP_RELAY_TOKEN` (the 128-bit random `guest_channel` acts as a short-lived capability).
+- WebSocket upgrades to `/v1/channels/{channel_id}/ws` on main channels must include `Authorization: Bearer <token>` or query `?token=<token>`.
+- Registered **Guest Channels** and static `/guest` assets do **not** require `AIRCLIP_RELAY_TOKEN` (the 128-bit random `guest_channel` acts as a short-lived capability for guest push/pull).
+- WebSocket upgrades to `/v1/channels/{guest_channel}/ws` on an active **Guest Channel** require the `X-Airclip-Owner-Token` header instead of `AIRCLIP_RELAY_TOKEN` (header only; no query-parameter form), regardless of whether `AIRCLIP_RELAY_TOKEN` is configured.
 
 ### 4.2 Endpoints
 
@@ -151,8 +152,10 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
   - Owner supplies initial `envelope` in `POST /v1/guest` (or pushes once before any read).
   - First `GET /v1/channels/{guest_channel}` returns `200 OK` with the envelope and immediately destroys the guest channel.
   - Subsequent `GET` returns `404 Not Found`; `POST` once populated returns `403 Forbidden`.
-- **Owner token and Close** (both modes; see ADR-0006):
+  - WebSocket upgrades without the `owner_token` are rejected (`403 Forbidden`) and do not Burn the slot, so only the Guest Owner can subscribe.
+- **Owner token, WebSocket, and Close** (both modes; see ADR-0006):
   - `POST /v1/guest` generates a random 32-byte `owner_token` (base64url, no padding), returns it exactly once in the `201` body, and stores only its SHA-256 hash.
+  - `GET /v1/channels/{guest_channel}/ws` on an active Guest Channel requires `X-Airclip-Owner-Token: <token>` (compared in constant time; no query-parameter form) and does not check `AIRCLIP_RELAY_TOKEN`. Missing or wrong token returns `403 Forbidden` without upgrading.
   - `DELETE /v1/guest/{channel_id}` with `X-Airclip-Owner-Token: <token>` compares the token in constant time. The standard rate limit applies.
     - `204 No Content`: the slot is removed and every WebSocket subscriber of the channel is closed.
     - `403 Forbidden`: wrong or missing token.

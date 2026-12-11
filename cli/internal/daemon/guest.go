@@ -119,7 +119,7 @@ func (d *Daemon) CreateGuest(ctx context.Context, mode string, ttlSeconds int, t
 				}
 				d.mu.Unlock()
 			}()
-			transport.SubscribeLoop(subCtx, cfg.RelayURL, cfg.RelayToken, gCh, func(env crypto.WireEnvelope) {
+			transport.SubscribeGuestLoop(subCtx, cfg.RelayURL, resp.OwnerToken, gCh, func(env crypto.WireEnvelope) {
 				_ = d.handleIncoming(gKey, gCh, env, "guest")
 			}, nil)
 		}()
