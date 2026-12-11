@@ -60,6 +60,22 @@ _Avoid_: Client, frontend, GUI app
 The last few decrypted Clipboard Payloads held only in the Headless Daemon's memory, lost on restart and never persisted.
 _Avoid_: History, clipboard history, log
 
+**Push**:
+A device sending one Clipboard Payload to its Channel.
+_Avoid_: Send, upload, share
+
+**Pull**:
+A device fetching the newest available Clipboard Payload from its Channel and writing it to its own clipboard, without removing it from the Channel.
+_Avoid_: Fetch, download, sync, receive
+
+**Re-key**:
+Replacing a Channel's Master Secret so that every device not paired again with the new secret is cut off.
+_Avoid_: Reset, revoke, unpair, rotate
+
+**Leave**:
+A device deleting its own copy of the Master Secret and exiting the Channel, leaving every other device unaffected.
+_Avoid_: Unpair, disconnect, logout
+
 **Paused**:
 A daemon state in which local clipboard changes are no longer sent automatically, while incoming Clipboard Payloads and manual push or pull still work.
 _Avoid_: Offline, disabled, muted
