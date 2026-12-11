@@ -1,0 +1,131 @@
+import CryptoKit
+import Foundation
+
+/// Base64url without padding (RFC 4648 §5), the only binary encoding on the wire.
+public enum Base64URL {
+    public static func encode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    public static func decode(_ string: String) -> Data? {
+        guard string.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else {
+            return nil
+        }
+        var s = string.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let rem = s.count % 4
+        if rem == 1 { return nil }
+        if rem > 0 { s += String(repeating: "=", count: 4 - rem) }
+        return Data(base64Encoded: s)
+    }
+}
+
+/// The routing identifier and AES-256-GCM key of one Channel (main or Guest).
+public struct ChannelKeys: Sendable {
+    public static let channelInfo = "airclipboard-channel-v1"
+    public static let encKeyInfo = "airclipboard-aes256gcm-v1"
+
+    public let channelID: String
+    public let encKey: SymmetricKey
+
+    /// Main Channel keys derived from a 32-byte Master Secret (PROTOCOL.md §2.1).
+    public init(masterSecret: Data) throws(ClipError) {
+        guard masterSecret.count == 32 else { throw .invalidMasterSecret }
+        let ikm = SymmetricKey(data: masterSecret)
+        func derive(_ info: String) -> SymmetricKey {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: Data(), info: Data(info.utf8), outputByteCount: 32)
+        }
+        channelID = Base64URL.encode(derive(Self.channelInfo).withUnsafeBytes { Data($0) })
+        encKey = derive(Self.encKeyInfo)
+    }
+
+    /// Guest Channel keys: the raw guest key is the AES key (PROTOCOL.md §2.2).
+    public init(guestChannel: String, guestKey: Data) {
+        channelID = guestChannel
+        encKey = SymmetricKey(data: guestKey)
+    }
+
+    var aad: Data { Data("v1:\(channelID)".utf8) }
+}
+
+/// The decrypted body of a Wire Envelope (PROTOCOL.md §2.3).
+public struct ClipboardPayload: Codable, Sendable, Equatable {
+    public var text: String
+    public var sender: String
+    public var ts: Int64
+
+    public init(text: String, sender: String, ts: Int64) {
+        self.text = text
+        self.sender = sender
+        self.ts = ts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
+        ts = try c.decode(Int64.self, forKey: .ts)
+    }
+}
+
+/// The JSON object the Relay and Direct Endpoints carry (PROTOCOL.md §2.4).
+public struct WireEnvelope: Codable, Sendable, Equatable {
+    public var v: Int
+    public var id: String
+    public var senderID: String
+    public var nonce: String
+    public var ciphertext: String
+
+    enum CodingKeys: String, CodingKey {
+        case v, id, nonce, ciphertext
+        case senderID = "sender_id"
+    }
+
+    public init(v: Int = 1, id: String, senderID: String, nonce: String, ciphertext: String) {
+        self.v = v
+        self.id = id
+        self.senderID = senderID
+        self.nonce = nonce
+        self.ciphertext = ciphertext
+    }
+
+    /// Encrypts raw plaintext bytes. `nonce` is fixed only by test vectors.
+    public static func seal(
+        plaintext: Data, keys: ChannelKeys, senderID: String,
+        id: String = UUID().uuidString.lowercased(), nonce: AES.GCM.Nonce = AES.GCM.Nonce()
+    ) throws -> WireEnvelope {
+        let box = try AES.GCM.seal(plaintext, using: keys.encKey, nonce: nonce, authenticating: keys.aad)
+        return WireEnvelope(
+            id: id, senderID: senderID,
+            nonce: Base64URL.encode(Data(nonce)),
+            ciphertext: Base64URL.encode(box.ciphertext + box.tag)
+        )
+    }
+
+    public static func seal(_ payload: ClipboardPayload, keys: ChannelKeys, senderID: String) throws -> WireEnvelope {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return try seal(plaintext: encoder.encode(payload), keys: keys, senderID: senderID)
+    }
+
+    public func openPlaintext(keys: ChannelKeys) throws(ClipError) -> Data {
+        guard v == 1 else { throw .unsupportedVersion }
+        guard let n = Base64URL.decode(nonce), n.count == 12,
+              let ct = Base64URL.decode(ciphertext), ct.count >= 16,
+              let gcmNonce = try? AES.GCM.Nonce(data: n),
+              let box = try? AES.GCM.SealedBox(nonce: gcmNonce, ciphertext: ct.dropLast(16), tag: ct.suffix(16)),
+              let plain = try? AES.GCM.open(box, using: keys.encKey, authenticating: keys.aad)
+        else { throw .decryptFailed }
+        return plain
+    }
+
+    public func open(keys: ChannelKeys) throws(ClipError) -> ClipboardPayload {
+        let plain = try openPlaintext(keys: keys)
+        guard let payload = try? JSONDecoder().decode(ClipboardPayload.self, from: plain) else {
+            throw .decryptFailed
+        }
+        return payload
+    }
+}

@@ -21,6 +21,7 @@ jobs:
     outputs:
       cli: ${{ steps.filter.outputs.cli }}
       relay: ${{ steps.filter.outputs.relay }}
+      ios: ${{ steps.filter.outputs.ios }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -35,6 +36,12 @@ jobs:
               - '.github/workflows/ci.yml'
             relay:
               - 'relay/**'
+              - 'spec/**'
+              - 'mise.toml'
+              - 'scripts/**'
+              - '.github/workflows/ci.yml'
+            ios:
+              - 'ios/**'
               - 'spec/**'
               - 'mise.toml'
               - 'scripts/**'
@@ -69,9 +76,20 @@ jobs:
           workspaces: relay
       - run: mise run relay:check
 
+  ios:
+    needs: changes
+    if: needs.changes.outputs.ios == 'true' || github.event_name == 'push'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: xcodegen
+      - run: mise run ios:check
+
   ci-ok:
     if: always()
-    needs: [changes, cli, relay]
+    needs: [changes, cli, relay, ios]
     runs-on: ubuntu-latest
     steps:
       - name: Check results
