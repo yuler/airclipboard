@@ -57,6 +57,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon # placeholder; regenerate with scripts/placeholder-icon.swift
   AirClipShare:
     type: app-extension
     platform: iOS
