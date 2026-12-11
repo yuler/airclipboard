@@ -39,6 +39,50 @@ struct DaemonEvent: Codable, Equatable {
     var ts: Int64?
 }
 
+struct PairingURIResponse: Codable, Equatable {
+    var pairingURI: String
+
+    enum CodingKeys: String, CodingKey {
+        case pairingURI = "pairing_uri"
+    }
+}
+
+enum GuestMode: String, Codable, CaseIterable, Equatable, Sendable {
+    case writeOnly = "write-only"
+    case readOnce = "read-once"
+}
+
+struct GuestSession: Codable, Equatable, Identifiable, Sendable {
+    var channelId: String
+    var mode: GuestMode
+    var guestUrl: String
+    var expiresAt: Int64
+
+    var id: String { channelId }
+
+    enum CodingKeys: String, CodingKey {
+        case channelId = "channel_id"
+        case mode
+        case guestUrl = "guest_url"
+        case expiresAt = "expires_at"
+    }
+}
+
+struct SkipWarning: Equatable {
+    var reason: String
+    var size: Int?
+    var ts: Int64
+
+    static func from(_ event: DaemonEvent) -> SkipWarning? {
+        guard event.type == "payload_skipped" else { return nil }
+        return SkipWarning(
+            reason: event.reason ?? "unknown",
+            size: event.size,
+            ts: event.ts ?? Int64(Date().timeIntervalSince1970)
+        )
+    }
+}
+
 enum DaemonError: Error, Equatable {
     case unreachable
     case http(Int)

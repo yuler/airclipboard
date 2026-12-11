@@ -16,10 +16,21 @@ struct PopoverView: View {
                 notice(msg)
                 Button("Retry") { Task { await model.attach() } }
             case .attached:
-                if model.status?.paired == false {
-                    notice(String(localized: "This device is not paired yet."))
+                if model.screen == .settings {
+                    SettingsView(model: model)
+                } else if model.status?.paired == false {
+                    UnpairedView(model: model)
                 } else {
-                    content
+                    switch model.screen {
+                    case .main:
+                        content
+                    case .pair:
+                        PairView(model: model)
+                    case .guest:
+                        GuestView(model: model)
+                    case .settings:
+                        SettingsView(model: model)
+                    }
                 }
             }
             Divider()
@@ -33,20 +44,43 @@ struct PopoverView: View {
         HStack {
             Text("AirClip").font(.headline)
             if model.attachment == .attached, let st = model.status {
-                Text(st.connected ? routeLabel(st.route) : String(localized: "Offline"))
-                    .font(.caption.bold())
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background((st.connected ? Color.green : Color.gray).opacity(0.2), in: Capsule())
+                if st.paused {
+                    Text("Paused")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.2), in: Capsule())
+                        .foregroundStyle(.orange)
+                } else {
+                    Text(st.connected ? routeLabel(st.route) : String(localized: "Offline"))
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background((st.connected ? Color.green : Color.gray).opacity(0.2), in: Capsule())
+                }
             }
             Spacer()
             if model.status?.paired == true {
                 Button(model.paused ? "▶ Resume" : "⏸ Pause") { model.togglePause() }
                     .controlSize(.small)
             }
+            if model.attachment == .attached {
+                Button {
+                    model.screen = model.screen == .settings ? .main : .settings
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Settings"))
+            }
         }
     }
 
     @ViewBuilder private var content: some View {
+        if let warning = model.latestSkipWarning {
+            SkipWarningCard(warning: warning) {
+                model.dismissSkipWarning()
+            }
+        }
+
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(model.recent.first.map { String(localized: "Current · from \($0.sender)") } ?? String(localized: "Current clipboard"))
@@ -66,6 +100,7 @@ struct PopoverView: View {
                 Button("↓ Pull") { model.pull() }
             }.controlSize(.small)
         }
+
         VStack(alignment: .leading, spacing: 4) {
             Text("Recent payloads (memory only)").font(.caption).foregroundStyle(.secondary)
             ForEach(model.recent) { item in
@@ -78,6 +113,22 @@ struct PopoverView: View {
                 }.buttonStyle(.plain)
             }
         }
+
+        HStack {
+            Button {
+                model.screen = .pair
+            } label: {
+                Label("Pair", systemImage: "qrcode")
+                    .frame(maxWidth: .infinity)
+            }
+            Button {
+                model.screen = .guest
+            } label: {
+                Label(model.guests.isEmpty ? "Guest" : "Guest (Active)", systemImage: "link")
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .controlSize(.small)
     }
 
     private var footer: some View {
