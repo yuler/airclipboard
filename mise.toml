@@ -1,0 +1,143 @@
+# Project toolchain & daily tasks managed by mise (https://mise.jdx.dev)
+# Swift / xcodebuild on macOS is provided by Xcode rather than mise.
+
+[tools]
+go = "latest"
+rust = { version = "stable", components = "rustfmt,clippy" }
+bun = "latest"
+gum = "latest"
+xcodegen = { version = "latest", os = ["macos"] }
+
+# ── Top-level ─────────────────────────────────────────────────────────────────
+
+[tasks.menu]
+description = "Interactive task launcher (gum)"
+run = "./scripts/menu.sh"
+
+[tasks.check]
+description = "Run lint + test checks across all modules"
+run = "./scripts/check.sh"
+
+[tasks.test]
+description = "Run unit tests for CLI and relay"
+depends = ["cli:test", "relay:test"]
+
+[tasks.lint]
+description = "Run linters for CLI and relay"
+depends = ["cli:lint", "relay:lint"]
+
+[tasks.fmt]
+description = "Format Go and Rust source files"
+depends = ["cli:fmt", "relay:fmt"]
+
+# ── CLI (Go) ──────────────────────────────────────────────────────────────────
+
+[tasks."cli:dev"]
+description = "Run airclip daemon (or pass args to airclip, e.g. `mise run cli:dev -- status`)"
+run = "./scripts/cli-dev.sh"
+
+[tasks."cli:build"]
+description = "Build airclip binary into cli/build/airclip"
+dir = "cli"
+run = "mkdir -p build && go build -o build/airclip ./cmd/airclip"
+
+[tasks."cli:test"]
+description = "Run Go unit tests with race detector"
+dir = "cli"
+run = "go test -race ./..."
+
+[tasks."cli:lint"]
+description = "Check gofmt and run go vet"
+dir = "cli"
+run = '''
+test -z "$(gofmt -l . | tee /dev/stderr)"
+go vet ./...
+'''
+
+[tasks."cli:fmt"]
+description = "Format Go source files"
+dir = "cli"
+run = "gofmt -w ."
+
+[tasks."cli:check"]
+description = "Run CLI lint and tests"
+depends = ["cli:lint", "cli:test"]
+
+# ── Relay (Rust + embedded Web) ───────────────────────────────────────────────
+
+[tasks."relay:dev"]
+description = "Start local relay server (default 127.0.0.1:8080)"
+dir = "relay"
+run = '''
+AIRCLIP_BIND="${AIRCLIP_BIND:-127.0.0.1:8080}" \
+RUST_LOG="${RUST_LOG:-info,airclip_relay=debug}" \
+cargo run
+'''
+
+[tasks."relay:build"]
+description = "Build relay binary"
+dir = "relay"
+run = "cargo build"
+
+[tasks."relay:test"]
+description = "Run Rust tests and web guest-crypto vector tests (bun)"
+dir = "relay"
+run = '''
+cargo test
+bun test tests/web/guest-crypto.test.mjs
+'''
+
+[tasks."relay:lint"]
+description = "Check cargo fmt and clippy"
+dir = "relay"
+run = '''
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+'''
+
+[tasks."relay:fmt"]
+description = "Format Rust source files"
+dir = "relay"
+run = "cargo fmt"
+
+[tasks."relay:check"]
+description = "Run relay lint and tests"
+depends = ["relay:lint", "relay:test"]
+
+# ── macOS (Swift / Xcode) ─────────────────────────────────────────────────────
+
+[tasks."macos:project"]
+description = "Generate macos/AirClip.xcodeproj via xcodegen"
+dir = "macos"
+run = "xcodegen generate"
+
+[tasks."macos:bundle-daemon"]
+description = "Build universal airclip daemon and stage LaunchAgent plist"
+run = "./scripts/macos-bundle-daemon.sh"
+
+[tasks."macos:build"]
+description = "Build Debug AirClip.app"
+depends = ["macos:project"]
+dir = "macos"
+run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -configuration Debug -derivedDataPath .build/dd build"
+
+[tasks."macos:dev"]
+description = "Build Debug AirClip.app, restart and launch it"
+run = "./scripts/macos-dev.sh"
+
+[tasks."macos:test"]
+description = "Run macOS AirClip unit tests"
+depends = ["macos:project"]
+dir = "macos"
+run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -derivedDataPath .build/dd test"
+
+[tasks."macos:open"]
+description = "Generate and open AirClip.xcodeproj in Xcode"
+depends = ["macos:project"]
+dir = "macos"
+run = "open AirClip.xcodeproj"
+
+[tasks."macos:clean"]
+description = "Remove macOS build artifacts and generated Xcode project"
+dir = "macos"
+run = "rm -rf .build AirClip.xcodeproj"

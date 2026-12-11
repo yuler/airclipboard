@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR/cli"
+
+if [[ "$#" -eq 0 ]]; then
+  exec go run ./cmd/airclip daemon
+else
+  exec go run ./cmd/airclip "$@"
+fi

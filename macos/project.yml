@@ -34,7 +34,7 @@ targets:
       - name: Bundle airclip daemon
         basedOnDependencyAnalysis: false
         script: |
-          make -C "${SRCROOT}" bundle-daemon DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
+          DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}" "${SRCROOT}/../scripts/macos-bundle-daemon.sh"
   AirClipTests:
     type: bundle.unit-test
     platform: macOS

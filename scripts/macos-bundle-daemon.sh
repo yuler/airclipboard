@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Universal (arm64 + amd64) airclip into Contents/Helpers,
+# and LaunchAgent plist into Contents/Library/LaunchAgents.
+# Called by both `mise run macos:bundle-daemon` and Xcode's preBuildScripts.
+
+# Ensure mise shims and Homebrew are reachable when invoked from Xcode's restricted environment.
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MACOS_DIR="$ROOT_DIR/macos"
+BUILD_DIR="$MACOS_DIR/.build"
+DEST="${DEST:-$BUILD_DIR/stage}"
+VERSION="${VERSION:-dev}"
+
+export CGO_ENABLED=1
+export CGO_CFLAGS="-mmacosx-version-min=14.0"
+export CGO_LDFLAGS="-mmacosx-version-min=14.0"
+
+mkdir -p "$DEST/Helpers" "$DEST/Library/LaunchAgents" "$BUILD_DIR"
+
+LDFLAGS="-X github.com/yuler/airclipboard/cli/internal/daemon.Version=${VERSION}"
+
+(
+  cd "$ROOT_DIR/cli"
+  GOOS=darwin GOARCH=arm64 go build -ldflags "$LDFLAGS" -o "$BUILD_DIR/airclip-arm64" ./cmd/airclip
+  GOOS=darwin GOARCH=amd64 go build -ldflags "$LDFLAGS" -o "$BUILD_DIR/airclip-amd64" ./cmd/airclip
+)
+
+lipo -create -output "$DEST/Helpers/airclip" "$BUILD_DIR/airclip-arm64" "$BUILD_DIR/airclip-amd64"
+codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$DEST/Helpers/airclip"
+cp "$MACOS_DIR/LaunchAgent/dev.yuler.airclip.daemon.plist" "$DEST/Library/LaunchAgents/"
