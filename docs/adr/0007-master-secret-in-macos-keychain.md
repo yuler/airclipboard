@@ -15,5 +15,5 @@ On macOS the Headless Daemon stores the Master Secret as a generic-password item
 ## Consequences
 
 - The Keychain ACL trusts the binary that created the item, so a stable Developer ID signature (#13) is needed for updates to read it without a prompt.
-- Fallback to the file happens only at write time (init, pair, reset): `AIRCLIP_SECRET_STORE=file` or a failed Keychain write stores the secret in the file and logs a warning. At read time a locked or unreadable Keychain is an error that suggests `security unlock-keychain`, never a silent fallback.
-- Tests use a fake store; the real Keychain test runs only with `AIRCLIP_KEYCHAIN_TEST=1`.
+- Fallback to the file happens only at write time (init, pair, reset): `AIRCLIPBOARD_SECRET_STORE=file` or a failed Keychain write stores the secret in the file and logs a warning. At read time a locked or unreadable Keychain is an error that suggests `security unlock-keychain`, never a silent fallback.
+- Tests use a fake store; the real Keychain test runs only with `AIRCLIPBOARD_KEYCHAIN_TEST=1`.

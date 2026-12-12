@@ -57,9 +57,9 @@
 curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 ```
 
-* **macOS 14+**：安装 `AirClip.app` 到 `/Applications`，并把内置的 `airclip` 链接到 `~/.local/bin/airclip`。
-* **Linux（amd64 / arm64）**：安装 `airclip` 到 `~/.local/bin/airclip`。
-* 重复执行即原地升级；`AIRCLIP_VERSION=X.Y.Z` 可指定版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
+* **macOS 14+**：安装 `AirClipboard.app` 到 `/Applications`，并把内置的 `airclipboard` 链接到 `~/.local/bin/airclipboard`。
+* **Linux（amd64 / arm64）**：安装 `airclipboard` 到 `~/.local/bin/airclipboard`。
+* 重复执行即原地升级；`AIRCLIPBOARD_VERSION=X.Y.Z` 可指定版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
 
 ## 发布
 

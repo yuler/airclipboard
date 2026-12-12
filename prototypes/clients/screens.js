@@ -29,7 +29,7 @@
       group: 'Pairing & Guest · 配对与临时分享',
       notes: [
         '零账号：256-bit Master Secret 编码在 Pairing URI 二维码中，仅在本人设备间扫码',
-        'LAN 直连通过 mDNS (_airclip._tcp) 自动发现最新 IP，Tailscale 与 Relay 写入端点提示',
+        'LAN 直连通过 mDNS (_airclipboard._tcp) 自动发现最新 IP，Tailscale 与 Relay 写入端点提示',
       ],
     },
     {
@@ -65,7 +65,7 @@
   window.VARIANTS = [
     {
       name: 'macOS · MenuBarExtra',
-      concept: '桌面窗口上下文 + SwiftUI 菜单栏薄壳，内置 Go airclip Daemon 经 Unix Socket SSE 通信。',
+      concept: '桌面窗口上下文 + SwiftUI 菜单栏薄壳，内置 Go airclipboard Daemon 经 Unix Socket SSE 通信。',
       traits: [
         '真实 macOS 桌面窗口比例 + 菜单栏浮层',
         '内置统一 Go Daemon，原生检测 ConcealedType',
@@ -80,7 +80,7 @@
       concept: 'Hyprland 平铺桌面上下文 + Waybar 实时胶囊 + 浮动终端 Bubble Tea TUI。',
       traits: [
         '真实 Hyprland 桌面比例 + Waybar JSON 模块',
-        'airclip status --watch 实时驱动状态',
+        'airclipboard status --watch 实时驱动状态',
         '终端直接渲染配对码与 Guest 二维码',
       ],
       cls: 'v-linux',

@@ -9,10 +9,10 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::connect_async;
 use tower::ServiceExt;
 
-use airclip_relay::build_router;
-use airclip_relay::config::{RelayConfig, MAX_BODY_BYTES};
-use airclip_relay::protocol::WireEnvelope;
-use airclip_relay::state::AppState;
+use airclipboard_relay::build_router;
+use airclipboard_relay::config::{RelayConfig, MAX_BODY_BYTES};
+use airclipboard_relay::protocol::WireEnvelope;
+use airclipboard_relay::state::AppState;
 
 fn sample_envelope(id: &str) -> WireEnvelope {
     WireEnvelope {

@@ -1,4 +1,4 @@
-name: AirClip
+name: AirClipboard
 options:
   bundleIdPrefix: dev.yuler
   deploymentTarget:
@@ -11,15 +11,15 @@ settings:
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: "-"
 targets:
-  AirClip:
+  AirClipboard:
     type: application
     platform: macOS
-    sources: [AirClip]
+    sources: [AirClipboard]
     info:
-      path: AirClip/Info.plist
+      path: AirClipboard/Info.plist
       properties:
-        CFBundleName: AirClip
-        CFBundleDisplayName: AirClip
+        CFBundleName: AirClipboard
+        CFBundleDisplayName: AirClipboard
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
@@ -34,24 +34,24 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_EMIT_LOC_STRINGS: YES
     preBuildScripts:
-      - name: Bundle airclip daemon
+      - name: Bundle airclipboard daemon
         basedOnDependencyAnalysis: false
         script: |
           DEST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}" "${SRCROOT}/../scripts/macos-bundle-daemon.sh"
-  AirClipTests:
+  AirClipboardTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [AirClipTests]
+    sources: [AirClipboardTests]
     dependencies:
-      - target: AirClip
+      - target: AirClipboard
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.yuler.airclipboard.tests
 schemes:
-  AirClip:
+  AirClipboard:
     build:
       targets:
-        AirClip: all
+        AirClipboard: all
     test:
-      targets: [AirClipTests]
+      targets: [AirClipboardTests]

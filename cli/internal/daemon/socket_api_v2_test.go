@@ -448,7 +448,7 @@ func TestGuestListAndCloseEndpoints(t *testing.T) {
 	relayDeletes := make(chan string, 4) // "<channel_id>|<owner token header>"
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/guest/") {
-			relayDeletes <- strings.TrimPrefix(r.URL.Path, "/v1/guest/") + "|" + r.Header.Get("X-Airclip-Owner-Token")
+			relayDeletes <- strings.TrimPrefix(r.URL.Path, "/v1/guest/") + "|" + r.Header.Get("X-Airclipboard-Owner-Token")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

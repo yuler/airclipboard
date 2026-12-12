@@ -18,7 +18,7 @@ for line in "${LINES[@]}"; do
     def asset(re): (map(select(.name | test(re))) | first | .browser_download_url) // null;
     def assets_for($l):
       if $l == "desktop" then {
-        "macos-dmg":   asset("^AirClip-.*\\.dmg$"),
+        "macos-dmg":   asset("^AirClipboard-.*\\.dmg$"),
         "linux-amd64": asset("-linux-amd64$"),
         "linux-arm64": asset("-linux-arm64$"),
         "sha256sums":  asset("^SHA256SUMS$")

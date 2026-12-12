@@ -29,33 +29,33 @@ impl Default for RelayConfig {
 impl RelayConfig {
     pub fn from_env() -> Self {
         let mut cfg = Self::default();
-        if let Ok(v) = env::var("AIRCLIP_BIND") {
+        if let Ok(v) = env::var("AIRCLIPBOARD_BIND") {
             if !v.trim().is_empty() {
                 cfg.bind_addr = v;
             }
         }
-        if let Ok(v) = env::var("AIRCLIP_TTL_SECONDS") {
+        if let Ok(v) = env::var("AIRCLIPBOARD_TTL_SECONDS") {
             if let Ok(secs) = v.parse::<u64>() {
                 if secs > 0 {
                     cfg.default_ttl = Duration::from_secs(secs);
                 }
             }
         }
-        if let Ok(v) = env::var("AIRCLIP_MAX_CHANNELS") {
+        if let Ok(v) = env::var("AIRCLIPBOARD_MAX_CHANNELS") {
             if let Ok(n) = v.parse::<usize>() {
                 if n > 0 {
                     cfg.max_channels = n;
                 }
             }
         }
-        if let Ok(v) = env::var("AIRCLIP_RATE_LIMIT") {
+        if let Ok(v) = env::var("AIRCLIPBOARD_RATE_LIMIT") {
             if let Ok(n) = v.parse::<u32>() {
                 if n > 0 {
                     cfg.rate_limit_max = n;
                 }
             }
         }
-        if let Ok(v) = env::var("AIRCLIP_RELAY_TOKEN") {
+        if let Ok(v) = env::var("AIRCLIPBOARD_RELAY_TOKEN") {
             let trimmed = v.trim().to_string();
             if !trimmed.is_empty() {
                 cfg.auth_token = Some(trimmed);

@@ -39,4 +39,4 @@ jobs:
           IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
         run: |
           build=$(mise run ios:testflight | tail -n 1)
-          echo "Uploaded AirClip iOS $build to TestFlight" >>"$GITHUB_STEP_SUMMARY"
+          echo "Uploaded AirClipboard iOS $build to TestFlight" >>"$GITHUB_STEP_SUMMARY"

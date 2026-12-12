@@ -10,13 +10,13 @@ window.SCREENS.main = function (v) {
       <div class="bar w80"></div>
       <div class="bar w60"></div>
       <div class="bar w80"></div>
-      <div class="code" style="margin-top:8px;">$ airclip status --json<br/>{"tier":"lan","peers":2,"paused":false}</div>
+      <div class="code" style="margin-top:8px;">$ airclipboard status --json<br/>{"tier":"lan","peers":2,"paused":false}</div>
       <div class="sub" style="margin-top:auto;">macOS 菜单栏常驻，不占用 Dock 图标，点击右上角即呼出薄 UI 浮层。</div>`
     const pop = `
       <div class="mac-popover">
         <div class="row-between">
           <div class="row-gap">
-            <span class="val">AirClip</span>
+            <span class="val">AirClipboard</span>
             <span class="badge ok"><i class="dot"></i>LAN Direct</span>
             ${pin(1, '经本地 Unix Socket (/events SSE) 实时订阅 Go Headless Daemon 路由层级，零轮询', 'top:13px; right:86px;', true)}
           </div>
@@ -41,7 +41,7 @@ window.SCREENS.main = function (v) {
             ${pin(2, '不落盘，仅驻留 Headless Daemon 内存；点击任意一条即可重新写入本机剪贴板', 'top:-2px; right:0;', true)}
           </div>
           <div class="rec-list">
-            <div class="rec-item active"><span class="rec-txt">https://github.com/yuler/airclip...</span><span class="rec-meta">iPhone · 12s</span></div>
+            <div class="rec-item active"><span class="rec-txt">https://github.com/yuler/airclipboard...</span><span class="rec-meta">iPhone · 12s</span></div>
             <div class="rec-item"><span class="rec-txt">ssh root@8.140.245.144</span><span class="rec-meta">Omarchy · 3m</span></div>
             <div class="rec-item"><span class="rec-txt">验证码 482910（5分钟内有效）</span><span class="rec-meta">iPhone · 9m</span></div>
             <div class="rec-item"><span class="rec-txt">git worktree add -b feat/cli ...</span><span class="rec-meta">本机 · 18m</span></div>
@@ -52,7 +52,7 @@ window.SCREENS.main = function (v) {
         <div class="btn-grid" style="position:relative;">
           <span class="btn sm">📱 配对新设备</span>
           <span class="btn sm">🔗 临时 Guest 码</span>
-          ${pin(3, 'SwiftUI MenuBarExtra 薄壳，无加解密逻辑；点击直接调用内置 airclip Daemon', 'bottom:-6px; left:6px;')}
+          ${pin(3, 'SwiftUI MenuBarExtra 薄壳，无加解密逻辑；点击直接调用内置 airclipboard Daemon', 'bottom:-6px; left:6px;')}
         </div>
       </div>`
     return `${macFrame(leftCtx, pop, { status: 'LAN' })}${notes([
@@ -72,12 +72,12 @@ window.SCREENS.main = function (v) {
     const win = `
       <div class="tui-win">
         <div class="tui-head">
-          <span>airclip tui · v1</span>
+          <span>airclipboard tui · v1</span>
           <span class="badge ok"><i class="dot"></i>LAN · 192.168.1.42:8765</span>
         </div>
 
         <div class="tui-box">
-          <div class="tui-box-title">ROUTING &amp; PEERS (mDNS _airclip._tcp)</div>
+          <div class="tui-box-title">ROUTING &amp; PEERS (mDNS _airclipboard._tcp)</div>
           <div>● L1 LAN Direct &nbsp;&nbsp;&nbsp;&nbsp;MacBook-Pro (4ms)</div>
           <div>○ L2 Tailscale &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;100.88.12.9 (standby)</div>
           <div>● L3 Blind Relay &nbsp;&nbsp;&nbsp;wss://relay.yuler.cc (ready)</div>
@@ -87,7 +87,7 @@ window.SCREENS.main = function (v) {
         <div class="tui-box" style="flex:1;">
           <div class="tui-box-title">RECENT 5 (IN-MEMORY ONLY · ENTER TO COPY)</div>
           <div class="rec-list" style="margin-top:4px;">
-            <div class="rec-item active"><span class="rec-txt">&gt; https://github.com/yuler/airclip...</span><span class="rec-meta">iPhone · 12s</span></div>
+            <div class="rec-item active"><span class="rec-txt">&gt; https://github.com/yuler/airclipboard...</span><span class="rec-meta">iPhone · 12s</span></div>
             <div class="rec-item"><span class="rec-txt">&nbsp; ssh root@8.140.245.144</span><span class="rec-meta">本机 · 3m</span></div>
             <div class="rec-item"><span class="rec-txt">&nbsp; 验证码 482910</span><span class="rec-meta">iPhone · 9m</span></div>
             <div class="rec-item"><span class="rec-txt">&nbsp; git worktree add -b feat/cli</span><span class="rec-meta">MacBook · 18m</span></div>
@@ -100,7 +100,7 @@ window.SCREENS.main = function (v) {
           <span><b>[g]</b> guest</span><span><b>[r]</b> pair</span><span><b>[q]</b> quit</span>
         </div>
       </div>`
-    const pillPin = pin(1, 'Waybar custom module 消费 airclip status --watch (JSON SSE)，点击唤起浮动 TUI', 'top:24px; left:8px;')
+    const pillPin = pin(1, 'Waybar custom module 消费 airclipboard status --watch (JSON SSE)，点击唤起浮动 TUI', 'top:24px; left:8px;')
     return `${linuxFrame(leftTile, win, { pill: '󰅌 LAN · MacBook', pillPin })}${notes([
       '<b>Omarchy 桌面形态</b>：顶部 Waybar 实时胶囊 + Hyprland 浮动终端 TUI，纯键盘驱动',
     ])}`
@@ -109,7 +109,7 @@ window.SCREENS.main = function (v) {
   if (v === 'ios') {
     const body = `
       <div class="row-between">
-        <span class="val" style="font-size:15px;">AirClip</span>
+        <span class="val" style="font-size:15px;">AirClipboard</span>
         <span class="badge ok"><i class="dot"></i>LAN · 14ms</span>
       </div>
 
@@ -145,7 +145,7 @@ window.SCREENS.main = function (v) {
   if (v === 'android') {
     const body = `
       <div class="row-between">
-        <span class="val" style="font-size:16px; letter-spacing:-0.01em;">AirClip</span>
+        <span class="val" style="font-size:16px; letter-spacing:-0.01em;">AirClipboard</span>
         <span class="badge ts"><i class="dot"></i>Tailscale · 32ms</span>
       </div>
 
@@ -181,7 +181,7 @@ window.SCREENS.main = function (v) {
   // Guest Web: Mobile + Desktop Browser side by side
   const mob = `
     <div class="row-between">
-      <span class="val" style="font-size:11.5px;">AirClip Guest</span>
+      <span class="val" style="font-size:11.5px;">AirClipboard Guest</span>
       <span class="badge pri" style="font-size:9.5px;">Write · 08:42</span>
     </div>
     <div class="card accent">
@@ -199,7 +199,7 @@ window.SCREENS.main = function (v) {
   const desk = `
     <div class="row-between">
       <div>
-        <div class="val" style="font-size:15px;">AirClip · Temporary Guest Channel</div>
+        <div class="val" style="font-size:15px;">AirClipboard · Temporary Guest Channel</div>
         <div class="sub">无需安装任何客户端 · 浏览器原生 Web Crypto AES-256-GCM 端到端加密</div>
       </div>
       <span class="badge pri">Write-Only · 剩余 08:42</span>

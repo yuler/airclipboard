@@ -10,11 +10,11 @@ window.SCREENS.guard = function (v) {
       <div class="card warn" style="margin-top:4px;">
         <div class="sub" style="color:var(--warn);">刚刚复制了登录密码<br/>Pasteboard Type: <span class="mono">org.nspasteboard.ConcealedType</span></div>
       </div>
-      <div class="sub" style="margin-top:auto;">即使脱离 macOS UI 纯跑 <span class="mono">airclip daemon</span>，也会自动忽略敏感剪贴板。</div>`
+      <div class="sub" style="margin-top:auto;">即使脱离 macOS UI 纯跑 <span class="mono">airclipboard daemon</span>，也会自动忽略敏感剪贴板。</div>`
     const pop = `
       <div class="mac-popover">
         <div class="row-between">
-          <div class="row-gap"><span class="val">AirClip</span><span class="badge warn"><i class="dot"></i>已暂停监听</span></div>
+          <div class="row-gap"><span class="val">AirClipboard</span><span class="badge warn"><i class="dot"></i>已暂停监听</span></div>
           <span class="btn pri sm">▶ 恢复同步</span>
         </div>
         <div class="card warn" style="position:relative;">
@@ -42,10 +42,10 @@ window.SCREENS.guard = function (v) {
       <div class="sub" style="margin-top:auto;">恢复连接后自动拉取休眠期间错过的最新密文。</div>`
     const win = `
       <div class="tui-win">
-        <div class="tui-head"><span>airclip tui · GUARD &amp; FALLBACK</span><span class="badge warn">PAUSED</span></div>
+        <div class="tui-head"><span>airclipboard tui · GUARD &amp; FALLBACK</span><span class="badge warn">PAUSED</span></div>
         <div class="tui-box" style="border-color:var(--warn); background:var(--warn-bg); position:relative;">
           <div class="tui-box-title" style="color:var(--warn);">AUTO-WATCH PAUSED</div>
-          <div>Clipboard watch is paused. Press <b>[p]</b> or run <span class="code">airclip resume</span>.</div>
+          <div>Clipboard watch is paused. Press <b>[p]</b> or run <span class="code">airclipboard resume</span>.</div>
           ${pin(1, 'Waybar 胶囊同步切换为警告色，防止忘记恢复同步', 'top:6px; right:8px;', true)}
         </div>
         <div class="tui-box" style="border-color:var(--err); background:var(--err-bg);">
@@ -62,7 +62,7 @@ window.SCREENS.guard = function (v) {
 
   if (v === 'ios') {
     const body = `
-      <div class="row-between"><span class="val">AirClip</span><span class="badge warn"><i class="dot"></i>仅 Relay 可达</span></div>
+      <div class="row-between"><span class="val">AirClipboard</span><span class="badge warn"><i class="dot"></i>仅 Relay 可达</span></div>
       <div class="lg-card warn" style="position:relative;">
         <div class="val" style="font-size:11.5px; color:var(--warn);">☁ 已回退到 Blind Relay</div>
         <div class="sub">电脑不在局域网或休眠；密文已暂存 Relay（5 分钟 TTL），唤醒后自动同步。</div>
@@ -79,7 +79,7 @@ window.SCREENS.guard = function (v) {
 
   if (v === 'android') {
     const body = `
-      <div class="row-between"><span class="val">AirClip</span><span class="badge err"><i class="dot"></i>无网络 / 超时</span></div>
+      <div class="row-between"><span class="val">AirClipboard</span><span class="badge err"><i class="dot"></i>无网络 / 超时</span></div>
       <div class="m3-card warn">
         <div class="val" style="font-size:11.5px; color:var(--warn);">☁ Relay 暂存兜底</div>
         <div class="sub">直连不可达时自动加密写入 Relay，5 分钟内电脑上线即拉取。</div>
@@ -95,14 +95,14 @@ window.SCREENS.guard = function (v) {
 
   // Guest Web dual
   const mob = `
-    <div class="row-between"><span class="val" style="font-size:11px;">AirClip Guest</span><span class="badge err" style="font-size:9px;">已失效</span></div>
+    <div class="row-between"><span class="val" style="font-size:11px;">AirClipboard Guest</span><span class="badge err" style="font-size:9px;">已失效</span></div>
     <div class="card err" style="margin:auto 0; text-align:center; padding:14px;">
       <div style="font-size:20px;">⏳</div>
       <div class="val" style="font-size:11px; color:var(--err);">通道已过期或销毁</div>
       <div class="sub" style="font-size:10px;">请对方重新生成二维码。</div>
     </div>`
   const desk = `
-    <div class="row-between"><span class="val" style="font-size:14px;">AirClip · Guest Channel</span><span class="badge err">410 Gone · 已销毁</span></div>
+    <div class="row-between"><span class="val" style="font-size:14px;">AirClipboard · Guest Channel</span><span class="badge err">410 Gone · 已销毁</span></div>
     <div class="card err" style="margin:auto 0; padding:24px; text-align:center; gap:10px; position:relative;">
       <div style="font-size:28px;">⏳</div>
       <div class="val" style="font-size:15px; color:var(--err);">此临时 Guest Channel 已失效</div>

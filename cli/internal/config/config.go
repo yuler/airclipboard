@@ -24,7 +24,7 @@ type Config struct {
 }
 
 func DefaultConfigPath() (string, error) {
-	if p := os.Getenv("AIRCLIP_CONFIG"); p != "" {
+	if p := os.Getenv("AIRCLIPBOARD_CONFIG"); p != "" {
 		return p, nil
 	}
 	dir, err := os.UserConfigDir()
@@ -35,7 +35,7 @@ func DefaultConfigPath() (string, error) {
 }
 
 func DefaultSocketPath() (string, error) {
-	if p := os.Getenv("AIRCLIP_SOCKET"); p != "" {
+	if p := os.Getenv("AIRCLIPBOARD_SOCKET"); p != "" {
 		return p, nil
 	}
 	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
@@ -76,7 +76,7 @@ func load(path string, keychain SecretStore) (*Config, error) {
 }
 
 // Save writes cfg to path. On macOS the Master Secret goes to the login
-// Keychain unless AIRCLIP_SECRET_STORE=file is set or the Keychain write
+// Keychain unless AIRCLIPBOARD_SECRET_STORE=file is set or the Keychain write
 // fails; then it is written to the 0600 file. Save sets cfg.SecretStore to
 // the store it used.
 func Save(path string, cfg *Config) error {
@@ -119,7 +119,7 @@ func (c *Config) PairingURI() string {
 	if c.RelayToken != "" {
 		q.Set("t", c.RelayToken)
 	}
-	return "airclip://pair?" + q.Encode()
+	return "airclipboard://pair?" + q.Encode()
 }
 
 func ParsePairingURI(rawURI string) (*Config, error) {
@@ -127,8 +127,8 @@ func ParsePairingURI(rawURI string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.Scheme != "airclip" || u.Host != "pair" {
-		return nil, errors.New("invalid pairing URI: expected airclip://pair")
+	if u.Scheme != "airclipboard" || u.Host != "pair" {
+		return nil, errors.New("invalid pairing URI: expected airclipboard://pair")
 	}
 	q := u.Query()
 	if q.Get("v") != "1" {
@@ -145,7 +145,7 @@ func ParsePairingURI(rawURI string) (*Config, error) {
 	}
 	host, _ := os.Hostname()
 	if host == "" {
-		host = "airclip-device"
+		host = "airclipboard-device"
 	}
 	sidBytes, err := crypto.RandomBytes(8)
 	if err != nil {

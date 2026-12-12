@@ -43,7 +43,7 @@ func (d *Daemon) Init(req InitRequest) (Status, error) {
 	if deviceName == "" {
 		deviceName, _ = os.Hostname()
 		if deviceName == "" {
-			deviceName = "airclip-device"
+			deviceName = "airclipboard-device"
 		}
 	}
 	listenAddr := strings.TrimSpace(req.ListenAddr)

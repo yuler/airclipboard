@@ -17,7 +17,7 @@ window.SCREENS.pair = function (v) {
           ${qr()}
           ${pin(1, '二维码编码 Pairing URI：含 256-bit Master Secret + Relay URL + Tailscale/LAN 提示', 'top:6px; right:18px;', true)}
         </div>
-        <div class="code">airclip://pair?s=K9x...&amp;r=https://relay.yuler.cc&amp;t=100.88.12.9:8765</div>
+        <div class="code">airclipboard://pair?s=K9x...&amp;r=https://relay.yuler.cc&amp;t=100.88.12.9:8765</div>
         <div class="card warn" style="position:relative;">
           <div class="sub" style="color:var(--warn);">⚠ 含 Master Secret，仅限本人设备扫描。给他人请用「临时 Guest 码」。</div>
           ${pin(2, '强视觉区隔：明确区分永久配对码与临时 Guest 码', 'top:6px; right:8px;', true)}
@@ -27,7 +27,7 @@ window.SCREENS.pair = function (v) {
           <span class="btn sm">重置密钥</span>
         </div>
       </div>`
-    return `${macFrame(leftCtx, pop, { status: 'Pair', winTitle: 'AirClip Pairing' })}${notes([
+    return `${macFrame(leftCtx, pop, { status: 'Pair', winTitle: 'AirClipboard Pairing' })}${notes([
       '<b>零账号配对</b>：仅在本人设备间扫描，不经过任何云端注册流程',
     ])}`
   }
@@ -35,29 +35,29 @@ window.SCREENS.pair = function (v) {
   if (v === 'linux') {
     const leftTile = `
       <div style="color:var(--fg); font-weight:700;">终端配对命令</div>
-      <div class="code">airclip init</div>
-      <div class="code">airclip pair</div>
+      <div class="code">airclipboard init</div>
+      <div class="code">airclipboard pair</div>
       <div class="sub" style="margin-top:auto;">SSH 或无 GUI 服务器也能直接导入 Pairing URI。</div>`
     const win = `
       <div class="tui-win">
-        <div class="tui-head"><span>airclip pair · Terminal QR</span><span class="badge pri">Master Secret</span></div>
+        <div class="tui-head"><span>airclipboard pair · Terminal QR</span><span class="badge pri">Master Secret</span></div>
         <div style="position:relative; padding:2px 0;">
           ${qr()}
           ${pin(1, 'CLI 直接在终端用 Unicode 半块字符渲染二维码', 'top:8px; right:36px;', true)}
         </div>
         <div class="tui-box">
           <div class="tui-box-title">PAIRING URI</div>
-          <div class="code">airclip pair "airclip://pair?s=K9x...&amp;r=https://relay.yuler.cc"</div>
+          <div class="code">airclipboard pair "airclipboard://pair?s=K9x...&amp;r=https://relay.yuler.cc"</div>
         </div>
         <div class="tui-box">
           <div class="tui-box-title">ENDPOINTS ADVERTISED</div>
-          <div>LAN (mDNS): _airclip._tcp · 192.168.1.42:8765</div>
+          <div>LAN (mDNS): _airclipboard._tcp · 192.168.1.42:8765</div>
           <div>Tailscale:  100.88.12.9:8765 · Relay: relay.yuler.cc</div>
         </div>
         <div class="tui-foot"><span><b>[c]</b> copy URI</span><span><b>[Esc]</b> back</span></div>
       </div>`
     return `${linuxFrame(leftTile, win, { pill: '󰅌 Pair QR' })}${notes([
-      '<b>纯终端配对</b>：<span class="code">airclip pair</span> 同时支持展示扫码与命令行导入',
+      '<b>纯终端配对</b>：<span class="code">airclipboard pair</span> 同时支持展示扫码与命令行导入',
     ])}`
   }
 
@@ -66,7 +66,7 @@ window.SCREENS.pair = function (v) {
       <div class="row-between"><span class="val">扫码配对</span><span class="sub">取消</span></div>
       <div class="cam-box">
         <div class="cam-reticle">对准电脑端配对码</div>
-        ${pin(1, '解析 airclip://pair URI 后将 Master Secret 写入 App Group Keychain', 'top:10px; right:10px;', true)}
+        ${pin(1, '解析 airclipboard://pair URI 后将 Master Secret 写入 App Group Keychain', 'top:10px; right:10px;', true)}
       </div>
       <div class="lg-card">
         <div class="lbl">自动校验端点</div>

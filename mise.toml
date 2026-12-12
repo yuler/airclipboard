@@ -35,13 +35,13 @@ depends = ["cli:fmt", "relay:fmt"]
 # ── CLI (Go) ──────────────────────────────────────────────────────────────────
 
 [tasks."cli:dev"]
-description = "Run airclip daemon (or pass args to airclip, e.g. `mise run cli:dev -- status`)"
+description = "Run airclipboard daemon (or pass args to airclipboard, e.g. `mise run cli:dev -- status`)"
 run = "./scripts/cli-dev.sh"
 
 [tasks."cli:build"]
-description = "Build airclip binary into cli/build/airclip"
+description = "Build airclipboard binary into cli/build/airclipboard"
 dir = "cli"
-run = "mkdir -p build && go build -o build/airclip ./cmd/airclip"
+run = "mkdir -p build && go build -o build/airclipboard ./cmd/airclipboard"
 
 [tasks."cli:test"]
 description = "Run Go unit tests with race detector"
@@ -71,8 +71,8 @@ depends = ["cli:lint", "cli:test"]
 description = "Start local relay server (default 127.0.0.1:8080)"
 dir = "relay"
 run = '''
-AIRCLIP_BIND="${AIRCLIP_BIND:-127.0.0.1:8080}" \
-RUST_LOG="${RUST_LOG:-info,airclip_relay=debug}" \
+AIRCLIPBOARD_BIND="${AIRCLIPBOARD_BIND:-127.0.0.1:8080}" \
+RUST_LOG="${RUST_LOG:-info,airclipboard_relay=debug}" \
 cargo run
 '''
 
@@ -109,64 +109,64 @@ depends = ["relay:lint", "relay:test"]
 # ── macOS (Swift / Xcode) ─────────────────────────────────────────────────────
 
 [tasks."macos:project"]
-description = "Generate macos/AirClip.xcodeproj via xcodegen"
+description = "Generate macos/AirClipboard.xcodeproj via xcodegen"
 dir = "macos"
 run = "xcodegen generate"
 
 [tasks."macos:bundle-daemon"]
-description = "Build universal airclip daemon and stage LaunchAgent plist"
+description = "Build universal airclipboard daemon and stage LaunchAgent plist"
 run = "./scripts/macos-bundle-daemon.sh"
 
 [tasks."macos:build"]
-description = "Build Debug AirClip.app"
+description = "Build Debug AirClipboard.app"
 depends = ["macos:project"]
 dir = "macos"
-run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -configuration Debug -derivedDataPath .build/dd build"
+run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -configuration Debug -derivedDataPath .build/dd build"
 
 [tasks."macos:dev"]
-description = "Build Debug AirClip.app, restart and launch it"
+description = "Build Debug AirClipboard.app, restart and launch it"
 run = "./scripts/macos-dev.sh"
 
 [tasks."macos:test"]
-description = "Run macOS AirClip unit tests"
+description = "Run macOS AirClipboard unit tests"
 depends = ["macos:project"]
 dir = "macos"
-run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -derivedDataPath .build/dd test"
+run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -derivedDataPath .build/dd test"
 
 [tasks."macos:release"]
 description = "Build signed + notarized DMG and Linux binaries into macos/.build/release (VERSION=X.Y.Z; ad-hoc without .env credentials)"
 run = "./scripts/macos-release.sh"
 
 [tasks."macos:open"]
-description = "Generate and open AirClip.xcodeproj in Xcode"
+description = "Generate and open AirClipboard.xcodeproj in Xcode"
 depends = ["macos:project"]
 dir = "macos"
-run = "open AirClip.xcodeproj"
+run = "open AirClipboard.xcodeproj"
 
 [tasks."macos:clean"]
 description = "Remove macOS build artifacts and generated Xcode project"
 dir = "macos"
-run = "rm -rf .build AirClip.xcodeproj"
+run = "rm -rf .build AirClipboard.xcodeproj"
 
 # ── iOS (Swift / Xcode) ───────────────────────────────────────────────────────
 
 [tasks."ios:project"]
-description = "Generate ios/AirClip.xcodeproj via xcodegen (APPLE_TEAM_ID from env or .env)"
+description = "Generate ios/AirClipboard.xcodeproj via xcodegen (APPLE_TEAM_ID from env or .env)"
 run = "./scripts/ios-project.sh"
 
 [tasks."ios:test"]
-description = "Run AirClipKit tests, including spec/crypto-test-vectors.json"
-dir = "ios/AirClipKit"
+description = "Run AirClipboardKit tests, including spec/crypto-test-vectors.json"
+dir = "ios/AirClipboardKit"
 run = "swift test"
 
 [tasks."ios:build"]
-description = "Build AirClip for the iOS Simulator without code signing"
+description = "Build AirClipboard for the iOS Simulator without code signing"
 depends = ["ios:project"]
 dir = "ios"
-run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/dd CODE_SIGNING_ALLOWED=NO build"
+run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/dd CODE_SIGNING_ALLOWED=NO build"
 
 [tasks."ios:check"]
-description = "Run AirClipKit tests and the unsigned simulator build"
+description = "Run AirClipboardKit tests and the unsigned simulator build"
 depends = ["ios:test", "ios:build"]
 
 [tasks."ios:testflight"]
@@ -174,12 +174,12 @@ description = "Archive, sign, and upload to TestFlight as MARKETING_VERSION (YYY
 run = "./scripts/ios-testflight.sh"
 
 [tasks."ios:open"]
-description = "Generate and open ios/AirClip.xcodeproj in Xcode (run on a device from there)"
+description = "Generate and open ios/AirClipboard.xcodeproj in Xcode (run on a device from there)"
 depends = ["ios:project"]
 dir = "ios"
-run = "open AirClip.xcodeproj"
+run = "open AirClipboard.xcodeproj"
 
 [tasks."ios:clean"]
 description = "Remove iOS build artifacts and generated Xcode project"
 dir = "ios"
-run = "rm -rf .build AirClip.xcodeproj AirClipKit/.build"
+run = "rm -rf .build AirClipboard.xcodeproj AirClipboardKit/.build"

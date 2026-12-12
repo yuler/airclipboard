@@ -5,10 +5,10 @@
   <key>Label</key>
   <string>dev.yuler.airclipboard.daemon</string>
   <key>BundleProgram</key>
-  <string>Contents/Helpers/airclip</string>
+  <string>Contents/Helpers/airclipboard</string>
   <key>ProgramArguments</key>
   <array>
-    <string>airclip</string>
+    <string>airclipboard</string>
     <string>daemon</string>
   </array>
   <key>RunAtLoad</key>

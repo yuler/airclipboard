@@ -48,7 +48,7 @@ func SubscribeLoop(
 }
 
 // SubscribeGuestLoop subscribes to a Guest Channel WebSocket using the owner token
-// in X-Airclip-Owner-Token (and without sending the relay token).
+// in X-Airclipboard-Owner-Token (and without sending the relay token).
 func SubscribeGuestLoop(
 	ctx context.Context,
 	relayURL, ownerToken, channelID string,
@@ -57,7 +57,7 @@ func SubscribeGuestLoop(
 ) {
 	var extra http.Header
 	if ownerToken != "" {
-		extra = http.Header{"X-Airclip-Owner-Token": []string{ownerToken}}
+		extra = http.Header{"X-Airclipboard-Owner-Token": []string{ownerToken}}
 	}
 	subscribeLoop(ctx, relayURL, "", channelID, extra, onEnvelope, onConnected)
 }

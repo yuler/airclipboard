@@ -12,10 +12,10 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tower::ServiceExt;
 
-use airclip_relay::build_router;
-use airclip_relay::config::RelayConfig;
-use airclip_relay::protocol::WireEnvelope;
-use airclip_relay::state::AppState;
+use airclipboard_relay::build_router;
+use airclipboard_relay::config::RelayConfig;
+use airclipboard_relay::protocol::WireEnvelope;
+use airclipboard_relay::state::AppState;
 
 const GUEST_CH: &str = "ESIzRFVmd4iZAKq7zN3u_w";
 const MAIN_CH: &str = "iaC-_wt6iLwkVnF1W4JAfP05QRvn4do6X41GOYlTLGo";
@@ -81,7 +81,7 @@ fn ws_request(
     let mut req = url.into_client_request().unwrap();
     if let Some(t) = owner_token {
         req.headers_mut()
-            .insert("x-airclip-owner-token", t.parse().unwrap());
+            .insert("x-airclipboard-owner-token", t.parse().unwrap());
     }
     if let Some(t) = relay_token {
         req.headers_mut()

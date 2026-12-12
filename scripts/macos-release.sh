@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release artifacts into macos/.build/release:
-#   AirClip-<v>.dmg, airclip-<v>-linux-{amd64,arm64}, SHA256SUMS.
+#   AirClipboard-<v>.dmg, airclipboard-<v>-linux-{amd64,arm64}, SHA256SUMS.
 # Shared by `mise run macos:release` and .github/workflows/release.yml.
 # Credentials come from the environment or <repo>/.env (see .env.example).
 # With all of them: Developer ID signing + notarization + stapling.
@@ -39,7 +39,7 @@ BUNDLE_VERSION=${VERSION%%[-+]*}
 [[ $BUNDLE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must start with X.Y.Z (got '$VERSION')"
 BUILD_NUMBER=${BUILD_NUMBER:-$(TZ=Asia/Shanghai date +%Y%m%d%H%M)}
 [[ $BUILD_NUMBER =~ ^[0-9]+$ ]] || die "BUILD_NUMBER must be digits (got '$BUILD_NUMBER')"
-DMG=$OUT/AirClip-$VERSION.dmg
+DMG=$OUT/AirClipboard-$VERSION.dmg
 
 # ── Signing mode ──────────────────────────────────────────────────────────────
 set_count=0
@@ -54,7 +54,7 @@ else
   die "missing signing credentials: ${missing[*]}"
 fi
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/airclip-release.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/airclipboard-release.XXXXXX")
 KEYCHAIN=""
 ORIG_KEYCHAINS=()
 
@@ -125,34 +125,34 @@ notarize() {
 rm -rf "$OUT" "$DD"
 mkdir -p "$OUT"
 ((SIGNED)) && setup_keychain
-log "Building AirClip $VERSION ($BUILD_NUMBER, $([[ $SIGNED == 1 ]] && echo 'Developer ID' || echo 'ad-hoc'))"
+log "Building AirClipboard $VERSION ($BUILD_NUMBER, $([[ $SIGNED == 1 ]] && echo 'Developer ID' || echo 'ad-hoc'))"
 
 (cd "$MACOS_DIR" && xcodegen generate --quiet)
 # Xcode signing is off; the bundle is signed below, inside-out.
-xcodebuild -quiet -project "$MACOS_DIR/AirClip.xcodeproj" -scheme AirClip -configuration Release \
+xcodebuild -quiet -project "$MACOS_DIR/AirClipboard.xcodeproj" -scheme AirClipboard -configuration Release \
   -derivedDataPath "$DD" -destination 'generic/platform=macOS' \
   MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" VERSION="$VERSION" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 
-APP=$OUT/AirClip.app
-ditto "$DD/Build/Products/Release/AirClip.app" "$APP"
+APP=$OUT/AirClipboard.app
+ditto "$DD/Build/Products/Release/AirClipboard.app" "$APP"
 
 log "Signing"
-sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclip"
+sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclipboard"
 sign --options runtime "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
 if ((SIGNED)); then
-  ditto -c -k --keepParent "$APP" "$WORK/AirClip.zip"
-  notarize "$WORK/AirClip.zip"
+  ditto -c -k --keepParent "$APP" "$WORK/AirClipboard.zip"
+  notarize "$WORK/AirClipboard.zip"
   xcrun stapler staple -q "$APP"
 fi
 
 log "Packaging $(basename "$DMG")"
 mkdir -p "$WORK/dmg"
-ditto "$APP" "$WORK/dmg/AirClip.app"
+ditto "$APP" "$WORK/dmg/AirClipboard.app"
 ln -s /Applications "$WORK/dmg/Applications"
-hdiutil create -quiet -volname AirClip -srcfolder "$WORK/dmg" -fs HFS+ -format UDZO -ov "$DMG"
+hdiutil create -quiet -volname AirClipboard -srcfolder "$WORK/dmg" -fs HFS+ -format UDZO -ov "$DMG"
 sign "$DMG"
 if ((SIGNED)); then
   notarize "$DMG"
@@ -161,11 +161,11 @@ fi
 
 # ── Linux CLI ─────────────────────────────────────────────────────────────────
 for arch in amd64 arm64; do
-  log "Building airclip-$VERSION-linux-$arch"
+  log "Building airclipboard-$VERSION-linux-$arch"
   (cd "$ROOT/cli" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X $GO_PKG.Version=$VERSION" -o "$OUT/airclip-$VERSION-linux-$arch" ./cmd/airclip)
+    -ldflags "-s -w -X $GO_PKG.Version=$VERSION" -o "$OUT/airclipboard-$VERSION-linux-$arch" ./cmd/airclipboard)
 done
 
-(cd "$OUT" && shasum -a 256 "AirClip-$VERSION.dmg" "airclip-$VERSION-linux-amd64" \
-  "airclip-$VERSION-linux-arm64" >SHA256SUMS)
+(cd "$OUT" && shasum -a 256 "AirClipboard-$VERSION.dmg" "airclipboard-$VERSION-linux-amd64" \
+  "airclipboard-$VERSION-linux-arm64" >SHA256SUMS)
 log "Done: $OUT"
