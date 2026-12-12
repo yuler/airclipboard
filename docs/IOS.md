@@ -39,5 +39,3 @@ Device builds need a paid team for the App Group (`group.dev.yuler.airclipboard`
 | `AirClipboardControls` | `dev.yuler.airclipboard.ios.controls` | `ios/AirClipboardControls`, `ios/Shared` |
 
 `ios/Shared` holds the code every entry point uses (Push/Pull feedback, Control Center intents, the string catalog). The Control Center intents are compiled into both the app and the widget so the system runs them in the app process.
-
-Until desktop daemons advertise `_airclipboard._tcp`, the mDNS browse finds nothing and Direct Endpoints come only from the Pairing URI `d=` hints.
