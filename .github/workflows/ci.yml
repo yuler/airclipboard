@@ -2,20 +2,17 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
-# A newer push to the same PR or to main supersedes the run in progress.
+# A newer push to the same PR supersedes the run in progress.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   # One filter per CI line: desktop (macOS app + bundled CLI), relay, mobile (iOS, later Android).
-  # On push to main, changes are compared against the previous commit.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
