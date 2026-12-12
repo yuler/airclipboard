@@ -1,6 +1,6 @@
 #!/bin/sh
 # AirClip installer.
-#   curl -fsSL https://airclip.yuler.dev/install.sh | sh
+#   curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 # macOS: installs AirClip.app into /Applications and links the bundled airclip CLI.
 # Linux: installs the airclip CLI.
 # The CLI lands in ~/.local/bin. Re-running upgrades in place.
@@ -9,9 +9,9 @@ set -eu
 
 REPO=yuler/airclipboard
 BIN_DIR=$HOME/.local/bin
-APP_ID=dev.yuler.airclip
+APP_ID=dev.yuler.airclipboard
 APP_DIR=/Applications/AirClip.app
-DAEMON_LABEL=dev.yuler.airclip.daemon
+DAEMON_LABEL=dev.yuler.airclipboard.daemon
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'airclip install: %s\n' "$*" >&2; exit 1; }
@@ -42,7 +42,7 @@ case $os in
 esac
 
 # AIRCLIP_LATEST_URL / AIRCLIP_DOWNLOAD_BASE: undocumented overrides for testing.
-LATEST_URL=${AIRCLIP_LATEST_URL:-https://airclip.yuler.dev/releases/desktop/latest.json}
+LATEST_URL=${AIRCLIP_LATEST_URL:-https://airclipboard.yuler.dev/releases/desktop/latest.json}
 
 # json_get KEY < latest.json: string value of KEY (the file has one key per line).
 json_get() {

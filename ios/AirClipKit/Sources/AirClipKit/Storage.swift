@@ -3,12 +3,12 @@ import Security
 
 /// The App Group shared by the host app, Share Extension, and Control Center widget.
 public enum AppGroup {
-    public static let id = "group.dev.yuler.airclip"
+    public static let id = "group.dev.yuler.airclipboard"
 }
 
 /// Keeps the Pairing in the Keychain, this device only, shared through the App Group access group.
 public struct PairingStore: Sendable {
-    let service = "dev.yuler.airclip.pairing"
+    let service = "dev.yuler.airclipboard.pairing"
     let account = "main"
     let accessGroup: String?
 

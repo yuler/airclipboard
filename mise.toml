@@ -6,7 +6,9 @@ go = "latest"
 rust = { version = "stable", components = "rustfmt,clippy" }
 bun = "latest"
 gum = "latest"
-xcodegen = { version = "latest", os = ["macos"] }
+xcodegen = { version = "latest", os = ["macos"], bin = "asc" }
+# App Store Connect CLI: provisioning profiles and TestFlight uploads (scripts/ios-testflight.sh).
+"github:rudrankriyam/App-Store-Connect-CLI" = { version = "latest", os = ["macos"], bin = "asc" }
 
 # ── Top-level ─────────────────────────────────────────────────────────────────
 
@@ -166,6 +168,10 @@ run = "xcodebuild -project AirClip.xcodeproj -scheme AirClip -configuration Debu
 [tasks."ios:check"]
 description = "Run AirClipKit tests and the unsigned simulator build"
 depends = ["ios:test", "ios:build"]
+
+[tasks."ios:testflight"]
+description = "Archive, sign, and upload to TestFlight as MARKETING_VERSION (YYYYMMDDHHMM); DESTINATION=export only builds the .ipa"
+run = "./scripts/ios-testflight.sh"
 
 [tasks."ios:open"]
 description = "Generate and open ios/AirClip.xcodeproj in Xcode (run on a device from there)"

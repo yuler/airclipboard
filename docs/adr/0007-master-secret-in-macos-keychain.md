@@ -4,7 +4,7 @@ status: accepted
 
 # Master Secret in the macOS Login Keychain
 
-On macOS the Headless Daemon stores the Master Secret as a generic-password item in the login (file-based) Keychain, written through Security.framework via cgo, with service `dev.yuler.airclip` and the absolute config file path as the account. `config.json` then omits `master_secret` and records `"secret_store": "keychain"`. Linux and other OSes keep the secret in the 0600 `config.json` with `"secret_store": "file"`; a config with no `secret_store` is read as `file`, so older configs keep working without migration.
+On macOS the Headless Daemon stores the Master Secret as a generic-password item in the login (file-based) Keychain, written through Security.framework via cgo, with service `dev.yuler.airclipboard` and the absolute config file path as the account. `config.json` then omits `master_secret` and records `"secret_store": "keychain"`. Linux and other OSes keep the secret in the 0600 `config.json` with `"secret_store": "file"`; a config with no `secret_store` is read as `file`, so older configs keep working without migration.
 
 ## Considered Options
 

@@ -1,0 +1,42 @@
+name: TestFlight
+
+# Uploads an iOS build to TestFlight: on PRs labeled `testflight` (and every push to them
+# while labeled), or by hand from the Actions tab. Fork PRs never run (no secrets).
+on:
+  pull_request:
+    types: [labeled, opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upload:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'testflight') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'testflight'))
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: xcodegen github:rudrankriyam/App-Store-Connect-CLI
+      - name: Archive, sign, upload
+        shell: bash # -eo pipefail: a failed upload must fail the step, not be masked by `tail`
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DISTRIBUTION_CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+        run: |
+          build=$(mise run ios:testflight | tail -n 1)
+          echo "Uploaded AirClip iOS $build to TestFlight" >>"$GITHUB_STEP_SUMMARY"

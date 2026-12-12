@@ -140,7 +140,7 @@ sequenceDiagram
 ### 5.1 Zero-Account Pairing & Key Derivation
 
 - **Initial pairing**: Any device generates a local 256-bit random `Master Secret` and packs it with endpoint hints (Relay URL, optional Tailscale/LAN address) into a `Pairing URI` (`airclip://pair?...`) rendered as a QR code. Another device scans it to pair.
-- **At rest (CLI / Headless Daemon)**: on macOS the `Master Secret` is a generic-password item in the login Keychain (service `dev.yuler.airclip`, account = config file path) and `config.json` records `"secret_store": "keychain"`. Linux, `AIRCLIP_SECRET_STORE=file`, or a failed Keychain write keeps it in the 0600 `config.json` with `"secret_store": "file"`. See [ADR 0007](./adr/0007-master-secret-in-macos-keychain.md).
+- **At rest (CLI / Headless Daemon)**: on macOS the `Master Secret` is a generic-password item in the login Keychain (service `dev.yuler.airclipboard`, account = config file path) and `config.json` records `"secret_store": "keychain"`. Linux, `AIRCLIP_SECRET_STORE=file`, or a failed Keychain write keeps it in the 0600 `config.json` with `"secret_store": "file"`. See [ADR 0007](./adr/0007-master-secret-in-macos-keychain.md).
 - **Key derivation (HKDF-SHA256)**:
   - `channel_id = HKDF(Master Secret, info="airclipboard-channel-v1")` → sent to the Relay for routing and subscription.
   - `enc_key = HKDF(Master Secret, info="airclipboard-aes256gcm-v1")` → never leaves local devices.

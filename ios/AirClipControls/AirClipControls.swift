@@ -12,7 +12,7 @@ struct AirClipControlsBundle: WidgetBundle {
 
 struct PushControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "dev.yuler.airclip.ios.push") {
+        StaticControlConfiguration(kind: "dev.yuler.airclipboard.ios.push") {
             ControlWidgetButton(action: PushControlIntent()) {
                 Label("Push Clipboard", systemImage: "arrow.up.doc.on.clipboard")
             }
@@ -24,7 +24,7 @@ struct PushControl: ControlWidget {
 
 struct PullControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "dev.yuler.airclip.ios.pull") {
+        StaticControlConfiguration(kind: "dev.yuler.airclipboard.ios.pull") {
             ControlWidgetButton(action: PullControlIntent()) {
                 Label("Pull Clipboard", systemImage: "arrow.down.doc")
             }

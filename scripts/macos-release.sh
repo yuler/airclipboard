@@ -6,6 +6,7 @@
 # With all of them: Developer ID signing + notarization + stapling.
 # Without any: ad-hoc signing, notarization skipped.
 # Env: VERSION (X.Y.Z or desktop-vX.Y.Z; default: git describe of desktop-v* tags, else 0.0.0-dev), ENV_FILE (default <repo>/.env),
+#      BUILD_NUMBER (CFBundleVersion; default: Beijing time YYYYMMDDHHMM),
 #      REQUIRE_SIGNING=1 to fail instead of falling back to ad-hoc.
 set -euo pipefail
 
@@ -36,6 +37,8 @@ VERSION=${VERSION#v}
 VERSION=${VERSION:-0.0.0-dev}
 BUNDLE_VERSION=${VERSION%%[-+]*}
 [[ $BUNDLE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must start with X.Y.Z (got '$VERSION')"
+BUILD_NUMBER=${BUILD_NUMBER:-$(TZ=Asia/Shanghai date +%Y%m%d%H%M)}
+[[ $BUILD_NUMBER =~ ^[0-9]+$ ]] || die "BUILD_NUMBER must be digits (got '$BUILD_NUMBER')"
 DMG=$OUT/AirClip-$VERSION.dmg
 
 # ── Signing mode ──────────────────────────────────────────────────────────────
@@ -122,20 +125,20 @@ notarize() {
 rm -rf "$OUT" "$DD"
 mkdir -p "$OUT"
 ((SIGNED)) && setup_keychain
-log "Building AirClip $VERSION ($([[ $SIGNED == 1 ]] && echo 'Developer ID' || echo 'ad-hoc'))"
+log "Building AirClip $VERSION ($BUILD_NUMBER, $([[ $SIGNED == 1 ]] && echo 'Developer ID' || echo 'ad-hoc'))"
 
 (cd "$MACOS_DIR" && xcodegen generate --quiet)
 # Xcode signing is off; the bundle is signed below, inside-out.
 xcodebuild -quiet -project "$MACOS_DIR/AirClip.xcodeproj" -scheme AirClip -configuration Release \
   -derivedDataPath "$DD" -destination 'generic/platform=macOS' \
-  MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUNDLE_VERSION" VERSION="$VERSION" \
+  MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" VERSION="$VERSION" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 
 APP=$OUT/AirClip.app
 ditto "$DD/Build/Products/Release/AirClip.app" "$APP"
 
 log "Signing"
-sign --options runtime --identifier dev.yuler.airclip.daemon "$APP/Contents/Helpers/airclip"
+sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclip"
 sign --options runtime "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

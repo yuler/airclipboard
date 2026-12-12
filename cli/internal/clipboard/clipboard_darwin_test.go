@@ -13,7 +13,7 @@ import (
 // tests never touch the user's general pasteboard.
 func newTestPasteboard(t *testing.T) *pasteboardProvider {
 	t.Helper()
-	name := fmt.Sprintf("dev.yuler.airclip.test.%d.%s", os.Getpid(), t.Name())
+	name := fmt.Sprintf("dev.yuler.airclipboard.test.%d.%s", os.Getpid(), t.Name())
 	p := newPasteboardProvider(name)
 	t.Cleanup(p.release)
 	return p
