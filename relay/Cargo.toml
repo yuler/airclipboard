@@ -1,5 +1,5 @@
 [package]
-name = "airclip-relay"
+name = "airclipboard-relay"
 version = "0.1.0"
 edition = "2021"
 description = "Blind E2EE relay server with embedded guest web UI for airclipboard"

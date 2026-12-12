@@ -20,7 +20,7 @@ const (
 const KeychainService = "dev.yuler.airclipboard"
 
 // SecretStoreEnv set to "file" makes Save keep the Master Secret in the file.
-const SecretStoreEnv = "AIRCLIP_SECRET_STORE"
+const SecretStoreEnv = "AIRCLIPBOARD_SECRET_STORE"
 
 var ErrSecretNotFound = errors.New("secret not found")
 
@@ -42,7 +42,7 @@ func secretAccount(path string) (string, error) {
 }
 
 func warnf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "airclip: warning: "+format+"\n", args...)
+	fmt.Fprintf(os.Stderr, "airclipboard: warning: "+format+"\n", args...)
 }
 
 // storeSecret writes cfg.MasterSecret to the Keychain when possible, sets
@@ -108,7 +108,7 @@ func resolveSecret(path string, cfg *Config, keychain SecretStore) error {
 	}
 	secret, err := keychain.Get(account)
 	if errors.Is(err, ErrSecretNotFound) {
-		return fmt.Errorf("Master Secret for %s not found in the Keychain (service %s); run `airclip init` or `airclip pair` again", account, KeychainService)
+		return fmt.Errorf("Master Secret for %s not found in the Keychain (service %s); run `airclipboard init` or `airclipboard pair` again", account, KeychainService)
 	}
 	if err != nil {
 		return fmt.Errorf("read Master Secret from the Keychain: %w (if the login keychain is locked, e.g. over SSH, run `security unlock-keychain`)", err)

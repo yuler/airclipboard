@@ -12,7 +12,7 @@ struct PushControlIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         do {
-            _ = try await AirClipService.pushClipboard()
+            _ = try await AirClipboardService.pushClipboard()
         } catch {
             await FailureNotice.post(title: String(localized: "Push failed"), error: error)
         }
@@ -26,7 +26,7 @@ struct PullControlIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         do {
-            if try await AirClipService.pull().text == nil {
+            if try await AirClipboardService.pull().text == nil {
                 await FailureNotice.post(title: String(localized: "Nothing to pull"), body: String(localized: "No computer or Relay has a recent clipboard."))
             }
         } catch {

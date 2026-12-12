@@ -10,10 +10,10 @@ import (
 )
 
 // TestRealKeychain talks to the login Keychain, which may prompt, so it only
-// runs with AIRCLIP_KEYCHAIN_TEST=1.
+// runs with AIRCLIPBOARD_KEYCHAIN_TEST=1.
 func TestRealKeychain(t *testing.T) {
-	if os.Getenv("AIRCLIP_KEYCHAIN_TEST") != "1" {
-		t.Skip("set AIRCLIP_KEYCHAIN_TEST=1 to use the real Keychain")
+	if os.Getenv("AIRCLIPBOARD_KEYCHAIN_TEST") != "1" {
+		t.Skip("set AIRCLIPBOARD_KEYCHAIN_TEST=1 to use the real Keychain")
 	}
 	t.Setenv(SecretStoreEnv, "")
 	kc := newPlatformKeychain()

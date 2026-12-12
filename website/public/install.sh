@@ -1,20 +1,20 @@
 #!/bin/sh
-# AirClip installer.
+# AirClipboard installer.
 #   curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
-# macOS: installs AirClip.app into /Applications and links the bundled airclip CLI.
-# Linux: installs the airclip CLI.
+# macOS: installs AirClipboard.app into /Applications and links the bundled airclipboard CLI.
+# Linux: installs the airclipboard CLI.
 # The CLI lands in ~/.local/bin. Re-running upgrades in place.
-# Env: AIRCLIP_VERSION=X.Y.Z pins a desktop release (default: releases/desktop/latest.json).
+# Env: AIRCLIPBOARD_VERSION=X.Y.Z pins a desktop release (default: releases/desktop/latest.json).
 set -eu
 
 REPO=yuler/airclipboard
 BIN_DIR=$HOME/.local/bin
 APP_ID=dev.yuler.airclipboard
-APP_DIR=/Applications/AirClip.app
+APP_DIR=/Applications/AirClipboard.app
 DAEMON_LABEL=dev.yuler.airclipboard.daemon
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'airclip install: %s\n' "$*" >&2; exit 1; }
+die() { printf 'airclipboard install: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"; }
 
 tmp=""
@@ -41,8 +41,8 @@ case $os in
   *) die "unsupported OS: $os (supported: macOS, Linux)" ;;
 esac
 
-# AIRCLIP_LATEST_URL / AIRCLIP_DOWNLOAD_BASE: undocumented overrides for testing.
-LATEST_URL=${AIRCLIP_LATEST_URL:-https://airclipboard.yuler.dev/releases/desktop/latest.json}
+# AIRCLIPBOARD_LATEST_URL / AIRCLIPBOARD_DOWNLOAD_BASE: undocumented overrides for testing.
+LATEST_URL=${AIRCLIPBOARD_LATEST_URL:-https://airclipboard.yuler.dev/releases/desktop/latest.json}
 
 # json_get KEY < latest.json: string value of KEY (the file has one key per line).
 json_get() {
@@ -54,15 +54,15 @@ case $os in
   Linux) asset_key=linux-$arch ;;
 esac
 
-version=${AIRCLIP_VERSION:-}
+version=${AIRCLIPBOARD_VERSION:-}
 version=${version#desktop-}
 version=${version#v}
-if [ -n "${AIRCLIP_DOWNLOAD_BASE:-}" ] || [ -n "$version" ]; then
-  [ -n "$version" ] || die "AIRCLIP_DOWNLOAD_BASE requires AIRCLIP_VERSION"
-  base=${AIRCLIP_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/desktop-v$version}
+if [ -n "${AIRCLIPBOARD_DOWNLOAD_BASE:-}" ] || [ -n "$version" ]; then
+  [ -n "$version" ] || die "AIRCLIPBOARD_DOWNLOAD_BASE requires AIRCLIPBOARD_VERSION"
+  base=${AIRCLIPBOARD_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/desktop-v$version}
   case $os in
-    Darwin) asset_url=$base/AirClip-$version.dmg ;;
-    Linux) asset_url=$base/airclip-$version-linux-$arch ;;
+    Darwin) asset_url=$base/AirClipboard-$version.dmg ;;
+    Linux) asset_url=$base/airclipboard-$version-linux-$arch ;;
   esac
   sums_url=$base/SHA256SUMS
 else
@@ -75,7 +75,7 @@ else
 fi
 asset=${asset_url##*/}
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/airclip-install.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/airclipboard-install.XXXXXX")
 
 # fetch URL NAME: download URL to $tmp/NAME.
 fetch() {
@@ -101,14 +101,14 @@ install_macos() {
   need hdiutil
   need ditto
   major=$(sw_vers -productVersion | cut -d. -f1)
-  [ "$major" -ge 14 ] || die "AirClip requires macOS 14 or later (found $(sw_vers -productVersion))"
+  [ "$major" -ge 14 ] || die "AirClipboard requires macOS 14 or later (found $(sw_vers -productVersion))"
   [ -w /Applications ] || die "/Applications is not writable by $(id -un); fix its permissions and re-run (this script does not use sudo)"
   if [ -e "$APP_DIR" ] && [ ! -w "$APP_DIR" ]; then
     die "$APP_DIR is not writable by $(id -un); remove it and re-run (this script does not use sudo)"
   fi
 
   dmg=$asset
-  say "Downloading AirClip $version"
+  say "Downloading AirClipboard $version"
   fetch "$sums_url" SHA256SUMS
   fetch "$asset_url" "$dmg"
   verify "$dmg"
@@ -116,29 +116,29 @@ install_macos() {
   was_running=0
   if app_running; then
     was_running=1
-    say "Quitting AirClip"
+    say "Quitting AirClipboard"
     osascript -e "tell application id \"$APP_ID\" to quit" >/dev/null 2>&1 || true
     i=0
     while app_running && [ "$i" -lt 20 ]; do
       sleep 0.5
       i=$((i + 1))
     done
-    ! app_running || die "AirClip did not quit; quit it manually and re-run"
+    ! app_running || die "AirClipboard did not quit; quit it manually and re-run"
   fi
 
   mnt=$tmp/mnt
   mkdir -p "$mnt"
   hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$mnt" "$tmp/$dmg" ||
     die "could not mount $dmg"
-  [ -d "$mnt/AirClip.app" ] || die "AirClip.app not found in $dmg"
+  [ -d "$mnt/AirClipboard.app" ] || die "AirClipboard.app not found in $dmg"
   rm -rf "$APP_DIR"
-  ditto "$mnt/AirClip.app" "$APP_DIR"
+  ditto "$mnt/AirClipboard.app" "$APP_DIR"
   hdiutil detach -quiet "$mnt" >/dev/null 2>&1 || true
   mnt=""
   say "Installed $APP_DIR"
 
   mkdir -p "$BIN_DIR"
-  ln -sf "$APP_DIR/Contents/Helpers/airclip" "$BIN_DIR/airclip"
+  ln -sf "$APP_DIR/Contents/Helpers/airclipboard" "$BIN_DIR/airclipboard"
 
   # A registered background daemon keeps running the old binary until restarted.
   target=gui/$(id -u)/$DAEMON_LABEL
@@ -149,13 +149,13 @@ install_macos() {
 }
 
 install_linux() {
-  say "Downloading airclip $version ($arch)"
+  say "Downloading airclipboard $version ($arch)"
   fetch "$sums_url" SHA256SUMS
   fetch "$asset_url" "$asset"
   verify "$asset"
   mkdir -p "$BIN_DIR"
   chmod 755 "$tmp/$asset"
-  mv -f "$tmp/$asset" "$BIN_DIR/airclip"
+  mv -f "$tmp/$asset" "$BIN_DIR/airclipboard"
 }
 
 case $os in
@@ -163,7 +163,7 @@ case $os in
   Linux) install_linux ;;
 esac
 
-say "Installed $("$BIN_DIR/airclip" --version) -> $BIN_DIR/airclip"
+say "Installed $("$BIN_DIR/airclipboard" --version) -> $BIN_DIR/airclipboard"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *)

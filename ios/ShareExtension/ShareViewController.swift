@@ -26,7 +26,7 @@ final class ShareViewController: UIViewController {
                 state.phase = .failed(String(localized: "Only text and links can be pushed."))
                 return
             }
-            state.phase = .done(try await AirClipService.push(text))
+            state.phase = .done(try await AirClipboardService.push(text))
             try? await Task.sleep(for: .milliseconds(900))
             finish()
         } catch {

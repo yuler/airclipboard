@@ -6,9 +6,9 @@ use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 
-use airclip_relay::build_router;
-use airclip_relay::config::RelayConfig;
-use airclip_relay::state::AppState;
+use airclipboard_relay::build_router;
+use airclipboard_relay::config::RelayConfig;
+use airclipboard_relay::state::AppState;
 
 #[tokio::main]
 async fn main() {
@@ -37,7 +37,7 @@ async fn main() {
     info!(
         addr = %bind_addr,
         auth_enabled = auth_enabled,
-        "airclip-relay listening"
+        "airclipboard-relay listening"
     );
 
     axum::serve(
@@ -68,5 +68,5 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
-    info!("airclip-relay shutting down");
+    info!("airclipboard-relay shutting down");
 }

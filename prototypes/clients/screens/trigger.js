@@ -40,19 +40,19 @@ window.SCREENS.trigger = function (v) {
     const leftTile = `
       <div style="color:var(--fg); font-weight:700;">mako 通知</div>
       <div class="card" style="padding:7px;">
-        <div class="val" style="font-size:10px;">AirClip · iPhone 16</div>
+        <div class="val" style="font-size:10px;">AirClipboard · iPhone 16</div>
         <div class="sub" style="font-size:9.5px;">已写入 Wayland 剪贴板 (5ms)</div>
       </div>
       <div style="margin-top:auto;">ext-data-control-v1 / wl-copy 静默写入</div>`
     const win = `
       <div class="tui-win">
         <div class="tui-head"><span>Hyprland Keybinds · Omarchy Plugin</span><span>hyprland.conf</span></div>
-        <div class="code">bind = SUPER SHIFT, V, exec, airclip pull</div>
-        <div class="code">bind = SUPER SHIFT, C, exec, airclip push</div>
-        <div class="code">bind = SUPER SHIFT, A, exec, ghostty --class=airclip-tui -e airclip tui</div>
-        <div class="code">bind = SUPER SHIFT, P, exec, airclip pause --toggle</div>
-        ${pin(1, 'Omarchy 插件仅需几条 Hyprland 快捷键 + Waybar 配置，核心全走 airclip CLI', 'bottom:48px; right:10px;', true)}
-        <div class="tui-foot"><span>Waybar click → <b>airclip tui</b></span><span>Right click → <b>pause toggle</b></span></div>
+        <div class="code">bind = SUPER SHIFT, V, exec, airclipboard pull</div>
+        <div class="code">bind = SUPER SHIFT, C, exec, airclipboard push</div>
+        <div class="code">bind = SUPER SHIFT, A, exec, ghostty --class=airclipboard-tui -e airclipboard tui</div>
+        <div class="code">bind = SUPER SHIFT, P, exec, airclipboard pause --toggle</div>
+        ${pin(1, 'Omarchy 插件仅需几条 Hyprland 快捷键 + Waybar 配置，核心全走 airclipboard CLI', 'bottom:48px; right:10px;', true)}
+        <div class="tui-foot"><span>Waybar click → <b>airclipboard tui</b></span><span>Right click → <b>pause toggle</b></span></div>
       </div>`
     return `${linuxFrame(leftTile, win, { pill: '󰅌 ↓ iPhone · 5ms' })}${notes([
       '<b>Omarchy 零侵入集成</b>：Waybar JSON 模块 + 4 条 Hyprland 快捷键',
@@ -81,7 +81,7 @@ window.SCREENS.trigger = function (v) {
         </div>
         <div class="lg-card tint" style="position:relative;">
           <div class="row-between">
-            <span class="val" style="font-size:11.5px;">⚡ Send to PC (AirClip)</span>
+            <span class="val" style="font-size:11.5px;">⚡ Send to PC (AirClipboard)</span>
             <span class="badge ok">E2EE</span>
           </div>
           <div class="sub">Share Extension 直接读取选中文本，完全绕过粘贴权限弹窗。</div>
@@ -127,7 +127,7 @@ window.SCREENS.trigger = function (v) {
 
   // Guest Web dual
   const mob = `
-    <div class="row-between"><span class="val" style="font-size:11px;">AirClip Guest</span><span class="badge ok">✓ 已送达</span></div>
+    <div class="row-between"><span class="val" style="font-size:11px;">AirClipboard Guest</span><span class="badge ok">✓ 已送达</span></div>
     <div class="card accent" style="margin:auto 0; text-align:center; padding:14px;">
       <div style="font-size:22px;">✅</div>
       <div class="val" style="font-size:11.5px;">已加密发送到电脑</div>
@@ -135,7 +135,7 @@ window.SCREENS.trigger = function (v) {
     </div>
     <div class="btn sm" style="margin-top:auto;">再发一条 (07:55)</div>`
   const desk = `
-    <div class="row-between"><span class="val" style="font-size:14px;">AirClip · Guest Channel</span><span class="badge ok">✓ 已送达</span></div>
+    <div class="row-between"><span class="val" style="font-size:14px;">AirClipboard · Guest Channel</span><span class="badge ok">✓ 已送达</span></div>
     <div class="card accent" style="margin:auto 0; padding:24px; text-align:center; gap:10px; position:relative;">
       <div style="font-size:30px;">✅</div>
       <div class="val" style="font-size:15px;">已通过 Web Crypto 加密并送达对方剪贴板</div>

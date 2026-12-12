@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR/cli"
 
 if [[ "$#" -eq 0 ]]; then
-  exec go run ./cmd/airclip daemon
+  exec go run ./cmd/airclipboard daemon
 else
-  exec go run ./cmd/airclip "$@"
+  exec go run ./cmd/airclipboard "$@"
 fi

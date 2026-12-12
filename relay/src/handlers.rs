@@ -240,7 +240,7 @@ pub async fn close_guest(
         return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
     }
     let token = headers
-        .get("x-airclip-owner-token")
+        .get("x-airclipboard-owner-token")
         .and_then(|v| v.to_str().ok());
     match state.close_guest(&channel_id, token) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -264,7 +264,7 @@ pub async fn ws_channel(
         return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
     }
     let owner_token = headers
-        .get("x-airclip-owner-token")
+        .get("x-airclipboard-owner-token")
         .and_then(|v| v.to_str().ok());
     let is_guest = state.is_active_guest_channel(&channel_id);
     if !is_guest {

@@ -93,7 +93,7 @@ Wire Envelope JSON:
 Encoded into pairing QR codes:
 
 ```text
-airclip://pair?v=1&s=<master_secret_b64url>&r=<relay_url>[&d=<direct_url>][&t=<relay_token>]
+airclipboard://pair?v=1&s=<master_secret_b64url>&r=<relay_url>[&d=<direct_url>][&t=<relay_token>]
 ```
 
 | Param | Required | Description                                                  |
@@ -102,7 +102,7 @@ airclip://pair?v=1&s=<master_secret_b64url>&r=<relay_url>[&d=<direct_url>][&t=<r
 | `s`   | yes      | 32-byte Master Secret (base64url no-pad)                     |
 | `r`   | yes      | Relay base URL (URL-encoded, e.g. `https://relay.example.com`) |
 | `d`   | no       | Repeatable Direct Endpoint base URL (LAN / Tailscale)        |
-| `t`   | no       | Optional `AIRCLIP_RELAY_TOKEN` for private relays            |
+| `t`   | no       | Optional `AIRCLIPBOARD_RELAY_TOKEN` for private relays            |
 
 ### 3.2 Guest Web URL
 
@@ -124,12 +124,12 @@ The `#fragment` is never transmitted to the server. Guest web code must never in
 
 ### 4.1 Authentication (Optional)
 
-When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
+When `AIRCLIPBOARD_RELAY_TOKEN` is configured on the relay:
 
 - HTTP requests to `/v1/channels/{channel_id}` (main channels) and `/v1/guest` must include `Authorization: Bearer <token>`.
 - WebSocket upgrades to `/v1/channels/{channel_id}/ws` on main channels must include `Authorization: Bearer <token>` or query `?token=<token>`.
-- Registered **Guest Channels** and static `/guest` assets do **not** require `AIRCLIP_RELAY_TOKEN` (the 128-bit random `guest_channel` acts as a short-lived capability for guest push/pull).
-- WebSocket upgrades to `/v1/channels/{guest_channel}/ws` on an active **Guest Channel** require the `X-Airclip-Owner-Token` header instead of `AIRCLIP_RELAY_TOKEN` (header only; no query-parameter form), regardless of whether `AIRCLIP_RELAY_TOKEN` is configured.
+- Registered **Guest Channels** and static `/guest` assets do **not** require `AIRCLIPBOARD_RELAY_TOKEN` (the 128-bit random `guest_channel` acts as a short-lived capability for guest push/pull).
+- WebSocket upgrades to `/v1/channels/{guest_channel}/ws` on an active **Guest Channel** require the `X-Airclipboard-Owner-Token` header instead of `AIRCLIPBOARD_RELAY_TOKEN` (header only; no query-parameter form), regardless of whether `AIRCLIPBOARD_RELAY_TOKEN` is configured.
 
 ### 4.2 Endpoints
 
@@ -140,7 +140,7 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
 | `GET /v1/channels/{channel_id}`    | Return latest Wire Envelope (`200 OK`) or `204 No Content`. Optional `?burn=1` deletes slot on read.                                                                               |
 | `GET /v1/channels/{channel_id}/ws` | Upgrade to WebSocket. Immediately sends cached envelope if present, then pushes new envelopes as text frames.                                                                      |
 | `POST /v1/guest`                   | Register an ephemeral Guest Channel with `mode` (`write-only` / `read-once`), `ttl_seconds`, and optional initial `envelope`. Returns `201 Created` with a one-time `owner_token`. |
-| `DELETE /v1/guest/{channel_id}`    | **Close** a Guest Channel. Requires header `X-Airclip-Owner-Token`; does not require `AIRCLIP_RELAY_TOKEN`. Returns `204 No Content`, `403 Forbidden`, or `404 Not Found`.         |
+| `DELETE /v1/guest/{channel_id}`    | **Close** a Guest Channel. Requires header `X-Airclipboard-Owner-Token`; does not require `AIRCLIPBOARD_RELAY_TOKEN`. Returns `204 No Content`, `403 Forbidden`, or `404 Not Found`.         |
 | `GET /guest`                       | Serve embedded static Guest Web UI.                                                                                                                                                |
 
 ### 4.3 Guest Channel Enforcement
@@ -155,8 +155,8 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
   - WebSocket upgrades without the `owner_token` are rejected (`403 Forbidden`) and do not Burn the slot, so only the Guest Owner can subscribe.
 - **Owner token, WebSocket, and Close** (both modes; see ADR-0006):
   - `POST /v1/guest` generates a random 32-byte `owner_token` (base64url, no padding), returns it exactly once in the `201` body, and stores only its SHA-256 hash.
-  - `GET /v1/channels/{guest_channel}/ws` on an active Guest Channel requires `X-Airclip-Owner-Token: <token>` (compared in constant time; no query-parameter form) and does not check `AIRCLIP_RELAY_TOKEN`. Missing or wrong token returns `403 Forbidden` without upgrading.
-  - `DELETE /v1/guest/{channel_id}` with `X-Airclip-Owner-Token: <token>` compares the token in constant time. The standard rate limit applies.
+  - `GET /v1/channels/{guest_channel}/ws` on an active Guest Channel requires `X-Airclipboard-Owner-Token: <token>` (compared in constant time; no query-parameter form) and does not check `AIRCLIPBOARD_RELAY_TOKEN`. Missing or wrong token returns `403 Forbidden` without upgrading.
+  - `DELETE /v1/guest/{channel_id}` with `X-Airclipboard-Owner-Token: <token>` compares the token in constant time. The standard rate limit applies.
     - `204 No Content`: the slot is removed and every WebSocket subscriber of the channel is closed.
     - `403 Forbidden`: wrong or missing token.
     - `404 Not Found`: unknown, Expired, or Burned channel.
@@ -166,7 +166,7 @@ When `AIRCLIP_RELAY_TOKEN` is configured on the relay:
 
 ## 5. Direct Endpoint HTTP API (LAN / Tailscale)
 
-Desktop daemons listen on a local HTTP port and advertise `_airclip._tcp` via mDNS with TXT records `v=1` and `sender_id=<sender_id>`.
+Desktop daemons listen on a local HTTP port and advertise `_airclipboard._tcp` via mDNS with TXT records `v=1` and `sender_id=<sender_id>`.
 
 | Method & Path | Description                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------- |
@@ -178,11 +178,11 @@ Desktop daemons listen on a local HTTP port and advertise `_airclip._tcp` via mD
 
 ## 6. Headless Daemon Local Socket API (v2)
 
-Desktop UI shells and CLI commands communicate with the running `airclip daemon` over a Unix Domain Socket (default `~/.local/state/airclipboard/daemon.sock`, overridable via `$XDG_STATE_HOME` or `AIRCLIP_SOCKET`) using HTTP/1.1 JSON + SSE.
+Desktop UI shells and CLI commands communicate with the running `airclipboard daemon` over a Unix Domain Socket (default `~/.local/state/airclipboard/daemon.sock`, overridable via `$XDG_STATE_HOME` or `AIRCLIPBOARD_SOCKET`) using HTTP/1.1 JSON + SSE.
 
 ### 6.1 Unpaired Mode & Pause Semantics
 
-- **Unpaired mode**: `airclip daemon` starts even when no config file exists. The Unix socket is available immediately with sync loops (Direct Endpoint listener, Blind Relay WebSocket, clipboard watcher) idle and `paired: false`. Sync and pairing-export endpoints (`POST /push`, `POST /pull`, `POST /guest`, `GET /pairing-uri`, `POST /reset`) return `409 Conflict` until `POST /init` or `POST /pair` succeeds.
+- **Unpaired mode**: `airclipboard daemon` starts even when no config file exists. The Unix socket is available immediately with sync loops (Direct Endpoint listener, Blind Relay WebSocket, clipboard watcher) idle and `paired: false`. Sync and pairing-export endpoints (`POST /push`, `POST /pull`, `POST /guest`, `GET /pairing-uri`, `POST /reset`) return `409 Conflict` until `POST /init` or `POST /pair` succeeds.
 - **Pause semantics**: `POST /pause` pauses only the outgoing automatic clipboard watcher. Incoming sync (Direct Endpoint, Blind Relay, Guest Channel) and manual `POST /push` / `POST /pull` continue normally.
 
 ### 6.2 Endpoints
@@ -191,8 +191,8 @@ Desktop UI shells and CLI commands communicate with the running `airclip daemon`
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /status`                | Returns `api_version` (`2`), `daemon_version`, `paired`, `connected`, `paused`, `route` (last successful route, or `relay_connected` before any sync), `channel_prefix`, `relay_url`, `direct_addr`, `device_name`, and last sync info.                                                                           |
 | `POST /init`                 | Body `{"relay_url","relay_token","direct_endpoints","device_name","listen_addr"}` (all optional). Generates a new Master Secret, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                                                             |
-| `POST /pair`                 | Body `{"uri":"airclip://pair?...","device_name","listen_addr"}`. Parses Pairing URI, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                                                                                                         |
-| `GET /pairing-uri`           | Returns `{"pairing_uri":"airclip://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                                                                                                      |
+| `POST /pair`                 | Body `{"uri":"airclipboard://pair?...","device_name","listen_addr"}`. Parses Pairing URI, saves config (`0600`), starts/restarts sync loops, returns `Status`.                                                                                                                                                         |
+| `GET /pairing-uri`           | Returns `{"pairing_uri":"airclipboard://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                                                                                                      |
 | `POST /reset`                | Generates a new Master Secret (preserving relay/device settings), clears in-memory state, saves config (`0600`), restarts sync loops, returns `Status` (`409 Conflict` if unpaired).                                                                                                                              |
 | `POST /push`                 | Body `{"text":"..."}` (empty = read system clipboard). Encrypts and routes (`409 Conflict` if unpaired).                                                                                                                                                                                                          |
 | `POST /pull`                 | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON (`409 Conflict` if unpaired).                                                                                                                                                                                                     |

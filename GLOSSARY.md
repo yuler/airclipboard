@@ -49,7 +49,7 @@ The background sync process on desktop platforms that owns transport, encryption
 _Avoid_: Agent, worker, background app
 
 **Pairing URI**:
-The `airclip://pair` URI encoded in a pairing QR code carrying the Master Secret, Relay URL, and optional Direct Endpoint hints.
+The `airclipboard://pair` URI encoded in a pairing QR code carrying the Master Secret, Relay URL, and optional Direct Endpoint hints.
 _Avoid_: Invite link, join URL, config string
 
 **UI Shell**:

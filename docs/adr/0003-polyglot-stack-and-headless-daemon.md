@@ -4,7 +4,7 @@ status: accepted
 
 # Polyglot Client Stack and Unified Headless Desktop Daemon
 
-Each platform uses the stack that best fits its OS integration and distribution constraints: Rust for the single-binary blind relay (embedding static HTML/TS web assets), Go (`airclip`) for the CLI, TUI, and unified **Headless Daemon** bundled across all desktop platforms (macOS, Linux, Windows), native Swift for the thin macOS `MenuBarExtra` UI shell and stateless iOS client (`AppIntents` + `Share Extension`), and native Kotlin for Android. All desktop UI shells (macOS SwiftUI menu bar, Omarchy Waybar/TUI, GNOME extension, D-Bus SNI tray) communicate with the local `airclip` daemon over a Unix Domain Socket (HTTP JSON + SSE), keeping WebSocket reconnection, mDNS discovery, echo-loop prevention, and clipboard watching in one codebase.
+Each platform uses the stack that best fits its OS integration and distribution constraints: Rust for the single-binary blind relay (embedding static HTML/TS web assets), Go (`airclipboard`) for the CLI, TUI, and unified **Headless Daemon** bundled across all desktop platforms (macOS, Linux, Windows), native Swift for the thin macOS `MenuBarExtra` UI shell and stateless iOS client (`AppIntents` + `Share Extension`), and native Kotlin for Android. All desktop UI shells (macOS SwiftUI menu bar, Omarchy Waybar/TUI, GNOME extension, D-Bus SNI tray) communicate with the local `airclipboard` daemon over a Unix Domain Socket (HTTP JSON + SSE), keeping WebSocket reconnection, mDNS discovery, echo-loop prevention, and clipboard watching in one codebase.
 
 ## Considered Options
 
@@ -16,5 +16,5 @@ Each platform uses the stack that best fits its OS integration and distribution 
 ## Consequences
 
 - Four client languages (Go, Swift for iOS, Kotlin for Android, TypeScript for Guest Web) must stay protocol-compatible via `spec/` and `spec/crypto-test-vectors.json`.
-- macOS distribution targets Homebrew / DMG (with the `airclip` binary bundled in `.app`), trading away strict Mac App Store sandboxing in exchange for a single desktop sync engine.
+- macOS distribution targets Homebrew / DMG (with the `airclipboard` binary bundled in `.app`), trading away strict Mac App Store sandboxing in exchange for a single desktop sync engine.
 - The Go daemon's macOS clipboard adapter inspects `NSPasteboard` concealed/transient types natively so password managers are skipped even when running headless without the GUI shell.

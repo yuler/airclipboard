@@ -9,7 +9,7 @@
 1. **Strict scope restraint**: Sync short plain-text payloads only (recommended per-item cap: 32KB–64KB). No file transfers, rich text sync, cloud history archive, or permanent public short links.
 2. **Blind relay + zero-knowledge E2EE**: The relay server only forwards and briefly caches ciphertext. No user accounts; plaintext and encryption keys never touch the server.
 3. **Logical peering + three-tier routing**: Avoid a fixed C/S single point of dependency. All devices are logically peers; senders automatically probe and fall back across `LAN direct → Tailscale direct → Relay`.
-4. **Decoupled daemon and UI**: Across all desktop platforms (macOS, Linux, Windows), core sync lives in a single Go **Headless Daemon** (`airclip`) while each desktop environment attaches the lightest native UI shell over a local Unix Domain Socket (HTTP JSON + SSE).
+4. **Decoupled daemon and UI**: Across all desktop platforms (macOS, Linux, Windows), core sync lives in a single Go **Headless Daemon** (`airclipboard`) while each desktop environment attaches the lightest native UI shell over a local Unix Domain Socket (HTTP JSON + SSE).
 
 ---
 
@@ -17,9 +17,9 @@
 
 | Module / Platform                | Selected Stack (v1 Mainline)                                                                                                                                      | Core Responsibilities & Rationale                                                                                                               | Alternatives & Trade-offs                                                                                                                                    |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Relay server**                 | **Rust** (`axum` + `tokio` + `dashmap` + `rust-embed`)                                                                                                            | High performance, minimal memory footprint, low churn; compiles to a single static binary (with embedded static web) ideal for self-hosting. Enforces 96KB cap, per-IP rate limits, LRU channel cap, 5-min TTL, and optional `AIRCLIP_RELAY_TOKEN`. | **Cloudflare Workers (TypeScript + Durable Objects / KV)**: One-click free hosted option sharing the exact same minimal HTTP/WS protocol.                    |
-| **CLI / Desktop daemon / TUI**   | **Go** (`airclip`: `cobra` + `bubbletea` + GoReleaser)                                                                                                            | Fast builds, effortless cross-compilation and multi-platform releases; one codebase covers CLI, unified Headless Daemon (bundled in macOS `.app` and Linux/Windows), QR, mDNS, and TUI. | **Rust CLI**: Could share a protocol crate with Relay, but slower build/TUI iteration than Go; not chosen for v1.                                            |
-| **macOS desktop**                | **Swift** (SwiftUI `MenuBarExtra` thin shell + bundled `airclip` daemon)                                                                                          | Ultra-light native menu bar UI communicating with the bundled Go Headless Daemon over Unix Socket (HTTP JSON + SSE); avoids duplicating WS/mDNS/echo-loop logic. | Pure Swift sync engine sharing a Swift Package with iOS (duplicates stateful desktop daemon logic).                                                          |
+| **Relay server**                 | **Rust** (`axum` + `tokio` + `dashmap` + `rust-embed`)                                                                                                            | High performance, minimal memory footprint, low churn; compiles to a single static binary (with embedded static web) ideal for self-hosting. Enforces 96KB cap, per-IP rate limits, LRU channel cap, 5-min TTL, and optional `AIRCLIPBOARD_RELAY_TOKEN`. | **Cloudflare Workers (TypeScript + Durable Objects / KV)**: One-click free hosted option sharing the exact same minimal HTTP/WS protocol.                    |
+| **CLI / Desktop daemon / TUI**   | **Go** (`airclipboard`: `cobra` + `bubbletea` + GoReleaser)                                                                                                            | Fast builds, effortless cross-compilation and multi-platform releases; one codebase covers CLI, unified Headless Daemon (bundled in macOS `.app` and Linux/Windows), QR, mDNS, and TUI. | **Rust CLI**: Could share a protocol crate with Relay, but slower build/TUI iteration than Go; not chosen for v1.                                            |
+| **macOS desktop**                | **Swift** (SwiftUI `MenuBarExtra` thin shell + bundled `airclipboard` daemon)                                                                                          | Ultra-light native menu bar UI communicating with the bundled Go Headless Daemon over Unix Socket (HTTP JSON + SSE); avoids duplicating WS/mDNS/echo-loop logic. | Pure Swift sync engine sharing a Swift Package with iOS (duplicates stateful desktop daemon logic).                                                          |
 | **iOS mobile**                   | **Swift** (`AppIntents` + `Share Extension`)                                                                                                                      | Deep integration with Shortcuts, Control Center, Action Button, Back Tap, and Share Sheet, working around iOS background clipboard limits.      | **v2 enhancement**: `Custom Keyboard Extension` (one-tap Pull directly into any text field).                                                                 |
 | **Android mobile**               | **Kotlin** (`TileService` + transparent Activity + `ACTION_PROCESS_TEXT`)                                                                                         | Quick Settings tile for instant push-and-exit, plus text-selection menu trigger with zero screen-switching friction.                            | Accessibility Service / Shizuku background watcher (battery-heavy and permission-sensitive; not the default).                                                |
 | **Linux desktop UI**             | **Go Headless Daemon + thin per-DE shell**<br>• Omarchy/Hyprland: Waybar module + Go TUI<br>• Ubuntu/GNOME: SNI tray + tiny GNOME Shell extension<br>• KDE/other: pure Go D-Bus SNI tray + local Web UI | Respects clipboard permission differences across Wayland compositors with zero heavy runtime dependencies.                                      | • **Tauri v2**: Reuses static web across Linux/Windows, but depends on WebKitGTK.<br>• **Qt 6 (QML)**: Heavy C++ packaging and still cannot bypass GNOME Wayland limits.<br>• **GTK4 / Libadwaita**: Native only on GNOME. |
@@ -44,15 +44,15 @@ flowchart TB
     end
 
     subgraph Routing["Three-Tier Auto-Routing (Priority Probe)"]
-        L1["Level 1: LAN Direct (HTTP + E2EE)<br/>mDNS _airclip._tcp local push (<150ms)"]
+        L1["Level 1: LAN Direct (HTTP + E2EE)<br/>mDNS _airclipboard._tcp local push (<150ms)"]
         L2["Level 2: Tailscale Direct (HTTP + E2EE)<br/>WireGuard tunnel / MagicDNS"]
         L3["Level 3: Rust Relay / CF Worker (HTTPS/WSS)<br/>Public blind relay + short-TTL memory cache"]
     end
 
     subgraph Desktop["Desktop (Unified Go Daemon + Thin UI Shell)"]
-        Mac["macOS (SwiftUI MenuBarExtra + airclip daemon)"]
-        Linux["Linux (airclip daemon + Omarchy Waybar/TUI)"]
-        Win["Windows (airclip CLI / Tray)"]
+        Mac["macOS (SwiftUI MenuBarExtra + airclipboard daemon)"]
+        Linux["Linux (airclipboard daemon + Omarchy Waybar/TUI)"]
+        Win["Windows (airclipboard CLI / Tray)"]
     end
 
     Mobile --> L1
@@ -67,9 +67,9 @@ flowchart TB
 
 ### Asymmetric Transport Design (Battery & Reliability)
 
-- **Desktop (PC)**: Runs the unified Go **Headless Daemon** (`airclip daemon`), maintaining a lightweight **persistent WebSocket (`WSS`)** to the Relay while listening on a local **HTTP** port (advertised via mDNS `_airclip._tcp`) for LAN / Tailscale direct pushes. Auto-watches the system clipboard by default (with quick pause toggle, 64KB UTF-8 cap, and macOS `ConcealedType`/`TransientType`/`AutoGeneratedType` filtering). Exposes a local Unix Domain Socket (`~/.local/state/airclipboard/daemon.sock`, HTTP JSON + SSE) for thin desktop UI shells and CLI commands.
+- **Desktop (PC)**: Runs the unified Go **Headless Daemon** (`airclipboard daemon`), maintaining a lightweight **persistent WebSocket (`WSS`)** to the Relay while listening on a local **HTTP** port (advertised via mDNS `_airclipboard._tcp`) for LAN / Tailscale direct pushes. Auto-watches the system clipboard by default (with quick pause toggle, 64KB UTF-8 cap, and macOS `ConcealedType`/`TransientType`/`AutoGeneratedType` filtering). Exposes a local Unix Domain Socket (`~/.local/state/airclipboard/daemon.sock`, HTTP JSON + SSE) for thin desktop UI shells and CLI commands.
 - **Mobile (Phone)**: **No background WebSocket**. Both Push and Pull use **stateless HTTP (Direct) / HTTPS (Relay) `POST` / `GET`**, completing and disconnecting within the ~1-second lifecycle of a Shortcut or transparent Activity. In multi-desktop setups, reachable Direct Endpoints are pushed in parallel and the Relay also receives the ciphertext (deduplicated via message `id`) so sleeping or off-LAN PCs catch up.
-- **Relay cache & quota policy**: Each `channel_id` holds only the **single latest ciphertext** in memory with a default **5-minute TTL** (plus optional burn-after-read). Enforces a hard **96KB** body limit, per-IP rate limiting, bounded LRU channel slots, and an optional `AIRCLIP_RELAY_TOKEN` for private self-hosting. Sleeping PCs pull the latest item automatically upon reconnecting.
+- **Relay cache & quota policy**: Each `channel_id` holds only the **single latest ciphertext** in memory with a default **5-minute TTL** (plus optional burn-after-read). Enforces a hard **96KB** body limit, per-IP rate limiting, bounded LRU channel slots, and an optional `AIRCLIPBOARD_RELAY_TOKEN` for private self-hosting. Sleeping PCs pull the latest item automatically upon reconnecting.
 
 ---
 
@@ -139,8 +139,8 @@ sequenceDiagram
 
 ### 5.1 Zero-Account Pairing & Key Derivation
 
-- **Initial pairing**: Any device generates a local 256-bit random `Master Secret` and packs it with endpoint hints (Relay URL, optional Tailscale/LAN address) into a `Pairing URI` (`airclip://pair?...`) rendered as a QR code. Another device scans it to pair.
-- **At rest (CLI / Headless Daemon)**: on macOS the `Master Secret` is a generic-password item in the login Keychain (service `dev.yuler.airclipboard`, account = config file path) and `config.json` records `"secret_store": "keychain"`. Linux, `AIRCLIP_SECRET_STORE=file`, or a failed Keychain write keeps it in the 0600 `config.json` with `"secret_store": "file"`. See [ADR 0007](./adr/0007-master-secret-in-macos-keychain.md).
+- **Initial pairing**: Any device generates a local 256-bit random `Master Secret` and packs it with endpoint hints (Relay URL, optional Tailscale/LAN address) into a `Pairing URI` (`airclipboard://pair?...`) rendered as a QR code. Another device scans it to pair.
+- **At rest (CLI / Headless Daemon)**: on macOS the `Master Secret` is a generic-password item in the login Keychain (service `dev.yuler.airclipboard`, account = config file path) and `config.json` records `"secret_store": "keychain"`. Linux, `AIRCLIPBOARD_SECRET_STORE=file`, or a failed Keychain write keeps it in the 0600 `config.json` with `"secret_store": "file"`. See [ADR 0007](./adr/0007-master-secret-in-macos-keychain.md).
 - **Key derivation (HKDF-SHA256)**:
   - `channel_id = HKDF(Master Secret, info="airclipboard-channel-v1")` → sent to the Relay for routing and subscription.
   - `enc_key = HKDF(Master Secret, info="airclipboard-aes256gcm-v1")` → never leaves local devices.
@@ -158,7 +158,7 @@ Because encryption is implemented independently in **Go, Swift, Kotlin, and Type
 
 ### iOS (Swift)
 
-1. **Primary (zero app-switch)**: Background `AppIntent` (`PushTextIntent` / `PullTextIntent`) exposed through `AppShortcutsProvider` and `ControlWidget`, bound directly to **Control Center / Action Button / Back Tap / AssistiveTouch**. `PushTextIntent` reads `UIPasteboard` itself; onboarding guides the user once to *Settings → AirClip → Paste from Other Apps → Allow* so no paste prompt appears. An optional `text` parameter lets user-built Shortcuts pass content in.
+1. **Primary (zero app-switch)**: Background `AppIntent` (`PushTextIntent` / `PullTextIntent`) exposed through `AppShortcutsProvider` and `ControlWidget`, bound directly to **Control Center / Action Button / Back Tap / AssistiveTouch**. `PushTextIntent` reads `UIPasteboard` itself; onboarding guides the user once to *Settings → AirClipboard → Paste from Other Apps → Allow* so no paste prompt appears. An optional `text` parameter lets user-built Shortcuts pass content in.
 2. **Copy-free send**: Unobtrusive `Share Extension` to encrypt and send selected text or links directly from the Share Sheet, bypassing the `UIPasteboard` paste-permission prompt.
 3. **v2 enhancement**: `Custom Keyboard Extension` to pull the desktop clipboard directly into any text field with one tap.
 
@@ -184,6 +184,6 @@ iOS v1 decisions (pairing, storage, Pull/Push behavior, project layout) live in 
 
 ## 8. Phased Roadmap
 
-- **Phase 1 (Core loop & UI alignment)**: Build multi-platform UI layout board (`prototypes/`) → lock `spec/` (wire protocol + `spec/crypto-test-vectors.json`) → build **Rust Blind Relay** (`relay/`, with embedded static guest web) + **Go `airclip` CLI / Headless Daemon** (`cli/`), verifying LAN / Tailscale / Relay routing and the guest web flow.
-- **Phase 2 (Desktop daily drivers)**: Build **macOS SwiftUI `MenuBarExtra` shell** (`macos/`, bundling `airclip`) and **Linux Omarchy integration** (Waybar status module + `airclip tui` shortcut).
+- **Phase 1 (Core loop & UI alignment)**: Build multi-platform UI layout board (`prototypes/`) → lock `spec/` (wire protocol + `spec/crypto-test-vectors.json`) → build **Rust Blind Relay** (`relay/`, with embedded static guest web) + **Go `airclipboard` CLI / Headless Daemon** (`cli/`), verifying LAN / Tailscale / Relay routing and the guest web flow.
+- **Phase 2 (Desktop daily drivers)**: Build **macOS SwiftUI `MenuBarExtra` shell** (`macos/`, bundling `airclipboard`) and **Linux Omarchy integration** (Waybar status module + `airclipboard tui` shortcut).
 - **Phase 3 (Mobile & release)**: Build **iOS Swift** (`AppIntent` + `Share Extension`), **Android Kotlin** (`TileService` + `ACTION_PROCESS_TEXT` + Share), **Cloudflare Worker** one-click deploy, GoReleaser automation, and self-hosting docs.

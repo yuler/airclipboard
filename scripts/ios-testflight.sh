@@ -43,7 +43,7 @@ VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' "
 
 # No "//" in the path: xcconfig files treat it as a comment.
 TMP=${TMPDIR:-/tmp}
-WORK=$(mktemp -d "${TMP%/}/airclip-testflight.XXXXXX")
+WORK=$(mktemp -d "${TMP%/}/airclipboard-testflight.XXXXXX")
 KEYCHAIN=$WORK/signing.keychain-db
 ORIG_KEYCHAINS=()
 
@@ -111,10 +111,10 @@ done
 echo 'PROVISIONING_PROFILE_SPECIFIER = $(PROFILE_$(PRODUCT_BUNDLE_IDENTIFIER:c99extidentifier))' >>"$XCCONFIG"
 
 # ── Archive ───────────────────────────────────────────────────────────────────
-log "Archiving AirClip iOS $VERSION ($BUILD_NUMBER)"
+log "Archiving AirClipboard iOS $VERSION ($BUILD_NUMBER)"
 APPLE_TEAM_ID=$APPLE_TEAM_ID "$ROOT/scripts/ios-project.sh" >/dev/null
-ARCHIVE=$WORK/AirClip.xcarchive
-xcodebuild -quiet -project "$IOS_DIR/AirClip.xcodeproj" -scheme AirClip -configuration Release \
+ARCHIVE=$WORK/AirClipboard.xcarchive
+xcodebuild -quiet -project "$IOS_DIR/AirClipboard.xcodeproj" -scheme AirClipboard -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -xcconfig "$XCCONFIG" \
   CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
 
@@ -153,5 +153,5 @@ if [[ $DESTINATION == upload ]]; then
   asc publish testflight --app "$APP_ID" --ipa "$IPA" --upload-only --output json >/dev/null
 fi
 
-log "Done: AirClip iOS $VERSION ($BUILD_NUMBER)"
+log "Done: AirClipboard iOS $VERSION ($BUILD_NUMBER)"
 printf '%s (%s)\n' "$VERSION" "$BUILD_NUMBER"

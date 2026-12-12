@@ -21,32 +21,32 @@
         }
       }
     },
-    "Add Push Clipboard and Pull Clipboard to Control Center, the Action Button, or Back Tap. Set Settings › AirClip › Paste from Other Apps to Allow so Push runs without a prompt.": {
+    "Add Push Clipboard and Pull Clipboard to Control Center, the Action Button, or Back Tap. Set Settings › AirClipboard › Paste from Other Apps to Allow so Push runs without a prompt.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将「推送剪贴板」和「拉取剪贴板」添加到控制中心、操作按钮或轻点背面。在「设置 › AirClip › 从其他 App 粘贴」中选择「允许」，推送时就不会弹出提示。"
+            "value": "将「推送剪贴板」和「拉取剪贴板」添加到控制中心、操作按钮或轻点背面。在「设置 › AirClipboard › 从其他 App 粘贴」中选择「允许」，推送时就不会弹出提示。"
           }
         }
       }
     },
-    "AirClip": {
+    "AirClipboard": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirClip"
+            "value": "AirClipboard"
           }
         }
       }
     },
-    "AirClip is not paired. Open the app to pair.": {
+    "AirClipboard is not paired. Open the app to pair.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirClip 尚未配对，请打开 App 进行配对。"
+            "value": "AirClipboard 尚未配对，请打开 App 进行配对。"
           }
         }
       }
@@ -641,12 +641,12 @@
         }
       }
     },
-    "This Pairing URI needs a newer AirClip.": {
+    "This Pairing URI needs a newer AirClipboard.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这个 Pairing URI 需要更新版本的 AirClip。"
+            "value": "这个 Pairing URI 需要更新版本的 AirClipboard。"
           }
         }
       }
@@ -661,12 +661,12 @@
         }
       }
     },
-    "This is not an AirClip Pairing URI.": {
+    "This is not an AirClipboard Pairing URI.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这不是 AirClip 的 Pairing URI。"
+            "value": "这不是 AirClipboard 的 Pairing URI。"
           }
         }
       }

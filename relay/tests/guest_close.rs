@@ -8,9 +8,9 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
-use airclip_relay::build_router;
-use airclip_relay::config::RelayConfig;
-use airclip_relay::state::AppState;
+use airclipboard_relay::build_router;
+use airclipboard_relay::config::RelayConfig;
+use airclipboard_relay::state::AppState;
 
 const CH: &str = "ESIzRFVmd4iZAKq7zN3u_w";
 
@@ -35,7 +35,7 @@ async fn create(app: &axum::Router, ch: &str, mode: &str) -> Value {
 async fn close(app: &axum::Router, ch: &str, token: Option<&str>) -> StatusCode {
     let mut req = Request::delete(format!("/v1/guest/{ch}"));
     if let Some(t) = token {
-        req = req.header("x-airclip-owner-token", t);
+        req = req.header("x-airclipboard-owner-token", t);
     }
     app.clone()
         .oneshot(req.body(Body::empty()).unwrap())
@@ -133,7 +133,7 @@ async fn close_ends_websocket_subscribers() {
         .unwrap();
     ws_req
         .headers_mut()
-        .insert("x-airclip-owner-token", token.parse().unwrap());
+        .insert("x-airclipboard-owner-token", token.parse().unwrap());
     let (mut ws, _) = connect_async(ws_req).await.unwrap();
     assert_eq!(close(&app, CH, Some(&token)).await, StatusCode::NO_CONTENT);
 

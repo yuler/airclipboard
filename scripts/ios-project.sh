@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate ios/AirClip.xcodeproj. APPLE_TEAM_ID comes from the environment or <repo>/.env
+# Generate ios/AirClipboard.xcodeproj. APPLE_TEAM_ID comes from the environment or <repo>/.env
 # (see .env.example); leave it empty for unsigned simulator builds.
 set -euo pipefail
 

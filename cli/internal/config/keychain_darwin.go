@@ -40,7 +40,7 @@ static OSStatus acKcSet(const char *service, const char *account, const char *se
 	CFDictionarySetValue(attrs, kSecValueData, data);
 	OSStatus st = SecItemUpdate(q, attrs);
 	if (st == errSecItemNotFound) {
-		CFStringRef label = acStr("AirClip Master Secret");
+		CFStringRef label = acStr("AirClipboard Master Secret");
 		CFDictionarySetValue(q, kSecAttrLabel, label);
 		CFDictionarySetValue(q, kSecValueData, data);
 		st = SecItemAdd(q, NULL);

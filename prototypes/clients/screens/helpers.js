@@ -38,7 +38,7 @@ window.UI = (function () {
     return `
       <div class="mac-desk">
         <div class="mac-menubar">
-          <div class="mac-mb-left"><span></span><span>AirClip</span><span class="mac-mb-dim">File · Edit · View · Window</span></div>
+          <div class="mac-mb-left"><span></span><span>AirClipboard</span><span class="mac-mb-dim">File · Edit · View · Window</span></div>
           <div class="mac-mb-right">
             <span class="${iconCls}">⌘ ${statusText}</span>
             <span class="mac-mb-dim">Wi-Fi · 98% · Sat 01:24</span>

@@ -4,7 +4,7 @@ status: accepted
 
 # Asymmetric Transport and Three-Tier Routing
 
-Desktop clients maintain a persistent WebSocket (`WSS`) to the relay and listen on a local HTTP port, while mobile clients never hold background WebSockets and only send stateless HTTP/HTTPS `POST`/`GET` requests. Senders probe endpoints in order—LAN direct (plain HTTP with mDNS `_airclip._tcp` discovery, 150ms timeout), Tailscale direct (plain HTTP over WireGuard), then Relay (HTTPS)—relying on AES-256-GCM E2EE + AAD for confidentiality and integrity on direct hops. In multi-desktop setups, senders push to reachable direct endpoints in parallel and ensure the relay also receives the ciphertext (deduplicated by message `id`) so sleeping or off-LAN desktops catch up. The relay caches only the single latest ciphertext per channel in memory with a short TTL (5–10 minutes) rather than persisting history.
+Desktop clients maintain a persistent WebSocket (`WSS`) to the relay and listen on a local HTTP port, while mobile clients never hold background WebSockets and only send stateless HTTP/HTTPS `POST`/`GET` requests. Senders probe endpoints in order—LAN direct (plain HTTP with mDNS `_airclipboard._tcp` discovery, 150ms timeout), Tailscale direct (plain HTTP over WireGuard), then Relay (HTTPS)—relying on AES-256-GCM E2EE + AAD for confidentiality and integrity on direct hops. In multi-desktop setups, senders push to reachable direct endpoints in parallel and ensure the relay also receives the ciphertext (deduplicated by message `id`) so sleeping or off-LAN desktops catch up. The relay caches only the single latest ciphertext per channel in memory with a short TTL (5–10 minutes) rather than persisting history.
 
 ## Considered Options
 

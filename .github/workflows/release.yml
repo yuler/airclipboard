@@ -43,9 +43,9 @@ jobs:
           # Notes start at the previous desktop release, not at another line's tag.
           prev=$(git ls-remote --tags --refs origin 'desktop-v*' | sed 's|.*refs/tags/||' |
             { grep -vxF "$TAG" || true; } | sort -V | tail -1)
-          gh release create "$TAG" --verify-tag --latest --title "AirClip Desktop $v" --generate-notes \
+          gh release create "$TAG" --verify-tag --latest --title "AirClipboard Desktop $v" --generate-notes \
             ${prev:+--notes-start-tag "$prev"} \
-            "AirClip-$v.dmg" "airclip-$v-linux-amd64" "airclip-$v-linux-arm64" SHA256SUMS
+            "AirClipboard-$v.dmg" "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" SHA256SUMS
       - name: Publish latest.json
         env:
           GH_TOKEN: ${{ github.token }}

@@ -275,7 +275,7 @@ func (c *Client) CloseGuest(ctx context.Context, channelID, ownerToken string) e
 	if err != nil {
 		return err
 	}
-	req.Header.Set("X-Airclip-Owner-Token", ownerToken)
+	req.Header.Set("X-Airclipboard-Owner-Token", ownerToken)
 	resp, err := c.RelayClient.Do(req)
 	if err != nil {
 		return err

@@ -62,8 +62,8 @@ func TestWriteOnlyGuestWSSendsOwnerTokenAndReceivesPush(t *testing.T) {
 			mu.Unlock()
 
 			if isGuest {
-				if r.Header.Get("X-Airclip-Owner-Token") != expectedOwner {
-					wsErr <- "missing or wrong X-Airclip-Owner-Token: " + r.Header.Get("X-Airclip-Owner-Token")
+				if r.Header.Get("X-Airclipboard-Owner-Token") != expectedOwner {
+					wsErr <- "missing or wrong X-Airclipboard-Owner-Token: " + r.Header.Get("X-Airclipboard-Owner-Token")
 					w.WriteHeader(http.StatusForbidden)
 					return
 				}
