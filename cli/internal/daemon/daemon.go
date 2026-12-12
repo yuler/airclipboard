@@ -78,10 +78,14 @@ type Daemon struct {
 	recent         []RecentPayload
 	guests         map[string]*activeGuest
 
-	syncMu     sync.Mutex
-	runCtx     context.Context
-	syncCancel context.CancelFunc
-	directSrv  *http.Server
+	syncMu          sync.Mutex
+	runCtx          context.Context
+	syncCancel      context.CancelFunc
+	mdnsDone        chan struct{}
+	directSrv       *http.Server
+	mdnsAdv         mdnsAdvertiser
+	mdnsRefresh     time.Duration
+	mdnsNetResolver func(boundAddr net.Addr) (ifaces []net.Interface, ips []string, skip bool)
 
 	sseMu   sync.Mutex
 	sseSubs map[chan Event]struct{}
@@ -459,6 +463,10 @@ func (d *Daemon) stopSyncLoopsLocked() {
 		d.syncCancel()
 		d.syncCancel = nil
 	}
+	if d.mdnsDone != nil {
+		<-d.mdnsDone
+		d.mdnsDone = nil
+	}
 	if d.directSrv != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		_ = d.directSrv.Shutdown(shutdownCtx)
@@ -513,6 +521,12 @@ func (d *Daemon) startSyncLoopsLocked() error {
 		})
 	}
 	go d.watchClipboard(syncCtx)
+	mdnsDone := make(chan struct{})
+	d.mdnsDone = mdnsDone
+	go func() {
+		defer close(mdnsDone)
+		d.runMDNSLoop(syncCtx, directLn.Addr(), cfg.DeviceName, cfg.SenderID)
+	}()
 	return nil
 }
 
