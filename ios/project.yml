@@ -42,6 +42,7 @@ targets:
         CFBundleLocalizations: [en, zh-Hans]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false # E2EE of the user's own clipboard only; exempt (no TestFlight compliance prompt)
         UIRequiresFullScreen: true # portrait-only needs this, or App Store Connect rejects the build (90474)
         CFBundleURLTypes:
           - CFBundleURLName: dev.yuler.airclipboard.pair

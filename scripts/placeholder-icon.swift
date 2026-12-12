@@ -1,7 +1,8 @@
 // Draws the placeholder app icon: the SF Symbol "doc.on.clipboard" in white on a blue
 // gradient, 1024x1024, opaque (App Store icons must not have an alpha channel).
 // Usage: swift scripts/placeholder-icon.swift <out.png>
-// Temporary until a designed icon replaces ios/AirClip/Assets.xcassets/AppIcon.appiconset.
+// Temporary until a designed icon replaces ios/ and macos/AirClip/Assets.xcassets/AppIcon.appiconset
+// (macOS sizes: sips -z N N AppIcon.png --out icon_SxS@Kx.png).
 import AppKit
 
 let size = 1024
