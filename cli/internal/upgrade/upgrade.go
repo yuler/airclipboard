@@ -1,5 +1,5 @@
-// Package upgrade implements `airclipboard upgrade` for standalone (Linux) installs.
-// The macOS app updates itself through Sparkle; its bundled daemon must not be replaced here.
+// Package upgrade implements `airclipboard upgrade` for standalone Linux binaries
+// and macOS .app bundles.
 package upgrade
 
 import (
@@ -94,55 +94,81 @@ func CompareURL(current, latest string) string {
 	return fmt.Sprintf("%sdesktop-v%s...desktop-v%s", compareBase, c, latest)
 }
 
-// AssetKey is the latest.json asset for this platform, or an error when no standalone build exists.
+// AssetKey is the latest.json asset for a standalone binary on this platform.
 func AssetKey(goos, goarch string) (string, error) {
 	if goos != "linux" || (goarch != "amd64" && goarch != "arm64") {
-		return "", fmt.Errorf("no standalone build for %s/%s; on macOS update the app (Check for Updates…)", goos, goarch)
+		return "", fmt.Errorf("no standalone build for %s/%s; on macOS run airclipboard from AirClipboard.app or re-run install.sh", goos, goarch)
 	}
 	return "linux-" + goarch, nil
 }
 
-// InsideAppBundle reports whether exe lives in a macOS .app bundle (managed by Sparkle).
+// AppBundlePath returns the enclosing .app bundle path when exe lives inside a
+// macOS .app bundle (e.g. /Applications/AirClipboard.app/Contents/Helpers/airclipboard).
+func AppBundlePath(exe string) (string, bool) {
+	const marker = ".app/Contents/"
+	idx := strings.Index(exe, marker)
+	if idx < 0 {
+		return "", false
+	}
+	return exe[:idx+len(".app")], true
+}
+
+// InsideAppBundle reports whether exe lives in a macOS .app bundle.
 func InsideAppBundle(exe string) bool {
-	return strings.Contains(exe, ".app/Contents/")
+	_, ok := AppBundlePath(exe)
+	return ok
 }
 
 // Install downloads the asset, verifies it against SHA256SUMS, and atomically replaces exe.
-func Install(ctx context.Context, c *http.Client, l *Latest, key, exe string) error {
+func Install(ctx context.Context, c *http.Client, l *Latest, key, exe string, rep Reporter) error {
 	assetURL, sumsURL := l.Assets[key], l.Assets["sha256sums"]
 	if assetURL == "" || sumsURL == "" {
 		return fmt.Errorf("release %s has no %s asset", l.Tag, key)
 	}
-	want, err := expectedSum(ctx, c, sumsURL, filepath.Base(assetURL))
-	if err != nil {
-		return err
-	}
-	body, err := get(ctx, c, assetURL)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-
 	tmp, err := os.CreateTemp(filepath.Dir(exe), ".airclipboard-upgrade-*")
 	if err != nil {
 		return fmt.Errorf("cannot write next to %s (try sudo): %w", exe, err)
 	}
 	defer os.Remove(tmp.Name())
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(tmp, h), body); err != nil {
+	if err := downloadVerified(ctx, c, assetURL, sumsURL, tmp, rep); err != nil {
 		tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", filepath.Base(assetURL), got, want)
-	}
 	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
 		return err
 	}
+	reportStep(rep, fmt.Sprintf("Replacing %s", exe))
 	return os.Rename(tmp.Name(), exe)
+}
+
+func downloadVerified(ctx context.Context, c *http.Client, assetURL, sumsURL string, dst io.Writer, rep Reporter) error {
+	name := filepath.Base(assetURL)
+	want, err := expectedSum(ctx, c, sumsURL, name)
+	if err != nil {
+		return err
+	}
+	reportStep(rep, fmt.Sprintf("Downloading %s", name))
+	resp, err := getResp(ctx, c, assetURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	h := sha256.New()
+	pw := &progressWriter{rep: rep, total: resp.ContentLength}
+	_, err = io.Copy(io.MultiWriter(dst, h, pw), resp.Body)
+	reportProgressDone(rep)
+	if err != nil {
+		return err
+	}
+	reportStep(rep, "Verifying SHA256 checksum")
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		return fmt.Errorf("checksum mismatch for %s: got %s, want %s", name, got, want)
+	}
+	return nil
 }
 
 func expectedSum(ctx context.Context, c *http.Client, url, name string) (string, error) {
@@ -162,6 +188,14 @@ func expectedSum(ctx context.Context, c *http.Client, url, name string) (string,
 }
 
 func get(ctx context.Context, c *http.Client, url string) (io.ReadCloser, error) {
+	resp, err := getResp(ctx, c, url)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
+func getResp(ctx context.Context, c *http.Client, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -174,5 +208,5 @@ func get(ctx context.Context, c *http.Client, url string) (io.ReadCloser, error)
 		resp.Body.Close()
 		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	return resp.Body, nil
+	return resp, nil
 }

@@ -20,9 +20,9 @@ func newUpgradeCmd() *cobra.Command {
 	var latestURL string
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Upgrade a standalone airclipboard binary to the latest desktop release",
-		Long: "Upgrade replaces this binary with the latest desktop release (checksum-verified).\n" +
-			"The macOS app updates itself via Sparkle; use Check for Updates… there.",
+		Short: "Upgrade airclipboard to the latest desktop release",
+		Long: "Upgrade downloads the latest desktop release (checksum-verified) and installs it in place.\n" +
+			"On macOS, when run from inside AirClipboard.app, it replaces the app bundle, restarts the daemon, and relaunches the app if it was running.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 			defer cancel()
@@ -33,13 +33,8 @@ func newUpgradeCmd() *cobra.Command {
 			if exe, err = filepath.EvalSymlinks(exe); err != nil {
 				return err
 			}
-			if upgrade.InsideAppBundle(exe) {
-				return fmt.Errorf("this binary is bundled in the AirClipboard app; update the app instead (Check for Updates…)")
-			}
-			key, err := upgrade.AssetKey(runtime.GOOS, runtime.GOARCH)
-			if err != nil {
-				return err
-			}
+			appPath, bundled := upgrade.AppBundlePath(exe)
+			isMacApp := runtime.GOOS == "darwin" && bundled
 			c := &http.Client{}
 			latest, err := upgrade.FetchLatest(ctx, c, latestURL)
 			if err != nil {
@@ -59,7 +54,19 @@ func newUpgradeCmd() *cobra.Command {
 			if check {
 				return nil
 			}
-			if err := upgrade.Install(ctx, c, latest, key, exe); err != nil {
+			rep := upgrade.NewReporter(os.Stderr, upgrade.IsTerminal(os.Stderr))
+			if isMacApp {
+				if err := upgrade.InstallAppBundle(ctx, c, latest, appPath, rep); err != nil {
+					return err
+				}
+				fmt.Printf("Upgraded %s to %s.\n", appPath, latest.Version)
+				return nil
+			}
+			key, err := upgrade.AssetKey(runtime.GOOS, runtime.GOARCH)
+			if err != nil {
+				return err
+			}
+			if err := upgrade.Install(ctx, c, latest, key, exe, rep); err != nil {
 				return err
 			}
 			fmt.Printf("Upgraded %s to %s. Restart the daemon to use it.\n", exe, latest.Version)
