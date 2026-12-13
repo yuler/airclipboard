@@ -51,6 +51,15 @@ func TestAssetKey(t *testing.T) {
 	if !InsideAppBundle("/Applications/AirClipboard.app/Contents/Helpers/airclipboard") {
 		t.Fatal("bundle path not detected")
 	}
+	if p, ok := AppBundlePath("/Applications/AirClipboard.app/Contents/Helpers/airclipboard"); !ok || p != "/Applications/AirClipboard.app" {
+		t.Fatalf("AppBundlePath = (%q, %v)", p, ok)
+	}
+	if p, ok := AppBundlePath("/Users/alice/Applications/AirClipboard.app/Contents/Helpers/airclipboard"); !ok || p != "/Users/alice/Applications/AirClipboard.app" {
+		t.Fatalf("AppBundlePath custom dir = (%q, %v)", p, ok)
+	}
+	if _, ok := AppBundlePath("/usr/local/bin/airclipboard"); ok {
+		t.Fatal("non-bundle path should not match")
+	}
 }
 
 func serve(t *testing.T, bin []byte, sumOf []byte) *Latest {
@@ -72,7 +81,7 @@ func TestInstall(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "airclipboard")
 	os.WriteFile(exe, []byte("old"), 0o755)
 	l := serve(t, []byte("new"), []byte("new"))
-	if err := Install(context.Background(), http.DefaultClient, l, "linux-amd64", exe); err != nil {
+	if err := Install(context.Background(), http.DefaultClient, l, "linux-amd64", exe, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "new" {
@@ -84,7 +93,7 @@ func TestInstallChecksumMismatchKeepsOld(t *testing.T) {
 	exe := filepath.Join(t.TempDir(), "airclipboard")
 	os.WriteFile(exe, []byte("old"), 0o755)
 	l := serve(t, []byte("tampered"), []byte("new"))
-	if err := Install(context.Background(), http.DefaultClient, l, "linux-amd64", exe); err == nil {
+	if err := Install(context.Background(), http.DefaultClient, l, "linux-amd64", exe, nil); err == nil {
 		t.Fatal("want checksum error")
 	}
 	if b, _ := os.ReadFile(exe); string(b) != "old" {
