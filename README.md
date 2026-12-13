@@ -1,107 +1,117 @@
 # airclipboard
 
-**私人版纯文本 AirDrop —— 跨设备、免账号、端到端加密的极简云剪贴板。**
+[![Release](https://img.shields.io/github/v/release/yuler/airclipboard?label=release)](https://github.com/yuler/airclipboard/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#license)
+[![Website](https://img.shields.io/badge/website-airclipboard.yuler.dev-0f172a)](https://airclipboard.yuler.dev)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20iOS-informational)](#platforms--architecture)
 
-在手机上复制一段文字、验证码或命令，电脑上立刻可贴；在电脑上复制一段内容，手机上一键拉取。不绑定操作系统生态，不依赖聊天软件中转，不收集任何账号与明文数据。
+**English** | [简体中文](./README.zh.md)
 
----
+**A private plain-text AirDrop — a minimal, zero-account, end-to-end encrypted cross-device clipboard.**
 
-## 为什么做 airclipboard？
-
-如果你符合以下任意一种场景，你会懂传统方案有多割裂：
-
-* **跨生态混搭**：用着 iPhone + Linux / Windows，或者 Android + Mac，系统自带的接力/隔空剪贴板完全不可用。
-* **受限网络环境**：公司电脑不方便登私人微信/Telegram，或者手机与电脑处于隔离的内网/不同局域网。
-* **不想把聊天软件当剪贴板**：每次传一段链接或验证码，都要切进文件传输助手 → 粘贴 → 发送 → 另一端再手动选中复制，操作路径太长。
-* **拒绝隐私裸奔与账号繁琐**：剪贴板里经常有密码、Token、地址和敏感片段，不想注册第三方账号，也不想把明文存进陌生人的数据库。
-* **偶尔需要临时传给别人 / 公用机**：想让同事把一段配置发到自己剪贴板，或临时在另一台电脑贴一段文字，但不想让对方装 App，更不想暴露自己的常用剪贴板。
-
-`airclipboard` 只做一件事：**把跨设备纯文本传递的摩擦压到最低，同时把隐私控制权 100% 留在你手里。**
+Copy text, a verification code, or a command on your phone and paste it immediately on your computer; copy on your computer and Pull it on your phone with one tap. No OS ecosystem lock-in, no chat-app workarounds, and zero accounts or plaintext collected.
 
 ---
 
-## 核心特性
+## Why airclipboard?
 
-* **极度克制的定位**：专注短文本同步（链接、代码段、验证码、笔记片段），不塞文件传输、富文本历史库或社交功能。
-* **免账号匿名 + 端到端加密（E2EE）**：无需注册登录，扫码即完成设备配对；所有内容在端侧经 `AES-256-GCM` 加密，中继服务器仅见密文，且只做几分钟的内存短时缓存。
-* **移动端极短触发入口**：针对 iOS/Android 禁止后台静默读剪贴板的系统限制，深度适配原生快捷方式：
-  * **iOS**：快捷指令（支持敲击背面 / Action Button / 控制中心一键触发）+ 系统分享菜单直传。
-  * **Android**：下拉快捷磁贴无感秒传 + 任意界面划词菜单直接「发到电脑」。
-* **多级连接，自由自建**：
-  * 同局域网优先 **LAN 直连**，无公网也能用。
-  * 支持直接填入 **Tailscale** 内网节点，纯自用甚至无需公网服务器。
-  * 支持 **自建 Rust 单文件 Relay** 或 **一键部署 Cloudflare Worker**，也兼容官方免费盲中继。
-* **临时访客与部分授权**：PC 端一键生成限时二维码，支持设置 **仅写入（`write-only`）** 或 **阅后即焚（`read-once`）** 权限。对方无需安装任何客户端，手机扫码打开纯静态网页即可加密发送（密钥通过 URL `#fragment` 传递，不经过服务器），到期自动销毁。
+If any of these sound familiar, you know how fragmented existing workarounds are:
 
----
+* **Mixed ecosystems**: Using iPhone + Linux/Windows, or Android + Mac, where built-in Universal Clipboard / Handoff is unavailable.
+* **Restricted networks**: Work machines where signing into personal chat apps isn't an option, or devices sitting on isolated LANs/subnets.
+* **Chat apps make terrible clipboards**: Sending a link or OTP through "Saved Messages" / File Transfer, switching apps, selecting, and copying again adds way too much friction.
+* **Privacy & zero-account simplicity**: Clipboards carry passwords, tokens, addresses, and sensitive snippets — you shouldn't have to create an account or hand plaintext to someone else's database.
+* **Temporary sharing with others / public machines**: Letting a colleague push a config snippet to your clipboard, or pasting once on another machine, without making them install an app or exposing your main Channel.
 
-## 支持平台与架构
-
-| 平台 / 组件 | 形态 | 技术栈 |
-|---|---|---|
-| **Relay 中继** | 轻量单文件服务（内嵌静态 Web） / CF Worker | Rust / TypeScript |
-| **CLI & Linux 桌面** | 命令行 + 后台守护进程 + TUI / 托盘 | Go |
-| **macOS** | 原生菜单栏常驻应用 | Swift |
-| **iOS** | AppIntent 快捷指令 + Share Extension | Swift |
-| **Android** | 快捷磁贴 + 透明发送通道 + 划词菜单 | Kotlin |
-| **Web（访客/应急）** | 免安装纯静态页面（本地 Web Crypto 加密） | HTML + CSS3 + TS |
-| **Windows** | CLI / 托盘（原生 GUI 待定） | Go |
-
-完整的技术选型、加密规范与交互时序图请参阅 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+`airclipboard` does one thing well: **minimize the friction of cross-device plain-text transfer while keeping 100% of privacy control in your hands.**
 
 ---
 
-## 安装
+## Core Features
+
+* **Deliberately minimal scope**: Focused on short plain-text Clipboard Payloads (links, code snippets, OTPs, short notes) — no file transfers, rich-text history vaults, or social bloat.
+* **Zero-account pairing + End-to-End Encryption (E2EE)**: No signup or login — scan a Pairing URI QR code to share a **Master Secret**. All payloads are encrypted client-side with `AES-256-GCM`; the **Blind Relay** only sees ciphertext and holds only the latest entry briefly in memory.
+* **Fast mobile triggers**: Built around native OS triggers to respect iOS/Android background clipboard restrictions:
+  * **iOS**: AppIntents / Shortcuts (Back Tap, Action Button, Control Center controls) + Share Extension.
+  * **Android** *(planned)*: Quick Settings Tile + `ACTION_PROCESS_TEXT` text-selection menu.
+* **Three-tier routing, self-host anywhere**:
+  * **LAN Direct Endpoint** (with mDNS discovery) first — works even without internet access.
+  * **Tailscale** Direct Endpoint support — private cross-network sync with no public server required.
+  * **Self-hosted single-binary Rust Blind Relay** or *(planned)* **Cloudflare Worker**, plus optional fallback to a public Blind Relay.
+* **Guest Channel with scoped permissions**: Generate a time-limited QR code from desktop with **write-only** or **read-once** permissions. Guests open a static web page with no app install required; the encryption key stays in the URL `#fragment` (never sent to the relay), and the Guest Channel ends automatically on **Expire**, **Burn**, or owner **Close**.
+
+---
+
+## Platforms & Architecture
+
+| Platform / Component      | Form Factor                                                             | Tech Stack        | Status                     |
+| ------------------------- | ----------------------------------------------------------------------- | ----------------- | -------------------------- |
+| **Blind Relay**           | Single-binary service (with embedded guest web) / CF Worker *(planned)* | Rust / TypeScript | Implemented (Rust)         |
+| **CLI & Headless Daemon** | CLI + background Headless Daemon (Linux TUI / tray planned)             | Go                | Implemented (CLI & Daemon) |
+| **macOS**                 | Native menu bar UI Shell + LaunchAgent                                  | Swift             | Implemented                |
+| **iOS**                   | AppIntents + Control Center + Share Extension                           | Swift             | Implemented (TestFlight)   |
+| **Web (Guest)**           | Zero-install static page (local Web Crypto E2EE)                        | HTML + CSS + JS   | Implemented                |
+| **Android**               | Quick Settings Tile + transparent sender + text-selection action        | Kotlin            | Planned                    |
+| **Windows**               | CLI / system tray (native GUI TBD)                                      | Go                | Planned                    |
+
+See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for architecture and sequence diagrams, [`spec/PROTOCOL.md`](./spec/PROTOCOL.md) for the protocol specification, and [`GLOSSARY.md`](./GLOSSARY.md) for domain terminology.
+
+---
+
+## Installation
 
 ```sh
 curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 ```
 
-* **macOS 14+**：安装 `AirClipboard.app` 到 `/Applications`，并把内置的 `airclipboard` 链接到 `~/.local/bin/airclipboard`。
-* **Linux（amd64 / arm64）**：安装 `airclipboard` 到 `~/.local/bin/airclipboard`。
-* 重复执行即原地升级；`AIRCLIPBOARD_VERSION=X.Y.Z` 可指定版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
+* **macOS 14+**: Installs `AirClipboard.app` to `/Applications` and symlinks the bundled `airclipboard` binary to `~/.local/bin/airclipboard`.
+* **Linux (`amd64` / `arm64`)**: Installs `airclipboard` to `~/.local/bin/airclipboard`.
+* Re-run the command to upgrade in place, or set `AIRCLIPBOARD_VERSION=X.Y.Z` to pin a version. All artifacts are published on [Releases](https://github.com/yuler/airclipboard/releases).
 
-## 发布
+## Releases
 
-每条发版线独立打 tag、独立递增版本号：
+Each release line is tagged and versioned independently:
 
-| 发版线    | Tag              | 产物                                   |
-| --------- | ---------------- | -------------------------------------- |
-| `desktop` | `desktop-vX.Y.Z` | DMG（内置 CLI）、Linux CLI、SHA256SUMS |
-| `relay`   | `relay-vX.Y.Z`   | 待定                                   |
-| `ios`     | `ios-vX.Y.Z`     | 发版记录（分发走 App Store）           |
-| `android` | `android-vX.Y.Z` | APK                                    |
+| Release Line | Tag              | Artifacts                                                         |
+| ------------ | ---------------- | ----------------------------------------------------------------- |
+| `desktop`    | `desktop-vX.Y.Z` | Signed & notarized DMG (with bundled CLI), Linux CLI, `SHA256SUMS` |
+| `relay`      | `relay-vX.Y.Z`   | Planned                                                           |
+| `ios`        | `ios-vX.Y.Z`     | Release notes (distributed via TestFlight / App Store)            |
+| `android`    | `android-vX.Y.Z` | APK *(planned)*                                                   |
 
-* **桌面发布**：在 `main` 上推送 `desktop-vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，创建 GitHub Release，再触发 Pages 部署。
-* **`latest.json`**：Pages 部署时由 [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) 根据 GitHub Releases 生成 `https://airclipboard.yuler.dev/releases/<line>/latest.json`，`install.sh` 和各端更新检查读取它。手动修改 Release 后，重新运行 Pages workflow 即可刷新。
-* **本地构建**：`VERSION=X.Y.Z mise run macos:release`，产物在 `macos/.build/release/`。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
-
----
-
-## 部署与使用方式（规划中）
-
-`airclipboard` 支持三种后端连接模式，均可在客户端随时切换或组合降级：
-
-1. **纯局域网 / Tailscale 模式（零服务器）**：在电脑端启动本地监听，手机直接通过局域网或 Tailscale 地址推送，流量完全不经过公网。
-2. **私有 Rust Relay 模式（推荐自建）**：单二进制文件，内置访客静态网页，低内存常驻，丢在任意 VPS 或家庭 NAS 即可运行。
-3. **Cloudflare Worker 模式（零成本公网）**：一键部署至个人 Cloudflare 账号，利用免费额度即可满足个人全天候跨网同步。
+* **Desktop release**: Pushing a `desktop-vX.Y.Z` tag on `main` triggers `.github/workflows/release.yml` to build, Developer ID sign, and notarize the DMG plus Linux binaries, publish a GitHub Release, and deploy Pages.
+* **`latest.json`**: During Pages deployment, [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) generates `https://airclipboard.yuler.dev/releases/<line>/latest.json` from GitHub Releases for `install.sh` and update checks. Re-run the Pages workflow after editing a Release manually.
+* **Local build**: Run `VERSION=X.Y.Z mise run macos:release` (output in `macos/.build/release/`). Signing credentials are read from root `.env` (see [`.env.example`](./.env.example)); without credentials, it falls back to ad-hoc signing and skips notarization.
 
 ---
 
-## 路线图
+## Connection & Deployment Modes
 
-- [ ] 确定 HTTP/WS 极简协议规范与跨语言 E2EE 测试向量（`spec/crypto-test-vectors.json`）
-- [ ] Rust Relay 盲中继服务端（含内存 TTL、限流与内嵌静态 Web 访客页）
-- [ ] Go CLI / Daemon / TUI（含 Linux Wayland / GNOME 适配）
-- [ ] macOS Swift 菜单栏客户端
-- [ ] iOS Swift 快捷指令（`AppIntent`）与系统分享扩展
-- [ ] Android Kotlin 快捷磁贴（`TileService`）与 `ACTION_PROCESS_TEXT` 划词直传
-- [ ] 临时访客二维码授权流（`write-only` / `read-once`）
-- [ ] Cloudflare Worker 一键部署模板
+`airclipboard` supports three transport/deployment modes that can be combined with automatic fallback:
+
+1. **LAN / Tailscale Direct Endpoint (zero server)**: The desktop Headless Daemon advertises a Direct Endpoint (over mDNS on LAN or via Tailscale) so mobile devices Push and Pull directly without touching the public internet.
+2. **Self-hosted Rust Blind Relay (recommended for self-hosting)**: A single low-memory binary with the guest web page embedded — drop it on any VPS or home NAS.
+3. **Cloudflare Worker *(planned)***: One-click deployment to your own Cloudflare account for zero-cost cross-network sync.
+
+---
+
+## Roadmap
+
+- [x] Minimal HTTP/WS protocol spec (`spec/PROTOCOL.md`) and cross-language E2EE test vectors (`spec/crypto-test-vectors.json`)
+- [x] Rust Blind Relay (in-memory TTL, rate limiting, and embedded static guest web page)
+- [x] Go CLI & Headless Daemon (macOS Keychain Master Secret storage, mDNS Direct Endpoint, Linux clipboard support)
+- [x] macOS Swift menu bar UI Shell (signed & notarized DMG release)
+- [x] iOS Swift client (`AirClipboardKit`, AppIntents, Control Center controls, Share Extension, TestFlight CI)
+- [x] Temporary Guest Channel QR flow (`write-only` / `read-once` + Guest Owner Close)
+- [ ] Linux TUI / system tray
+- [ ] iOS App Store release
+- [ ] Relay prebuilt binaries / Docker image (`relay-v*` release line)
+- [ ] Android Kotlin client (`TileService` Quick Settings Tile + `ACTION_PROCESS_TEXT`)
+- [ ] Cloudflare Worker one-click deployment template
+- [ ] Windows CLI / system tray
 
 ---
 
 ## License
 
 MIT
-
