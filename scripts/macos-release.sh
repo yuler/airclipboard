@@ -7,7 +7,8 @@
 # Without any: ad-hoc signing, notarization skipped.
 # Env: VERSION (X.Y.Z or desktop-vX.Y.Z; default: git describe of desktop-v* tags, else 0.0.0-dev), ENV_FILE (default <repo>/.env),
 #      BUILD_NUMBER (CFBundleVersion; default: Beijing time YYYYMMDDHHMM),
-#      REQUIRE_SIGNING=1 to fail instead of falling back to ad-hoc.
+#      REQUIRE_SIGNING=1 to fail instead of falling back to ad-hoc,
+#      SPARKLE_PUBLIC_ED_KEY (embedded as SUPublicEDKey; without it the app's updater is disabled).
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -132,6 +133,7 @@ log "Building AirClipboard $VERSION ($BUILD_NUMBER, $([[ $SIGNED == 1 ]] && echo
 xcodebuild -quiet -project "$MACOS_DIR/AirClipboard.xcodeproj" -scheme AirClipboard -configuration Release \
   -derivedDataPath "$DD" -destination 'generic/platform=macOS' \
   MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" VERSION="$VERSION" \
+  SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 
 APP=$OUT/AirClipboard.app
@@ -139,6 +141,14 @@ ditto "$DD/Build/Products/Release/AirClipboard.app" "$APP"
 
 log "Signing"
 sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclipboard"
+# Sparkle ships pre-built helpers; re-sign them with our identity (inside-out) so notarization accepts them.
+SPARKLE=$APP/Contents/Frameworks/Sparkle.framework/Versions/B
+if [[ -d $SPARKLE ]]; then
+  for f in "$SPARKLE/XPCServices/"*.xpc "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"; do
+    [[ -e $f ]] && sign --options runtime "$f"
+  done
+  sign --options runtime "$APP/Contents/Frameworks/Sparkle.framework"
+fi
 sign --options runtime "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: AppUpdater
 
     @State private var deviceName = ""
     @State private var directPort = "47890"
@@ -58,6 +59,14 @@ struct SettingsView: View {
                     Text(err)
                         .font(.caption)
                         .foregroundStyle(.red)
+                }
+            }
+
+            if updater.isEnabled {
+                Section("Updates") {
+                    Toggle(String(localized: "Check for updates automatically"), isOn: $updater.automaticallyChecks)
+                    Button("Check for Updates…") { updater.checkForUpdates() }
+                        .disabled(!updater.canCheck)
                 }
             }
 

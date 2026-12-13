@@ -3,11 +3,19 @@ import SwiftUI
 
 struct PopoverView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: AppUpdater
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let v = updater.availableVersion {
+                Button { updater.checkForUpdates() } label: {
+                    Label("Update available: \(v)", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+            }
             switch model.attachment {
             case .connecting:
                 ProgressView().frame(maxWidth: .infinity)

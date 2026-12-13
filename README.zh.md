@@ -81,6 +81,7 @@ curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 
 * **桌面发布**：在 `main` 上推送 `desktop-vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，创建 GitHub Release，再触发 Pages 部署。
 * **`latest.json`**：Pages 部署时由 [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) 根据 GitHub Releases 生成 `https://airclipboard.yuler.dev/releases/<line>/latest.json`，`install.sh` 和各端更新检查读取它。手动修改 Release 后，重新运行 Pages workflow 即可刷新。
+* **自动更新**:macOS App 使用 [Sparkle](https://sparkle-project.org)。[`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) 基于前 3 个 desktop release 生成 `appcast.xml` 与二进制 delta 并附加到 Release,Pages 在 `https://airclipboard.yuler.dev/releases/desktop/appcast.xml` 提供 feed。更新弹窗会列出区间内每个版本的变更。一次性配置:运行 Sparkle 的 `generate_keys`,私钥存为 secret `SPARKLE_EDDSA_PRIVATE_KEY`,公钥存为仓库变量 `SPARKLE_PUBLIC_ED_KEY`。独立安装的 Linux 二进制用 `airclipboard upgrade` 更新(`--check` 仅列出变更链接)。
 * **本地构建**：`VERSION=X.Y.Z mise run macos:release`，产物在 `macos/.build/release/`。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
 
 ---

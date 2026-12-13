@@ -356,6 +356,8 @@ func main() {
 		},
 	})
 
+	root.AddCommand(newUpgradeCmd())
+
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
