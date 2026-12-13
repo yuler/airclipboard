@@ -69,6 +69,9 @@ func main() {
 			if initName == "" {
 				initName, _ = os.Hostname()
 			}
+			if initRelay == "" {
+				initRelay = config.DefaultRelayURL()
+			}
 			cfg := &config.Config{
 				MasterSecret:    secret,
 				RelayURL:        strings.TrimRight(initRelay, "/"),
@@ -86,11 +89,11 @@ func main() {
 			return nil
 		},
 	}
-	initCmd.Flags().StringVar(&initRelay, "relay", "http://127.0.0.1:8080", "Blind Relay base URL")
+	initCmd.Flags().StringVar(&initRelay, "relay", "", "Blind Relay base URL (default http://<LAN_IP>:47891)")
 	initCmd.Flags().StringVar(&initToken, "token", "", "optional AIRCLIPBOARD_RELAY_TOKEN")
 	initCmd.Flags().StringSliceVar(&initDirect, "direct", nil, "optional Direct Endpoint URLs (LAN/Tailscale)")
 	initCmd.Flags().StringVar(&initName, "name", "", "human-readable device name")
-	initCmd.Flags().StringVar(&initListen, "listen", ":47890", "local Direct Endpoint listen address")
+	initCmd.Flags().StringVar(&initListen, "listen", config.DefaultListenAddr, "local Direct Endpoint listen address")
 	root.AddCommand(initCmd)
 
 	// pair

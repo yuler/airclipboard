@@ -3,6 +3,21 @@ import Foundation
 /// Socket API version this shell speaks (spec/PROTOCOL.md §6).
 let supportedAPIVersion = 2
 
+struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
+    var senderId: String
+    var name: String
+    var route: String
+    var lastSeenUnix: Int64
+
+    var id: String { senderId }
+
+    enum CodingKeys: String, CodingKey {
+        case senderId = "sender_id"
+        case name, route
+        case lastSeenUnix = "last_seen_unix"
+    }
+}
+
 struct DaemonStatus: Codable, Equatable {
     var apiVersion: Int
     var daemonVersion: String
@@ -10,14 +25,31 @@ struct DaemonStatus: Codable, Equatable {
     var connected: Bool
     var paused: Bool
     var route: String
+    var relayUrl: String?
+    var relayTokenSet: Bool?
+    var listenAddr: String?
+    var directAddr: String?
+    var directReady: Bool?
+    var directError: String?
+    var lanIp: String?
     var deviceName: String
     var lastSyncUnix: Int64?
     var lastSyncSender: String?
+    var peers: [PeerInfo]?
+
+    var isDirectReady: Bool { directReady ?? (!(directAddr ?? "").isEmpty && (directError ?? "").isEmpty) }
+    var hasDirectError: Bool { !(directError ?? "").isEmpty }
+    var connectedPeers: [PeerInfo] { peers ?? [] }
 
     enum CodingKeys: String, CodingKey {
         case apiVersion = "api_version", daemonVersion = "daemon_version"
         case paired, connected, paused, route
+        case relayUrl = "relay_url", relayTokenSet = "relay_token_set"
+        case listenAddr = "listen_addr", directAddr = "direct_addr"
+        case directReady = "direct_ready", directError = "direct_error"
+        case lanIp = "lan_ip"
         case deviceName = "device_name", lastSyncUnix = "last_sync_unix", lastSyncSender = "last_sync_sender"
+        case peers
     }
 }
 
@@ -86,6 +118,7 @@ struct SkipWarning: Equatable {
 enum DaemonError: Error, Equatable {
     case unreachable
     case http(Int)
+    case serverError(Int, String)
     case malformed
 }
 

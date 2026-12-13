@@ -68,10 +68,10 @@ depends = ["cli:lint", "cli:test"]
 # ── Relay (Rust + embedded Web) ───────────────────────────────────────────────
 
 [tasks."relay:dev"]
-description = "Start local relay server (default 127.0.0.1:8080)"
+description = "Start local relay server (default 0.0.0.0:47891)"
 dir = "relay"
 run = '''
-AIRCLIPBOARD_BIND="${AIRCLIPBOARD_BIND:-127.0.0.1:8080}" \
+AIRCLIPBOARD_BIND="${AIRCLIPBOARD_BIND:-0.0.0.0:47891}" \
 RUST_LOG="${RUST_LOG:-info,airclipboard_relay=debug}" \
 cargo run
 '''

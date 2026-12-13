@@ -13,7 +13,6 @@ enum PopoverScreen: Equatable {
     case main
     case pair
     case guest
-    case settings
 }
 
 @MainActor
@@ -29,6 +28,8 @@ final class AppModel: ObservableObject {
     @Published var pairingError: String?
     @Published var guestError: String?
     @Published var loginItemError: String?
+    @Published var configError: String?
+    @Published var configSavedNotice: String?
     @Published var isBusy = false
     @Published var launchAtLogin = false
 
@@ -114,6 +115,8 @@ final class AppModel: ObservableObject {
         }
         if ev.type == "clipboard_received" || ev.type == "guest_received" {
             Notifier.notifyReceived(sender: ev.sender ?? "", route: ev.route ?? "")
+        } else if ev.type == "peer_connected" {
+            Notifier.notifyPeerConnected(sender: ev.sender ?? "", route: ev.route ?? "direct")
         }
         await refresh()
     }
@@ -285,6 +288,42 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func updateConfig(
+        deviceName: String?,
+        listenAddr: String?,
+        relayUrl: String?,
+        relayToken: String?
+    ) async -> Bool {
+        configError = nil
+        configSavedNotice = nil
+        isBusy = true
+        defer { isBusy = false }
+        let c = client
+        let res: Result<DaemonStatus, Error> = await Task.detached {
+            Result {
+                try c.updateConfig(
+                    deviceName: deviceName,
+                    listenAddr: listenAddr,
+                    relayUrl: relayUrl,
+                    relayToken: relayToken
+                )
+            }
+        }.value
+        switch res {
+        case .success(let st):
+            status = st
+            await refresh()
+            if screen == .pair {
+                await loadPairingURI()
+            }
+            configSavedNotice = String(localized: "Settings saved and applied.")
+            return true
+        case .failure(let err):
+            configError = Self.errorMessage(err)
+            return false
+        }
+    }
+
     // MARK: Utilities & Quit
 
     func copyToClipboard(_ text: String) {
@@ -305,6 +344,8 @@ final class AppModel: ObservableObject {
             return String(localized: "Cannot reach the AirClipboard daemon.")
         case DaemonError.http(let code):
             return String(localized: "Daemon returned HTTP \(code).")
+        case DaemonError.serverError(_, let msg):
+            return msg
         case DaemonError.malformed:
             return String(localized: "Unexpected response from daemon.")
         default:

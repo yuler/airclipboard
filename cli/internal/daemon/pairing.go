@@ -3,6 +3,8 @@ package daemon
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strings"
 
@@ -10,7 +12,18 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
 
-var ErrInvalidPairingURI = errors.New("invalid pairing uri")
+var (
+	ErrInvalidPairingURI = errors.New("invalid pairing uri")
+	ErrInvalidConfig     = errors.New("invalid config")
+	ErrPortInUse         = errors.New("port already in use")
+)
+
+type ConfigUpdateRequest struct {
+	DeviceName *string `json:"device_name,omitempty"`
+	ListenAddr *string `json:"listen_addr,omitempty"`
+	RelayURL   *string `json:"relay_url,omitempty"`
+	RelayToken *string `json:"relay_token,omitempty"`
+}
 
 type InitRequest struct {
 	RelayURL        string   `json:"relay_url,omitempty"`
@@ -37,7 +50,7 @@ func (d *Daemon) Init(req InitRequest) (Status, error) {
 	}
 	relayURL := strings.TrimRight(strings.TrimSpace(req.RelayURL), "/")
 	if relayURL == "" {
-		relayURL = "http://127.0.0.1:8080"
+		relayURL = config.DefaultRelayURL()
 	}
 	deviceName := strings.TrimSpace(req.DeviceName)
 	if deviceName == "" {
@@ -48,7 +61,7 @@ func (d *Daemon) Init(req InitRequest) (Status, error) {
 	}
 	listenAddr := strings.TrimSpace(req.ListenAddr)
 	if listenAddr == "" {
-		listenAddr = ":47890"
+		listenAddr = config.DefaultListenAddr
 	}
 
 	cfg := &config.Config{
@@ -93,7 +106,83 @@ func (d *Daemon) PairingURI() (string, error) {
 	if cfg == nil {
 		return "", ErrNotPaired
 	}
-	return cfg.PairingURI(), nil
+	copyCfg := *cfg
+	addr := d.DirectAddr()
+	if addr == "" {
+		addr = cfg.ListenAddr
+	}
+	autoDirect := config.DirectEndpointsForAddr(addr)
+	seen := make(map[string]struct{}, len(autoDirect)+len(cfg.DirectEndpoints))
+	merged := make([]string, 0, len(autoDirect)+len(cfg.DirectEndpoints))
+	for _, ep := range append(autoDirect, cfg.DirectEndpoints...) {
+		trimmed := strings.TrimRight(strings.TrimSpace(ep), "/")
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		merged = append(merged, trimmed)
+	}
+	copyCfg.DirectEndpoints = merged
+	return copyCfg.PairingURI(), nil
+}
+
+func (d *Daemon) UpdateConfig(req ConfigUpdateRequest) (Status, error) {
+	cfg, _, _, _ := d.currentConfig()
+	if cfg == nil {
+		return Status{}, ErrNotPaired
+	}
+	next := *cfg
+	listenChanged := false
+
+	if req.DeviceName != nil {
+		name := strings.TrimSpace(*req.DeviceName)
+		if name == "" {
+			return Status{}, fmt.Errorf("%w: device_name cannot be empty", ErrInvalidConfig)
+		}
+		next.DeviceName = name
+	}
+	if req.RelayURL != nil {
+		raw := strings.TrimRight(strings.TrimSpace(*req.RelayURL), "/")
+		if raw != "" {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return Status{}, fmt.Errorf("%w: invalid relay_url", ErrInvalidConfig)
+			}
+		}
+		next.RelayURL = raw
+	}
+	if req.RelayToken != nil {
+		next.RelayToken = strings.TrimSpace(*req.RelayToken)
+	}
+	if req.ListenAddr != nil {
+		addr := strings.TrimSpace(*req.ListenAddr)
+		if addr == "" {
+			addr = config.DefaultListenAddr
+		}
+		if _, _, err := net.SplitHostPort(addr); err != nil {
+			return Status{}, fmt.Errorf("%w: invalid listen_addr %q", ErrInvalidConfig, addr)
+		}
+		if addr != cfg.ListenAddr || d.DirectAddr() == "" {
+			listenChanged = true
+		}
+		next.ListenAddr = addr
+	}
+
+	if listenChanged {
+		// Only pre-check if the requested address differs from the currently bound listener.
+		if d.DirectAddr() == "" || next.ListenAddr != cfg.ListenAddr {
+			ln, err := net.Listen("tcp", next.ListenAddr)
+			if err != nil {
+				return Status{}, fmt.Errorf("%w: %s (%v)", ErrPortInUse, next.ListenAddr, err)
+			}
+			_ = ln.Close()
+		}
+	}
+
+	return d.commitConfigAndRestart(&next)
 }
 
 func (d *Daemon) Reset() (Status, error) {
