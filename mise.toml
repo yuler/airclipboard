@@ -32,6 +32,10 @@ depends = ["cli:lint", "relay:lint"]
 description = "Format Go and Rust source files"
 depends = ["cli:fmt", "relay:fmt"]
 
+[tasks.prototypes]
+description = "Select a prototype under prototypes/ and open it in the browser (accepts optional name)"
+run = "./scripts/prototypes.sh"
+
 # ── CLI (Go) ──────────────────────────────────────────────────────────────────
 
 [tasks."cli:dev"]
