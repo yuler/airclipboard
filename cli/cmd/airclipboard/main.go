@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -30,8 +31,8 @@ func main() {
 		Short: "Zero-account E2EE cross-device plain-text clipboard sync",
 	}
 	root.Version = daemon.Version
-	root.PersistentFlags().StringVar(&cfgPath, "config", "", "config file path (default ~/.config/airclipboard/config.json)")
-	root.PersistentFlags().StringVar(&sockPath, "socket", "", "daemon unix socket path")
+	root.PersistentFlags().StringVar(&cfgPath, "config", "", pathFlagUsage("config file path", "AIRCLIPBOARD_CONFIG", config.DefaultConfigPath, os.UserHomeDir))
+	root.PersistentFlags().StringVar(&sockPath, "socket", "", pathFlagUsage("daemon unix socket path", "AIRCLIPBOARD_SOCKET", config.DefaultSocketPath, os.UserHomeDir))
 
 	resolveConfig := func() (string, error) {
 		if cfgPath != "" {
@@ -355,4 +356,31 @@ func main() {
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
+}
+
+func shortenHome(path, home string) string {
+	if home == "" || path == "" {
+		return path
+	}
+	cleanHome := filepath.Clean(home)
+	cleanPath := filepath.Clean(path)
+	if cleanPath == cleanHome {
+		return "~"
+	}
+	prefix := cleanHome + string(filepath.Separator)
+	if strings.HasPrefix(cleanPath, prefix) {
+		return "~" + string(filepath.Separator) + strings.TrimPrefix(cleanPath, prefix)
+	}
+	return path
+}
+
+func pathFlagUsage(desc, envVar string, defaultFn func() (string, error), homeFn func() (string, error)) string {
+	p, err := defaultFn()
+	if err != nil || p == "" {
+		return fmt.Sprintf("%s (env %s)", desc, envVar)
+	}
+	if home, herr := homeFn(); herr == nil && home != "" {
+		p = shortenHome(p, home)
+	}
+	return fmt.Sprintf("%s (default %s; env %s)", desc, p, envVar)
 }
