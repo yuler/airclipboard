@@ -111,6 +111,14 @@ func (c *SocketClient) Reset(ctx context.Context) (*Status, error) {
 	return &st, nil
 }
 
+func (c *SocketClient) UpdateConfig(ctx context.Context, req ConfigUpdateRequest) (*Status, error) {
+	var st Status
+	if err := c.doJSON(ctx, http.MethodPost, "/config", req, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
+
 type PullResult struct {
 	Payload *crypto.PlaintextPayload `json:"payload"`
 	Route   string                   `json:"route"`

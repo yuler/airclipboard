@@ -5,7 +5,7 @@ import UserNotifications
 
 @MainActor @Observable
 final class AppModel {
-    private(set) var pairing: Pairing?
+    private(set) var registry: PairingRegistry = PairingRegistry()
     /// A parsed Pairing URI waiting on the confirmation screen.
     var pendingURI: PairingURI?
     var alert: String?
@@ -17,11 +17,18 @@ final class AppModel {
     private let store = AirClipboardService.store
     private let cache = AirClipboardService.cache
 
-    init() {
-        do { pairing = try store.load() } catch { alert = Feedback.message(for: error) }
+    var pairing: Pairing? { registry.active }
+    var pairings: [Pairing] { registry.items }
+
+    var hasReachableRoute: Bool {
+        probes.contains { $0.millis != nil }
     }
 
-    // MARK: Pairing
+    init() {
+        do { registry = try store.loadRegistry() } catch { alert = Feedback.message(for: error) }
+    }
+
+    // MARK: Pairing & Multi-Device Management
 
     func handle(url: URL) {
         submitPairing(url.absoluteString)
@@ -32,14 +39,21 @@ final class AppModel {
         do { pendingURI = try PairingURI(raw) } catch { alert = Feedback.message(for: error) }
     }
 
-    func confirmPairing(deviceName: String) {
+    func confirmPairing(deviceName: String, hostName: String) {
         guard let uri = pendingURI else { return }
-        let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let new = Pairing(uri: uri, deviceName: name.isEmpty ? DeviceModel.name : name)
+        let trimmedPhone = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedHost = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let new = Pairing(
+            uri: uri,
+            deviceName: trimmedPhone.isEmpty ? DeviceModel.name : trimmedPhone,
+            name: trimmedHost.isEmpty ? uri.hostName : trimmedHost
+        )
         do {
-            try store.save(new)
+            var next = registry
+            next.upsert(new)
+            try store.saveRegistry(next)
             cache.clear()
-            pairing = new
+            registry = next
             pendingURI = nil
             lastResult = nil
             probes = []
@@ -50,34 +64,77 @@ final class AppModel {
         }
     }
 
-    func rename(_ name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var p = pairing, !trimmed.isEmpty, trimmed != p.deviceName else { return }
-        p.deviceName = trimmed
+    func switchTo(id: String) {
+        guard id != registry.activeID else { return }
+        var next = registry
+        next.select(id: id)
         do {
-            try store.save(p)
-            pairing = p
+            try store.saveRegistry(next)
+            cache.clear()
+            registry = next
+            lastResult = nil
+            probes = []
+            Task { await onForeground() }
         } catch {
             alert = Feedback.message(for: error)
         }
     }
 
-    /// Leave: delete the local Master Secret and return to unpaired.
-    func leave() {
+    func renamePairedDevice(id: String, to newName: String) {
+        var next = registry
+        next.rename(id: id, to: newName)
         do {
-            try store.delete()
-            cache.clear()
-            pairing = nil
-            probes = []
-            lastResult = nil
+            try store.saveRegistry(next)
+            registry = next
         } catch {
             alert = Feedback.message(for: error)
         }
+    }
+
+    func removePairedDevice(id: String) {
+        let wasActive = (id == registry.activeID)
+        var next = registry
+        next.remove(id: id)
+        do {
+            try store.saveRegistry(next)
+            registry = next
+            if wasActive {
+                cache.clear()
+                probes = []
+                lastResult = nil
+                if registry.active != nil {
+                    Task { await onForeground() }
+                }
+            }
+        } catch {
+            alert = Feedback.message(for: error)
+        }
+    }
+
+    /// Renames this iPhone on the active pairing (and keeps the same name for future pairings).
+    func rename(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var active = registry.active, !trimmed.isEmpty, trimmed != active.deviceName else { return }
+        active.deviceName = trimmed
+        var next = registry
+        next.upsert(active)
+        do {
+            try store.saveRegistry(next)
+            registry = next
+        } catch {
+            alert = Feedback.message(for: error)
+        }
+    }
+
+    /// Leave active channel (or remove it from the multi-device list).
+    func leave() {
+        guard let active = registry.active else { return }
+        removePairedDevice(id: active.id)
     }
 
     // MARK: Sync
 
-    /// Refreshes the mDNS candidate cache, then probes every route.
+    /// Refreshes the mDNS candidate cache, probes every route, and announces presence to Direct Endpoints.
     func onForeground() async {
         guard pairing != nil else { return }
         let found = await BonjourBrowser.browse()
@@ -88,7 +145,10 @@ final class AppModel {
     func probe() async {
         guard !probing, let client = try? AirClipboardService.client() else { return }
         probing = true
-        probes = await client.probe()
+        async let probeTask = client.probe()
+        async let helloTask = client.hello()
+        probes = await probeTask
+        _ = await helloTask
         probing = false
     }
 

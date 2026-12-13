@@ -6,6 +6,7 @@ struct HomeView: View {
     let pairing: Pairing
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @State private var scanning = false
 
     var body: some View {
         NavigationStack {
@@ -32,7 +33,7 @@ struct HomeView: View {
                 }
 
                 Section {
-                    ForEach(rows, id: \.title) { row in
+                    ForEach(rows, id: \.id) { row in
                         LabeledContent {
                             if let ms = row.millis {
                                 Text("\(ms) ms").foregroundStyle(.green)
@@ -80,19 +81,82 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("AirClipboard")
+            .navigationBarTitleDisplayMode(.inline)
             .refreshable { await model.probe() }
             .toolbar {
-                NavigationLink {
-                    SettingsView(pairing: pairing)
-                } label: {
-                    Image(systemName: "gearshape")
+                ToolbarItem(placement: .topBarLeading) {
+                    deviceSwitcherMenu
                 }
-                .accessibilityLabel("Settings")
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        scanning = true
+                    } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                    }
+                    .accessibilityLabel("Scan New Device")
+
+                    NavigationLink {
+                        SettingsView(pairing: pairing)
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
+                }
+            }
+            .sheet(isPresented: $scanning) {
+                ScannerSheet { raw in
+                    scanning = false
+                    model.submitPairing(raw)
+                }
             }
         }
     }
 
-    private struct Row {
+    private var deviceSwitcherMenu: some View {
+        Menu {
+            ForEach(model.pairings) { item in
+                Button {
+                    model.switchTo(id: item.id)
+                } label: {
+                    if item.id == pairing.id {
+                        Label(item.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(item.displayName)
+                    }
+                }
+            }
+
+            Divider()
+
+            Button {
+                scanning = true
+            } label: {
+                Label("Scan New Device", systemImage: "qrcode.viewfinder")
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 8, height: 8)
+                Text(pairing.displayName)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+            }
+        }
+        .accessibilityLabel("Switch Paired Device")
+    }
+
+    private var statusDotColor: Color {
+        if model.hasReachableRoute { return .green }
+        if model.probing { return .orange }
+        return .secondary
+    }
+
+    private struct Row: Identifiable {
+        var id: String
         var title: String
         var detail: String
         var symbol: String
@@ -104,14 +168,14 @@ struct HomeView: View {
             ? AirClipboardService.cache.candidates(for: pairing).map { ProbeResult(target: .direct($0, DirectKind($0)), millis: nil) }
                 + [ProbeResult(target: .relay(pairing.relayURL), millis: nil)]
             : model.probes
-        return results.map { r in
+        return results.enumerated().map { idx, r in
             switch r.target {
             case .direct(let url, .lan):
-                Row(title: String(localized: "LAN"), detail: url.host() ?? "", symbol: "wifi", millis: r.millis)
+                Row(id: "lan-\(idx)-\(url.absoluteString)", title: String(localized: "LAN"), detail: url.host() ?? "", symbol: "wifi", millis: r.millis)
             case .direct(let url, .tailscale):
-                Row(title: String(localized: "Tailscale"), detail: url.host() ?? "", symbol: "point.3.connected.trianglepath.dotted", millis: r.millis)
+                Row(id: "ts-\(idx)-\(url.absoluteString)", title: String(localized: "Tailscale"), detail: url.host() ?? "", symbol: "point.3.connected.trianglepath.dotted", millis: r.millis)
             case .relay(let url):
-                Row(title: String(localized: "Relay"), detail: url.host() ?? "", symbol: "cloud", millis: r.millis)
+                Row(id: "relay-\(idx)-\(url.absoluteString)", title: String(localized: "Relay"), detail: url.host() ?? "", symbol: "cloud", millis: r.millis)
             }
         }
     }
@@ -121,10 +185,29 @@ struct SettingsView: View {
     let pairing: Pairing
     @Environment(AppModel.self) private var model
     @State private var name = ""
-    @State private var confirmLeave = false
+    @State private var scanning = false
+    @State private var renamingTarget: Pairing?
+    @State private var renameDraft = ""
+    @State private var deletingTarget: Pairing?
 
     var body: some View {
         Form {
+            Section {
+                ForEach(model.pairings) { item in
+                    pairedDeviceRow(item)
+                }
+
+                Button {
+                    scanning = true
+                } label: {
+                    Label("Add Device (Scan QR)", systemImage: "qrcode.viewfinder")
+                }
+            } header: {
+                Text("Paired Devices")
+            } footer: {
+                Text("Tap a device to switch where Push, Pull, Shortcuts, and Share Extension send your clipboard.")
+            }
+
             Section {
                 TextField("Device Name", text: $name)
                     .textInputAutocapitalization(.words)
@@ -133,25 +216,111 @@ struct SettingsView: View {
                 Text("This iPhone")
             }
 
-            Section("Channel") {
+            Section("Active Channel") {
+                LabeledContent("Target", value: pairing.displayName)
                 LabeledContent("Relay", value: pairing.relayURL.absoluteString)
                 LabeledContent("Channel", value: channelPrefix)
                 LabeledContent("Direct Endpoints", value: "\(AirClipboardService.cache.candidates(for: pairing).count)")
             }
-
-            Section {
-                Button("Leave Channel", role: .destructive) { confirmLeave = true }
-            } footer: {
-                Text("Deletes the Master Secret from this iPhone. Other devices stay paired. If this iPhone is lost, Re-key from a computer instead.")
-            }
         }
         .navigationTitle("Settings")
         .onAppear { name = pairing.deviceName }
+        .onChange(of: pairing.id) { _, _ in name = pairing.deviceName }
         .onDisappear { model.rename(name) }
-        .confirmationDialog("Leave this Channel?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave Channel", role: .destructive) { model.leave() }
-        } message: {
-            Text("You will need the pairing QR code again to rejoin.")
+        .sheet(isPresented: $scanning) {
+            ScannerSheet { raw in
+                scanning = false
+                model.submitPairing(raw)
+            }
+        }
+        .alert(
+            "Rename Device",
+            isPresented: Binding(
+                get: { renamingTarget != nil },
+                set: { if !$0 { renamingTarget = nil } }
+            ),
+            presenting: renamingTarget
+        ) { target in
+            TextField("Device Name", text: $renameDraft)
+            Button("Cancel", role: .cancel) { renamingTarget = nil }
+            Button("Save") {
+                model.renamePairedDevice(id: target.id, to: renameDraft)
+                renamingTarget = nil
+            }
+        }
+        .confirmationDialog(
+            "Remove Paired Device?",
+            isPresented: Binding(
+                get: { deletingTarget != nil },
+                set: { if !$0 { deletingTarget = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: deletingTarget
+        ) { target in
+            Button("Remove \(target.displayName)", role: .destructive) {
+                model.removePairedDevice(id: target.id)
+                deletingTarget = nil
+            }
+        } message: { _ in
+            Text("Deletes this channel's Master Secret from this iPhone. You can re-pair anytime by scanning its QR code.")
+        }
+    }
+
+    private func pairedDeviceRow(_ item: Pairing) -> some View {
+        let isActive = (item.id == pairing.id)
+        return HStack(spacing: 10) {
+            Button {
+                model.switchTo(id: item.id)
+            } label: {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(isActive ? (model.hasReachableRoute ? Color.green : Color.orange) : Color.secondary.opacity(0.35))
+                        .frame(width: 8, height: 8)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.displayName)
+                                .font(.body.weight(isActive ? .semibold : .regular))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isActive {
+                                Text("Active")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1)
+                                    .background(Color.green.opacity(0.15), in: Capsule())
+                            }
+                        }
+                        Text(item.primaryAddress)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                renameDraft = item.name ?? item.displayName
+                renamingTarget = item
+            } label: {
+                Image(systemName: "pencil")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Rename")
+
+            Button(role: .destructive) {
+                deletingTarget = item
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Remove")
         }
     }
 

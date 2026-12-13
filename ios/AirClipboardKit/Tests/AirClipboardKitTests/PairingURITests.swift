@@ -53,4 +53,31 @@ struct PairingURITests {
         cache.clear()
         #expect(cache.load().isEmpty)
     }
+
+    @Test func parsesHostNameAndRegistryMultiDevice() throws {
+        let uri1 = try PairingURI("airclipboard://pair?v=1&s=\(secret)&r=http://192.168.1.10:47891&d=http://192.168.1.10:47890&n=Home%20Mac")
+        #expect(uri1.hostName == "Home Mac")
+
+        let secret2 = "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        let uri2 = try PairingURI("airclipboard://pair?v=1&s=\(secret2)&r=http://10.0.0.5:47891&n=Work%20Mac")
+
+        var reg = PairingRegistry()
+        let p1 = Pairing(uri: uri1, deviceName: "iPhone 16")
+        let p2 = Pairing(uri: uri2, deviceName: "iPhone 16")
+
+        reg.upsert(p1)
+        reg.upsert(p2)
+        #expect(reg.items.count == 2)
+        #expect(reg.active?.displayName == "Work Mac")
+
+        reg.select(id: p1.id)
+        #expect(reg.active?.displayName == "Home Mac")
+
+        reg.rename(id: p1.id, to: "Studio Mac")
+        #expect(reg.active?.displayName == "Studio Mac")
+
+        reg.remove(id: p1.id)
+        #expect(reg.items.count == 1)
+        #expect(reg.active?.displayName == "Work Mac")
+    }
 }

@@ -30,7 +30,10 @@ struct RootView: View {
             }
         }
         .sheet(item: $model.pendingURI) { uri in
-            PairConfirmView(uri: uri, replacing: model.pairing != nil)
+            PairConfirmView(
+                uri: uri,
+                isUpdatingExisting: model.registry.containsChannel(for: uri)
+            )
         }
         .alert(
             "AirClipboard",

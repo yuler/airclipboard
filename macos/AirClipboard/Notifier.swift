@@ -18,6 +18,14 @@ enum Notifier {
         content.body = body(sender: sender, route: route)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
+
+    static func notifyPeerConnected(sender: String, route: String) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Device connected")
+        let who = sender.isEmpty ? String(localized: "A device") : sender
+        content.body = String(localized: "\(who) connected via \(routeLabel(route))")
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
 }
 
 func routeLabel(_ route: String) -> String {

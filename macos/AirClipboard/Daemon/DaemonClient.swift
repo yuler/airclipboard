@@ -23,6 +23,28 @@ struct DaemonClient: Sendable {
     func pair(uri: String) throws -> DaemonStatus { try decode(DaemonStatus.self, call("POST", "/pair", json: ["uri": uri])) }
     func pairingURI() throws -> String { try decode(PairingURIResponse.self, call("GET", "/pairing-uri")).pairingURI }
     func reset() throws -> DaemonStatus { try decode(DaemonStatus.self, call("POST", "/reset")) }
+    func updateConfig(
+        deviceName: String? = nil,
+        listenAddr: String? = nil,
+        relayUrl: String? = nil,
+        relayToken: String? = nil
+    ) throws -> DaemonStatus {
+        var payload: [String: Any] = [:]
+        if let deviceName { payload["device_name"] = deviceName }
+        if let listenAddr { payload["listen_addr"] = listenAddr }
+        if let relayUrl { payload["relay_url"] = relayUrl }
+        if let relayToken { payload["relay_token"] = relayToken }
+        let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/config", body: body)
+        guard (200..<300).contains(res.status) else {
+            let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !msg.isEmpty {
+                throw DaemonError.serverError(res.status, msg)
+            }
+            throw DaemonError.http(res.status)
+        }
+        return try decode(DaemonStatus.self, res)
+    }
     func pause() throws { _ = try call("POST", "/pause") }
     func resume() throws { _ = try call("POST", "/resume") }
     /// Empty text pushes the system clipboard.

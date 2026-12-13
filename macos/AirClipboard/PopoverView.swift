@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct PopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -24,9 +26,7 @@ struct PopoverView: View {
                 notice(msg)
                 Button("Retry") { Task { await model.attach() } }
             case .attached:
-                if model.screen == .settings {
-                    SettingsView(model: model, updater: updater)
-                } else if model.status?.paired == false {
+                if model.status?.paired == false {
                     UnpairedView(model: model)
                 } else {
                     switch model.screen {
@@ -36,8 +36,6 @@ struct PopoverView: View {
                         PairView(model: model)
                     case .guest:
                         GuestView(model: model)
-                    case .settings:
-                        SettingsView(model: model, updater: updater)
                     }
                 }
             }
@@ -48,45 +46,117 @@ struct PopoverView: View {
         .frame(width: 340)
     }
 
+    private func openNativeSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        openSettings()
+    }
+
     private var header: some View {
         HStack {
             Text("AirClipboard").font(.headline)
             if model.attachment == .attached, let st = model.status {
-                if st.paused {
-                    Text("Paused")
-                        .font(.caption.bold())
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.2), in: Capsule())
-                        .foregroundStyle(.orange)
-                } else {
-                    Text(st.connected ? routeLabel(st.route) : String(localized: "Offline"))
-                        .font(.caption.bold())
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background((st.connected ? Color.green : Color.gray).opacity(0.2), in: Capsule())
-                }
+                statusBadge(for: st)
             }
             Spacer()
             if model.status?.paired == true {
                 Button(model.paused ? "▶ Resume" : "⏸ Pause") { model.togglePause() }
                     .controlSize(.small)
             }
-            if model.attachment == .attached {
-                Button {
-                    model.screen = model.screen == .settings ? .main : .settings
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .buttonStyle(.plain)
-                .help(String(localized: "Settings"))
+            Button {
+                openNativeSettings()
+            } label: {
+                Image(systemName: "gearshape")
             }
+            .buttonStyle(.plain)
+            .help(String(localized: "Settings… (⌘,)"))
         }
     }
 
+    @ViewBuilder
+    private func statusBadge(for st: DaemonStatus) -> some View {
+        if st.paused {
+            badge(String(localized: "Paused"), color: .orange)
+        } else if st.hasDirectError {
+            badge(String(localized: "Port Conflict"), color: .red)
+        } else if st.isDirectReady && st.connected {
+            badge(String(localized: "LAN + Relay"), color: .green)
+        } else if st.isDirectReady {
+            badge(String(localized: "LAN Ready"), color: .green)
+        } else if st.connected {
+            badge(String(localized: "Relay"), color: .green)
+        } else {
+            badge(String(localized: "Offline"), color: .gray)
+        }
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption.bold())
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(color.opacity(0.2), in: Capsule())
+            .foregroundStyle(color == .gray ? .secondary : color)
+    }
+
     @ViewBuilder private var content: some View {
+        if let st = model.status, let err = st.directError, !err.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .font(.caption)
+                        .padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Direct Port Unavailable")
+                            .font(.caption.bold())
+                            .foregroundStyle(.red)
+                        Text(err)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Button("Change Port in Settings…") {
+                    openNativeSettings()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red.opacity(0.35), lineWidth: 1))
+        }
+
         if let warning = model.latestSkipWarning {
             SkipWarningCard(warning: warning) {
                 model.dismissSkipWarning()
             }
+        }
+
+        if let peers = model.status?.connectedPeers, !peers.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Connected Devices").font(.caption).foregroundStyle(.secondary)
+                ForEach(peers.prefix(3)) { peer in
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
+                        Text(peer.name)
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                        Text(routeLabel(peer.route))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(Date(timeIntervalSince1970: TimeInterval(peer.lastSeenUnix)), style: .relative)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(8)
+            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
         }
 
         VStack(alignment: .leading, spacing: 6) {
