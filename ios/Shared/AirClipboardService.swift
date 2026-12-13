@@ -7,15 +7,24 @@ import UIKit
 enum AirClipboardService {
     static let store = PairingStore()
     static let cache = EndpointCache()
+    static let history = ClipboardHistoryStore()
+
+    private static func activePairing() throws -> Pairing {
+        guard let pairing = try store.load() else { throw ClipError.notPaired }
+        return pairing
+    }
 
     static func client() throws -> ClipClient {
-        guard let pairing = try store.load() else { throw ClipError.notPaired }
+        let pairing = try activePairing()
         return try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
     }
 
     /// Pushes `text` and returns e.g. "Pushed · LAN 14ms".
-    static func push(_ text: String) async throws -> String {
-        let outcome = try await client().push(text)
+    static func push(_ text: String, source: ClipboardHistorySource = .pushed) async throws -> String {
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let outcome = try await client.push(text)
+        history.record(text: text, source: source, deviceName: pairing.displayName)
         return Feedback.pushed(outcome)
     }
 
@@ -33,6 +42,8 @@ enum AirClipboardService {
         }
         let text = outcome.payload.text
         await MainActor.run { UIPasteboard.general.string = text }
+        let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
+        history.record(text: text, source: .pulled, deviceName: sender)
         return (Feedback.pulled(outcome), text)
     }
 }

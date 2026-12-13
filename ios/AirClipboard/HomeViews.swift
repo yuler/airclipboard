@@ -32,6 +32,8 @@ struct HomeView: View {
                     if let result = model.lastResult { Text(result) }
                 }
 
+                RecentHistorySection(targetName: pairing.displayName)
+
                 Section {
                     ForEach(rows, id: \.id) { row in
                         LabeledContent {
@@ -189,6 +191,7 @@ struct SettingsView: View {
     @State private var renamingTarget: Pairing?
     @State private var renameDraft = ""
     @State private var deletingTarget: Pairing?
+    @State private var confirmingClearHistory = false
 
     var body: some View {
         Form {
@@ -214,6 +217,25 @@ struct SettingsView: View {
                     .onSubmit { model.rename(name) }
             } header: {
                 Text("This iPhone")
+            }
+
+            Section {
+                Toggle(
+                    "Auto-read clipboard on open",
+                    isOn: Binding(
+                        get: { model.autoCaptureClipboard },
+                        set: { model.setAutoCaptureClipboard($0) }
+                    )
+                )
+
+                Button("Clear History", role: .destructive) {
+                    confirmingClearHistory = true
+                }
+                .disabled(model.history.isEmpty)
+            } header: {
+                Text("Clipboard History")
+            } footer: {
+                Text("Turn this off to avoid iOS paste prompts if \"Paste from Other Apps\" is not set to Allow.")
             }
 
             Section("Active Channel") {
@@ -263,6 +285,15 @@ struct SettingsView: View {
             }
         } message: { _ in
             Text("Deletes this channel's Master Secret from this iPhone. You can re-pair anytime by scanning its QR code.")
+        }
+        .confirmationDialog(
+            "Clear Clipboard History?",
+            isPresented: $confirmingClearHistory,
+            titleVisibility: .visible
+        ) {
+            Button("Clear All", role: .destructive) { model.clearHistory() }
+        } message: {
+            Text("Removes all saved clipboard history from this iPhone.")
         }
     }
 
