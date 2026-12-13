@@ -71,6 +71,16 @@
         }
       }
     },
+    "Auto-read clipboard on open": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开时自动读取剪贴板"
+          }
+        }
+      }
+    },
     "Camera Unavailable": {
       "localizations": {
         "zh-Hans": {
@@ -101,6 +111,86 @@
         }
       }
     },
+    "Clear": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空"
+          }
+        }
+      }
+    },
+    "Clear All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部清空"
+          }
+        }
+      }
+    },
+    "Clear Clipboard History?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空剪贴板历史？"
+          }
+        }
+      }
+    },
+    "Clear History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空历史记录"
+          }
+        }
+      }
+    },
+    "Clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板"
+          }
+        }
+      }
+    },
+    "Clipboard History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板历史"
+          }
+        }
+      }
+    },
+    "Copied to iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝到 iPhone"
+          }
+        }
+      }
+    },
+    "Copied, pushed, and pulled text appears here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝、推送和拉取的文本会显示在这里。"
+          }
+        }
+      }
+    },
     "Copies the newest clipboard from your computers and returns it as text.": {
       "localizations": {
         "zh-Hans": {
@@ -111,12 +201,42 @@
         }
       }
     },
+    "Copy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝"
+          }
+        }
+      }
+    },
     "Copy the newest clipboard from your computers.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "从你的电脑拷贝最新的剪贴板内容。"
+          }
+        }
+      }
+    },
+    "Copy to iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷贝到 iPhone"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除"
           }
         }
       }
@@ -237,6 +357,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "网络错误：%@"
+          }
+        }
+      }
+    },
+    "No Clipboard History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无剪贴板历史"
           }
         }
       }
@@ -381,6 +511,16 @@
         }
       }
     },
+    "Pulled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拉取"
+          }
+        }
+      }
+    },
     "Pulled · %@": {
       "localizations": {
         "zh-Hans": {
@@ -427,6 +567,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "推送失败"
+          }
+        }
+      }
+    },
+    "Push to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推送到 %@"
+          }
+        }
+      }
+    },
+    "Pushed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已推送"
           }
         }
       }
@@ -481,6 +641,16 @@
         }
       }
     },
+    "Recent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近"
+          }
+        }
+      }
+    },
     "Relay": {
       "localizations": {
         "zh-Hans": {
@@ -497,6 +667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Relay 令牌"
+          }
+        }
+      }
+    },
+    "Removes all saved clipboard history from this iPhone.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从此 iPhone 删除所有已保存的剪贴板历史记录。"
           }
         }
       }
@@ -531,6 +711,16 @@
         }
       }
     },
+    "Search history": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索历史"
+          }
+        }
+      }
+    },
     "Send the clipboard to your computers.": {
       "localizations": {
         "zh-Hans": {
@@ -547,6 +737,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "设置"
+          }
+        }
+      }
+    },
+    "Shared": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已分享"
           }
         }
       }
@@ -681,12 +881,32 @@
         }
       }
     },
+    "Turn this off to avoid iOS paste prompts if \"Paste from Other Apps\" is not set to Allow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果未将「从其他 App 粘贴」设为「允许」，关闭此项可避免 iOS 粘贴提示。"
+          }
+        }
+      }
+    },
     "Unreachable": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "不可达"
+          }
+        }
+      }
+    },
+    "View All (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看全部 (%lld)"
           }
         }
       }

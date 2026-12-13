@@ -13,9 +13,12 @@ final class AppModel {
     private(set) var probing = false
     private(set) var lastResult: String?
     private(set) var busy = false
+    private(set) var history: [ClipboardHistoryItem] = []
+    private(set) var autoCaptureClipboard: Bool = true
 
     private let store = AirClipboardService.store
     private let cache = AirClipboardService.cache
+    private let historyStore = AirClipboardService.history
 
     var pairing: Pairing? { registry.active }
     var pairings: [Pairing] { registry.items }
@@ -26,6 +29,8 @@ final class AppModel {
 
     init() {
         do { registry = try store.loadRegistry() } catch { alert = Feedback.message(for: error) }
+        history = historyStore.load()
+        autoCaptureClipboard = historyStore.autoCaptureClipboard
     }
 
     // MARK: Pairing & Multi-Device Management
@@ -132,14 +137,30 @@ final class AppModel {
         removePairedDevice(id: active.id)
     }
 
-    // MARK: Sync
+    // MARK: Sync & History
 
-    /// Refreshes the mDNS candidate cache, probes every route, and announces presence to Direct Endpoints.
+    /// Refreshes history, optionally captures the system clipboard, probes routes, and announces presence.
     func onForeground() async {
+        reloadHistory()
+        captureClipboardIfEnabled()
         guard pairing != nil else { return }
         let found = await BonjourBrowser.browse()
         if !found.isEmpty { cache.save(found) }
         await probe()
+    }
+
+    func reloadHistory() {
+        history = historyStore.load()
+        autoCaptureClipboard = historyStore.autoCaptureClipboard
+    }
+
+    private func captureClipboardIfEnabled() {
+        guard autoCaptureClipboard, UIPasteboard.general.hasStrings else { return }
+        guard let text = UIPasteboard.general.string,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text != history.first?.text
+        else { return }
+        history = historyStore.record(text: text, source: .clipboard)
     }
 
     func probe() async {
@@ -153,11 +174,47 @@ final class AppModel {
     }
 
     func push(_ text: String) async {
-        await run { try await AirClipboardService.push(text) }
+        await run {
+            let msg = try await AirClipboardService.push(text)
+            history = historyStore.load()
+            return msg
+        }
     }
 
     func pull() async {
-        await run { try await AirClipboardService.pull().message }
+        await run {
+            let msg = try await AirClipboardService.pull().message
+            history = historyStore.load()
+            return msg
+        }
+    }
+
+    func pushHistoryItem(_ item: ClipboardHistoryItem) async {
+        await run {
+            let msg = try await AirClipboardService.push(item.text)
+            history = historyStore.load()
+            return msg
+        }
+    }
+
+    func copyHistoryItem(_ item: ClipboardHistoryItem) {
+        UIPasteboard.general.string = item.text
+        lastResult = String(localized: "Copied to iPhone")
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    func deleteHistoryItem(id: UUID) {
+        history = historyStore.remove(id: id)
+    }
+
+    func clearHistory() {
+        historyStore.clear()
+        history = []
+    }
+
+    func setAutoCaptureClipboard(_ enabled: Bool) {
+        historyStore.autoCaptureClipboard = enabled
+        autoCaptureClipboard = enabled
     }
 
     private func run(_ op: () async throws -> String) async {
