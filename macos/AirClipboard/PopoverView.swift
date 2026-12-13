@@ -4,7 +4,9 @@ import SwiftUI
 struct PopoverView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
-    @Environment(\.openSettings) private var openSettings
+    @ObservedObject var hotKey: HotKeyManager
+    let onOpenSettings: () -> Void
+    let onOpenHistory: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,9 +24,11 @@ struct PopoverView: View {
             case .incompatible(let v):
                 notice(String(localized: "A daemon (\(v)) with an incompatible API is running."))
                 Button("Replace with bundled daemon") { Task { await model.replaceDaemon() } }
+                    .buttonStyle(.borderedProminent)
             case .failed(let msg):
                 notice(msg)
-                Button("Retry") { Task { await model.attach() } }
+                Button("Start Daemon") { Task { await model.startOrRestartDaemon() } }
+                    .buttonStyle(.borderedProminent)
             case .attached:
                 if model.status?.paired == false {
                     UnpairedView(model: model)
@@ -40,15 +44,10 @@ struct PopoverView: View {
                 }
             }
             Divider()
-            footer
+            historyHintBar
         }
         .padding(14)
         .frame(width: 340)
-    }
-
-    private func openNativeSettings() {
-        NSApp.activate(ignoringOtherApps: true)
-        openSettings()
     }
 
     private var header: some View {
@@ -63,13 +62,49 @@ struct PopoverView: View {
                     .controlSize(.small)
             }
             Button {
-                openNativeSettings()
+                onOpenHistory()
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+            .buttonStyle(.plain)
+            .help(historyTooltip)
+            Button {
+                onOpenSettings()
             } label: {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.plain)
             .help(String(localized: "Settings… (⌘,)"))
         }
+    }
+
+    private var historyTooltip: String {
+        if hotKey.isEnabled {
+            return String(localized: "Show Clipboard History (\(hotKey.shortcut.displayString))")
+        }
+        return String(localized: "Show Clipboard History")
+    }
+
+    private var historyHintBar: some View {
+        Button {
+            onOpenHistory()
+        } label: {
+            HStack {
+                Label("Clipboard History", systemImage: "clock.arrow.circlepath")
+                    .font(.caption)
+                Spacer()
+                if hotKey.isEnabled {
+                    Text(hotKey.shortcut.displayString)
+                        .font(.caption2.monospaced())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                }
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -116,7 +151,7 @@ struct PopoverView: View {
                     }
                 }
                 Button("Change Port in Settings…") {
-                    openNativeSettings()
+                    onOpenSettings()
                 }
                 .controlSize(.small)
                 .buttonStyle(.borderedProminent)
@@ -207,14 +242,6 @@ struct PopoverView: View {
             }
         }
         .controlSize(.small)
-    }
-
-    private var footer: some View {
-        HStack {
-            Button("Quit AirClipboard") { model.quit() }
-            Spacer()
-            Button("Stop Syncing & Quit") { model.stopSyncingAndQuit() }
-        }.controlSize(.small)
     }
 
     private func notice(_ text: String) -> some View {
