@@ -16,9 +16,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func writeErr(w http.ResponseWriter, err error, fallbackStatus int) {
 	switch {
-	case errors.Is(err, ErrNotPaired):
+	case errors.Is(err, ErrNotPaired), errors.Is(err, ErrPortInUse):
 		http.Error(w, err.Error(), http.StatusConflict)
-	case errors.Is(err, ErrInvalidPairingURI):
+	case errors.Is(err, ErrInvalidPairingURI), errors.Is(err, ErrInvalidConfig):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrRecentNotFound), errors.Is(err, ErrGuestNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
@@ -70,6 +70,19 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("POST /reset", func(w http.ResponseWriter, r *http.Request) {
 		st, err := d.Reset()
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("POST /config", func(w http.ResponseWriter, r *http.Request) {
+		var req ConfigUpdateRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		st, err := d.UpdateConfig(req)
 		if err != nil {
 			writeErr(w, err, http.StatusInternalServerError)
 			return

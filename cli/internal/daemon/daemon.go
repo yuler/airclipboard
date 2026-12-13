@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,19 +31,32 @@ var Version = "dev"
 
 var ErrNotPaired = errors.New("device is not paired")
 
+type PeerInfo struct {
+	SenderID     string `json:"sender_id"`
+	Name         string `json:"name"`
+	Route        string `json:"route"`
+	LastSeenUnix int64  `json:"last_seen_unix"`
+}
+
 type Status struct {
-	APIVersion     int    `json:"api_version"`
-	DaemonVersion  string `json:"daemon_version"`
-	Paired         bool   `json:"paired"`
-	Connected      bool   `json:"connected"`
-	Paused         bool   `json:"paused"`
-	Route          string `json:"route"`
-	ChannelPrefix  string `json:"channel_prefix"`
-	RelayURL       string `json:"relay_url"`
-	DirectAddr     string `json:"direct_addr"`
-	DeviceName     string `json:"device_name"`
-	LastSyncUnix   int64  `json:"last_sync_unix,omitempty"`
-	LastSyncSender string `json:"last_sync_sender,omitempty"`
+	APIVersion     int        `json:"api_version"`
+	DaemonVersion  string     `json:"daemon_version"`
+	Paired         bool       `json:"paired"`
+	Connected      bool       `json:"connected"`
+	Paused         bool       `json:"paused"`
+	Route          string     `json:"route"`
+	ChannelPrefix  string     `json:"channel_prefix"`
+	RelayURL       string     `json:"relay_url"`
+	RelayTokenSet  bool       `json:"relay_token_set,omitempty"`
+	ListenAddr     string     `json:"listen_addr,omitempty"`
+	DirectAddr     string     `json:"direct_addr"`
+	DirectReady    bool       `json:"direct_ready"`
+	DirectError    string     `json:"direct_error,omitempty"`
+	LANIP          string     `json:"lan_ip,omitempty"`
+	DeviceName     string     `json:"device_name"`
+	LastSyncUnix   int64      `json:"last_sync_unix,omitempty"`
+	LastSyncSender string     `json:"last_sync_sender,omitempty"`
+	Peers          []PeerInfo `json:"peers,omitempty"`
 }
 
 type Event struct {
@@ -75,6 +89,8 @@ type Daemon struct {
 	lastSyncSender string
 	lastRoute      string
 	directAddr     string
+	directError    string
+	peers          map[string]PeerInfo
 	recent         []RecentPayload
 	guests         map[string]*activeGuest
 
@@ -101,6 +117,7 @@ func New(cfg *config.Config, clip clipboard.Provider, socketPath string) (*Daemo
 		clip:       clip,
 		socketPath: socketPath,
 		seenIDs:    make(map[string]time.Time),
+		peers:      make(map[string]PeerInfo),
 		guests:     make(map[string]*activeGuest),
 		sseSubs:    make(map[chan Event]struct{}),
 	}
@@ -136,6 +153,8 @@ func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
 	d.lastSyncUnix = 0
 	d.lastSyncSender = ""
 	d.lastRoute = ""
+	d.directError = ""
+	d.peers = make(map[string]PeerInfo)
 	d.recent = nil
 	d.cancelAllGuestsLocked()
 	return nil
@@ -160,6 +179,13 @@ func (d *Daemon) DirectAddr() string {
 func (d *Daemon) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	peers := make([]PeerInfo, 0, len(d.peers))
+	for _, p := range d.peers {
+		peers = append(peers, p)
+	}
+	sort.Slice(peers, func(i, j int) bool {
+		return peers[i].LastSeenUnix > peers[j].LastSeenUnix
+	})
 	st := Status{
 		APIVersion:     APIVersion,
 		DaemonVersion:  Version,
@@ -167,8 +193,12 @@ func (d *Daemon) Status() Status {
 		Connected:      d.connected.Load(),
 		Paused:         d.paused.Load(),
 		DirectAddr:     d.directAddr,
+		DirectReady:    d.directAddr != "" && d.directError == "",
+		DirectError:    d.directError,
+		LANIP:          config.PrimaryLANIP(),
 		LastSyncUnix:   d.lastSyncUnix,
 		LastSyncSender: d.lastSyncSender,
+		Peers:          peers,
 	}
 	if d.cfg != nil {
 		prefix := d.channelID
@@ -177,14 +207,42 @@ func (d *Daemon) Status() Status {
 		}
 		st.ChannelPrefix = prefix
 		st.RelayURL = d.cfg.RelayURL
+		st.RelayTokenSet = d.cfg.RelayToken != ""
+		st.ListenAddr = d.cfg.ListenAddr
 		st.DeviceName = d.cfg.DeviceName
 		if d.lastRoute != "" {
 			st.Route = d.lastRoute
 		} else if st.Connected {
 			st.Route = "relay_connected"
+		} else if st.DirectReady {
+			st.Route = "direct"
 		}
 	}
 	return st
+}
+
+func (d *Daemon) recordPeerLocked(senderID, name, route string, ts int64) (isNew bool) {
+	if senderID == "" {
+		return false
+	}
+	if d.peers == nil {
+		d.peers = make(map[string]PeerInfo)
+	}
+	prev, existed := d.peers[senderID]
+	if name == "" {
+		if existed && prev.Name != "" {
+			name = prev.Name
+		} else {
+			name = "Device"
+		}
+	}
+	d.peers[senderID] = PeerInfo{
+		SenderID:     senderID,
+		Name:         name,
+		Route:        route,
+		LastSeenUnix: ts,
+	}
+	return !existed
 }
 
 func (d *Daemon) emit(ev Event) {
@@ -245,6 +303,9 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = payload.Sender
 	d.lastRoute = route
+	if route != "guest" {
+		d.recordPeerLocked(env.SenderID, payload.Sender, route, nowUnix)
+	}
 	envCopy := env
 	d.latestEnvelope = &envCopy
 	d.recordRecentLocked(RecentPayload{
@@ -362,6 +423,51 @@ func (d *Daemon) directMux() http.Handler {
 			"status":    "ok",
 			"v":         crypto.ProtocolVersion,
 			"sender_id": senderID,
+			"device_name": func() string {
+				if cfg != nil {
+					return cfg.DeviceName
+				}
+				return ""
+			}(),
+		})
+	})
+	mux.HandleFunc("POST /hello", func(w http.ResponseWriter, r *http.Request) {
+		cfg, chID, encKey, _ := d.currentConfig()
+		if cfg == nil {
+			http.Error(w, ErrNotPaired.Error(), http.StatusConflict)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+		if err != nil || len(body) > maxBodyBytes {
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		var env crypto.WireEnvelope
+		if err := json.Unmarshal(body, &env); err != nil || env.V != crypto.ProtocolVersion {
+			http.Error(w, "invalid envelope", http.StatusBadRequest)
+			return
+		}
+		payload, err := crypto.DecryptEnvelope(encKey, chID, env)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if env.SenderID != cfg.SenderID {
+			nowUnix := time.Now().UTC().Unix()
+			d.mu.Lock()
+			isNew := d.recordPeerLocked(env.SenderID, payload.Sender, "direct", nowUnix)
+			d.mu.Unlock()
+			if isNew {
+				d.emit(Event{Type: "peer_connected", Sender: payload.Sender, Route: "direct"})
+			} else {
+				d.emit(Event{Type: "status_changed"})
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok":          true,
+			"device_name": cfg.DeviceName,
+			"sender_id":   cfg.SenderID,
 		})
 	})
 	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
@@ -476,6 +582,7 @@ func (d *Daemon) stopSyncLoopsLocked() {
 	d.connected.Store(false)
 	d.mu.Lock()
 	d.directAddr = ""
+	d.directError = ""
 	d.cancelAllGuestsLocked()
 	d.mu.Unlock()
 }
@@ -491,19 +598,28 @@ func (d *Daemon) startSyncLoopsLocked() error {
 
 	listenAddr := cfg.ListenAddr
 	if listenAddr == "" {
-		listenAddr = ":47890"
+		listenAddr = config.DefaultListenAddr
 	}
+	var boundAddr net.Addr
 	directLn, err := net.Listen("tcp", listenAddr)
 	if err != nil {
-		return fmt.Errorf("direct listener failed on %s: %w", listenAddr, err)
-	}
-	d.mu.Lock()
-	d.directAddr = directLn.Addr().String()
-	d.mu.Unlock()
+		// Keep daemon and Unix socket alive so desktop UI can surface the port conflict
+		// and let the user change the port in Settings.
+		d.mu.Lock()
+		d.directAddr = ""
+		d.directError = fmt.Sprintf("direct listener failed on %s: %v", listenAddr, err)
+		d.mu.Unlock()
+	} else {
+		boundAddr = directLn.Addr()
+		d.mu.Lock()
+		d.directAddr = boundAddr.String()
+		d.directError = ""
+		d.mu.Unlock()
 
-	directSrv := &http.Server{Handler: d.directMux()}
-	d.directSrv = directSrv
-	go func() { _ = directSrv.Serve(directLn) }()
+		directSrv := &http.Server{Handler: d.directMux()}
+		d.directSrv = directSrv
+		go func() { _ = directSrv.Serve(directLn) }()
+	}
 
 	syncCtx, syncCancel := context.WithCancel(d.runCtx)
 	d.syncCancel = syncCancel
@@ -521,12 +637,14 @@ func (d *Daemon) startSyncLoopsLocked() error {
 		})
 	}
 	go d.watchClipboard(syncCtx)
-	mdnsDone := make(chan struct{})
-	d.mdnsDone = mdnsDone
-	go func() {
-		defer close(mdnsDone)
-		d.runMDNSLoop(syncCtx, directLn.Addr(), cfg.DeviceName, cfg.SenderID)
-	}()
+	if boundAddr != nil {
+		mdnsDone := make(chan struct{})
+		d.mdnsDone = mdnsDone
+		go func() {
+			defer close(mdnsDone)
+			d.runMDNSLoop(syncCtx, boundAddr, cfg.DeviceName, cfg.SenderID)
+		}()
+	}
 	return nil
 }
 

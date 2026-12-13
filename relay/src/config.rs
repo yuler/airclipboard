@@ -16,7 +16,7 @@ pub struct RelayConfig {
 impl Default for RelayConfig {
     fn default() -> Self {
         Self {
-            bind_addr: "0.0.0.0:8080".to_string(),
+            bind_addr: "0.0.0.0:47891".to_string(),
             default_ttl: Duration::from_secs(300),
             max_channels: 10_000,
             rate_limit_max: 60,
@@ -32,6 +32,12 @@ impl RelayConfig {
         if let Ok(v) = env::var("AIRCLIPBOARD_BIND") {
             if !v.trim().is_empty() {
                 cfg.bind_addr = v;
+            }
+        } else if let Ok(v) = env::var("AIRCLIPBOARD_PORT") {
+            if let Ok(port) = v.trim().parse::<u16>() {
+                if port > 0 {
+                    cfg.bind_addr = format!("0.0.0.0:{port}");
+                }
             }
         }
         if let Ok(v) = env::var("AIRCLIPBOARD_TTL_SECONDS") {

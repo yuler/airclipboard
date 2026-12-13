@@ -165,15 +165,16 @@ public struct ClipClient: Sendable {
         return nil
     }
 
-    // MARK: Probe
+    // MARK: Probe & Hello
 
     public func probe() async -> [ProbeResult] {
         let targets = candidates.map { ProbeResult.Target.direct($0, DirectKind($0)) } + [.relay(pairing.relayURL)]
+        let probeDirectTimeout = max(directTimeout, 0.6)
         return await withTaskGroup(of: (Int, ProbeResult).self) { group in
             for (i, target) in targets.enumerated() {
                 group.addTask {
                     let (base, timeout): (URL, Double) = switch target {
-                    case .direct(let u, _): (u, directTimeout)
+                    case .direct(let u, _): (u, probeDirectTimeout)
                     case .relay(let u): (u, relayTimeout)
                     }
                     let start = ContinuousClock.now
@@ -185,6 +186,36 @@ public struct ClipClient: Sendable {
             for await r in group { out.append(r) }
             return out.sorted { $0.0 < $1.0 }.map(\.1)
         }
+    }
+
+    /// Sends an encrypted hello handshake to reachable Direct Endpoints so the desktop UI
+    /// can show this device as connected without touching the desktop clipboard.
+    @discardableResult
+    public func hello(now: Date = .now) async -> [DirectHit] {
+        let payload = ClipboardPayload(text: "hello", sender: pairing.deviceName, ts: Int64(now.timeIntervalSince1970))
+        guard let env = try? WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID),
+              let body = try? JSONEncoder().encode(env)
+        else { return [] }
+        let timeout = max(directTimeout, 0.8)
+        var hits: [DirectHit] = []
+        await withTaskGroup(of: DirectHit?.self) { group in
+            for url in candidates {
+                group.addTask {
+                    let start = ContinuousClock.now
+                    var req = URLRequest(url: url.appending(path: "hello"))
+                    req.httpMethod = "POST"
+                    req.httpBody = body
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    guard let (_, code) = try? await send(req, timeout: timeout), (200..<300).contains(code)
+                    else { return nil }
+                    return DirectHit(url: url, kind: DirectKind(url), millis: start.millisSince)
+                }
+            }
+            for await hit in group {
+                if let hit { hits.append(hit) }
+            }
+        }
+        return hits
     }
 
     // MARK: Helpers

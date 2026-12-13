@@ -97,26 +97,35 @@ struct QRScannerView: UIViewControllerRepresentable {
     }
 }
 
-/// Every pairing path lands here so the user sees the Relay URL before anything is saved.
+/// Every pairing path lands here so the user sees the Relay/Direct endpoints before saving.
 struct PairConfirmView: View {
     let uri: PairingURI
-    let replacing: Bool
+    let isUpdatingExisting: Bool
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var hostName = ""
     @State private var name = DeviceModel.name
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    TextField("Computer Name", text: $hostName)
+                        .textInputAutocapitalization(.words)
                     LabeledContent("Relay", value: uri.relayURL.absoluteString)
                     LabeledContent("Direct Endpoints", value: "\(uri.directEndpoints.count)")
+                    if let firstDirect = uri.directEndpoints.first {
+                        LabeledContent("LAN", value: firstDirect.absoluteString)
+                    }
                     if uri.relayToken != nil {
                         LabeledContent("Relay Token", value: String(localized: "Included"))
                     }
+                } header: {
+                    Text("Target Computer")
                 } footer: {
-                    Text("Only pair with a Relay you recognize. The Master Secret stays in this iPhone's Keychain and is never synced to iCloud.")
+                    Text("Only pair with a device you recognize. The Master Secret stays in this iPhone's Keychain and is never synced to iCloud.")
                 }
+
                 Section {
                     TextField("Device Name", text: $name)
                         .textInputAutocapitalization(.words)
@@ -125,19 +134,28 @@ struct PairConfirmView: View {
                 } footer: {
                     Text("Other devices show this name next to what you push.")
                 }
-                if replacing {
+
+                if isUpdatingExisting {
                     Section {
-                        Label("This replaces the Channel this iPhone is paired with now.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                        Label("This updates the existing paired device with the latest network addresses.", systemImage: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
-            .navigationTitle("Pair with Channel")
+            .navigationTitle(isUpdatingExisting ? "Update Paired Device" : "Add Device")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                hostName = uri.hostName
+                    ?? uri.directEndpoints.first?.host()
+                    ?? uri.relayURL.host()
+                    ?? "Computer"
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Pair") { model.confirmPairing(deviceName: name) }
+                    Button(isUpdatingExisting ? "Update" : "Pair") {
+                        model.confirmPairing(deviceName: name, hostName: hostName)
+                    }
                 }
             }
         }

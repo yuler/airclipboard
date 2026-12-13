@@ -70,7 +70,7 @@ func load(path string, keychain SecretStore) (*Config, error) {
 		return nil, errors.New("config missing master_secret")
 	}
 	if cfg.ListenAddr == "" {
-		cfg.ListenAddr = ":47890"
+		cfg.ListenAddr = DefaultListenAddr
 	}
 	return &cfg, nil
 }
@@ -118,6 +118,9 @@ func (c *Config) PairingURI() string {
 	}
 	if c.RelayToken != "" {
 		q.Set("t", c.RelayToken)
+	}
+	if name := strings.TrimSpace(c.DeviceName); name != "" {
+		q.Set("n", name)
 	}
 	return "airclipboard://pair?" + q.Encode()
 }

@@ -11,5 +11,9 @@ struct AirClipboardApp: App {
             Image(systemName: model.paused ? "paperclip.badge.ellipsis" : "paperclip")
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView(model: model)
+        }
     }
 }
