@@ -32,7 +32,15 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
         run: mise run macos:release
+      - name: Generate appcast and deltas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          SPARKLE_EDDSA_PRIVATE_KEY: ${{ secrets.SPARKLE_EDDSA_PRIVATE_KEY }}
+        run: ./scripts/macos-appcast.sh
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,12 +48,10 @@ jobs:
         working-directory: macos/.build/release
         run: |
           v=${TAG#desktop-v}
-          # Notes start at the previous desktop release, not at another line's tag.
-          prev=$(git ls-remote --tags --refs origin 'desktop-v*' | sed 's|.*refs/tags/||' |
-            { grep -vxF "$TAG" || true; } | sort -V | tail -1)
-          gh release create "$TAG" --verify-tag --latest --title "AirClipboard Desktop $v" --generate-notes \
-            ${prev:+--notes-start-tag "$prev"} \
-            "AirClipboard-$v.dmg" "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" SHA256SUMS
+          # RELEASE_NOTES.md (from macos-appcast.sh) is the same text the appcast embeds.
+          gh release create "$TAG" --verify-tag --latest --title "AirClipboard Desktop $v" --notes-file RELEASE_NOTES.md \
+            "AirClipboard-$v.dmg" "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" SHA256SUMS \
+            appcast.xml *.delta
       - name: Publish latest.json
         env:
           GH_TOKEN: ${{ github.token }}

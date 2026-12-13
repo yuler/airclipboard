@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: AppUpdater
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -23,6 +24,15 @@ struct SettingsView: View {
             )
             .toggleStyle(.switch)
             .controlSize(.small)
+
+            if updater.isEnabled {
+                Toggle(String(localized: "Check for updates automatically"), isOn: $updater.automaticallyChecks)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .controlSize(.small)
+                    .disabled(!updater.canCheck)
+            }
 
             if model.loginItemRequiresApproval {
                 Text("Allow AirClipboard in System Settings › General › Login Items.")

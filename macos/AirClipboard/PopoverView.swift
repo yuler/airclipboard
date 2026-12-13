@@ -2,10 +2,18 @@ import SwiftUI
 
 struct PopoverView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: AppUpdater
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let v = updater.availableVersion {
+                Button { updater.checkForUpdates() } label: {
+                    Label("Update available: \(v)", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+            }
             switch model.attachment {
             case .connecting:
                 ProgressView().frame(maxWidth: .infinity)
@@ -17,7 +25,7 @@ struct PopoverView: View {
                 Button("Retry") { Task { await model.attach() } }
             case .attached:
                 if model.screen == .settings {
-                    SettingsView(model: model)
+                    SettingsView(model: model, updater: updater)
                 } else if model.status?.paired == false {
                     UnpairedView(model: model)
                 } else {
@@ -29,7 +37,7 @@ struct PopoverView: View {
                     case .guest:
                         GuestView(model: model)
                     case .settings:
-                        SettingsView(model: model)
+                        SettingsView(model: model, updater: updater)
                     }
                 }
             }

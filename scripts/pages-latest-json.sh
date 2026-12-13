@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes <out>/<line>/latest.json for each release line from the newest published
 # (non-draft, non-prerelease) GitHub Release whose tag is <line>-vX.Y.Z.
+# desktop also gets appcast.xml (Sparkle feed) copied from that release's asset.
 # Lines with no release yet get no file. Called by .github/workflows/pages.yml.
 # Usage: pages-latest-json.sh [out-dir]   (default: website/public/releases)
 # Env: REPO (default: yuler/airclipboard); needs gh (GH_TOKEN) and jq.
@@ -43,4 +44,9 @@ for line in "${LINES[@]}"; do
   mkdir -p "$OUT/$line"
   printf '%s\n' "$json" >"$OUT/$line/latest.json"
   echo "$line: $(jq -r .tag <<<"$json") -> $OUT/$line/latest.json" >&2
+  # The desktop release also carries the Sparkle appcast (SUFeedURL points at the Pages copy).
+  if [[ $line == desktop ]]; then
+    gh release download "$(jq -r .tag <<<"$json")" --repo "$REPO" --pattern appcast.xml \
+      --output "$OUT/$line/appcast.xml" --clobber 2>/dev/null || echo "$line: no appcast.xml asset" >&2
+  fi
 done

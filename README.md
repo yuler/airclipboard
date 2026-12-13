@@ -81,6 +81,7 @@ Each release line is tagged and versioned independently:
 
 * **Desktop release**: Pushing a `desktop-vX.Y.Z` tag on `main` triggers `.github/workflows/release.yml` to build, Developer ID sign, and notarize the DMG plus Linux binaries, publish a GitHub Release, and deploy Pages.
 * **`latest.json`**: During Pages deployment, [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) generates `https://airclipboard.yuler.dev/releases/<line>/latest.json` from GitHub Releases for `install.sh` and update checks. Re-run the Pages workflow after editing a Release manually.
+* **Auto-update**: The macOS app uses [Sparkle](https://sparkle-project.org). [`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) builds `appcast.xml` plus binary deltas from the previous 3 desktop releases and attaches them to the Release; Pages serves the feed at `https://airclipboard.yuler.dev/releases/desktop/appcast.xml`. The update dialog lists the changes of every version in between. One-time setup: run Sparkle's `generate_keys`, store the private key as the `SPARKLE_EDDSA_PRIVATE_KEY` secret and the public key as the `SPARKLE_PUBLIC_ED_KEY` repository variable. Standalone Linux binaries update with `airclipboard upgrade` (`--check` only lists the changes link).
 * **Local build**: Run `VERSION=X.Y.Z mise run macos:release` (output in `macos/.build/release/`). Signing credentials are read from root `.env` (see [`.env.example`](./.env.example)); without credentials, it falls back to ad-hoc signing and skips notarization.
 
 ---
