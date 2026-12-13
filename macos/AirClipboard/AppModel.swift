@@ -34,16 +34,33 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin = false
 
     private let client: DaemonClient
-    private let launcher = DaemonLauncher()
+    private let launcher: DaemonLaunching
     private let loginItem: LoginItemManaging
+    private weak var history: ClipboardHistoryStore?
+    private let pollIntervalNanoseconds: UInt64
+    private let launchAgentPollAttempts: Int
+    private let fallbackPollAttempts: Int
     private var eventsTask: Task<Void, Never>?
 
     var paused: Bool { status?.paused ?? false }
     var loginItemRequiresApproval: Bool { loginItem.requiresApproval }
 
-    init(client: DaemonClient = DaemonClient(), loginItem: LoginItemManaging = LoginItemManager()) {
+    init(
+        client: DaemonClient = DaemonClient(),
+        launcher: DaemonLaunching = DaemonLauncher(),
+        loginItem: LoginItemManaging = LoginItemManager(),
+        history: ClipboardHistoryStore? = nil,
+        pollIntervalNanoseconds: UInt64 = 250_000_000,
+        launchAgentPollAttempts: Int = 8,
+        fallbackPollAttempts: Int = 12
+    ) {
         self.client = client
+        self.launcher = launcher
         self.loginItem = loginItem
+        self.history = history
+        self.pollIntervalNanoseconds = pollIntervalNanoseconds
+        self.launchAgentPollAttempts = launchAgentPollAttempts
+        self.fallbackPollAttempts = fallbackPollAttempts
         self.launchAtLogin = loginItem.isEnabled
         // Unit tests host the app; don't touch the real daemon or notifications there.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -63,25 +80,79 @@ final class AppModel: ObservableObject {
         case .incompatible:
             if case .success(let st) = probe { attachment = .incompatible(daemonVersion: st.daemonVersion) }
         case .startBundled:
-            do { try launcher.register() } catch {
-                attachment = .failed(error.localizedDescription); return
+            var launchAgentError: Error?
+            do {
+                try launcher.registerLaunchAgent()
+            } catch {
+                launchAgentError = error
             }
-            for _ in 0..<20 {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                if case .success = await Task.detached(operation: { Self.probe(c) }).value {
-                    await finishAttach(); return
+
+            if launchAgentError == nil && !launcher.requiresApproval {
+                if await waitForDaemon(attempts: launchAgentPollAttempts) {
+                    await finishAttach()
+                    return
                 }
             }
+
+            do {
+                try launcher.launchFallbackProcess()
+            } catch {
+                if launcher.requiresApproval {
+                    attachment = .failed(String(localized: "Allow AirClipboard in System Settings › General › Login Items."))
+                } else {
+                    attachment = .failed(error.localizedDescription)
+                }
+                return
+            }
+
+            if await waitForDaemon(attempts: fallbackPollAttempts) {
+                await finishAttach()
+                return
+            }
+
             attachment = .failed(launcher.requiresApproval
                 ? String(localized: "Allow AirClipboard in System Settings › General › Login Items.")
                 : String(localized: "The AirClipboard daemon did not start."))
         }
     }
 
+    func startOrRestartDaemon() async {
+        switch attachment {
+        case .attached:
+            launcher.terminateFallbackProcess()
+            try? launcher.replaceLaunchAgent()
+            try? await Task.sleep(nanoseconds: pollIntervalNanoseconds * 2)
+            await attach()
+        case .incompatible:
+            await replaceDaemon()
+        case .connecting, .failed:
+            await attach()
+        }
+    }
+
     func replaceDaemon() async {
-        do { try launcher.replace() } catch { attachment = .failed(error.localizedDescription); return }
-        try? await Task.sleep(nanoseconds: 800_000_000)
+        do { try launcher.replaceLaunchAgent() } catch {
+            do { try launcher.launchFallbackProcess() } catch {
+                attachment = .failed(error.localizedDescription)
+                return
+            }
+        }
+        try? await Task.sleep(nanoseconds: pollIntervalNanoseconds * 3)
         await attach()
+    }
+
+    private func waitForDaemon(attempts: Int) async -> Bool {
+        let c = client
+        for _ in 0..<attempts {
+            if pollIntervalNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: pollIntervalNanoseconds)
+            }
+            let probe = await Task.detached { Self.probe(c) }.value
+            if case .success(let st) = probe, st.apiVersion == supportedAPIVersion {
+                return true
+            }
+        }
+        return false
     }
 
     private nonisolated static func probe(_ c: DaemonClient) -> Result<DaemonStatus, DaemonError> {
@@ -104,7 +175,10 @@ final class AppModel: ObservableObject {
         let c = client
         let result = await Task.detached { (try? c.status(), try? c.recent(), try? c.listGuests()) }.value
         if let st = result.0 { status = st }
-        if let r = result.1 { recent = r }
+        if let r = result.1 {
+            recent = r
+            history?.mergeRemotePayloads(r)
+        }
         if let g = result.2 { guests = g }
     }
 
@@ -332,7 +406,8 @@ final class AppModel: ObservableObject {
     }
 
     func stopSyncingAndQuit() {
-        try? launcher.unregister()
+        launcher.terminateFallbackProcess()
+        try? launcher.unregisterLaunchAgent()
         NSApplication.shared.terminate(nil)
     }
 

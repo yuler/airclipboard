@@ -1,20 +1,81 @@
+import AppKit
 import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let history: ClipboardHistoryStore
+    let hotKey: HotKeyManager
+    let model: AppModel
+    let updater: AppUpdater
+
+    private var statusBarController: StatusBarController?
+    private var historyPanelController: HistoryPanelController?
+    private var settingsWindow: NSWindow?
+
+    override init() {
+        let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let historyStore = ClipboardHistoryStore(startMonitoring: !underTest)
+        let hotKeyManager = HotKeyManager(registerSystemHotKey: !underTest)
+        self.history = historyStore
+        self.hotKey = hotKeyManager
+        self.model = AppModel(history: historyStore)
+        self.updater = AppUpdater()
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+
+        let panelController = HistoryPanelController(store: history)
+        self.historyPanelController = panelController
+
+        hotKey.onTrigger = { [weak self] in
+            self?.statusBarController?.closePopover()
+            self?.historyPanelController?.toggle()
+        }
+
+        statusBarController = StatusBarController(
+            model: model,
+            updater: updater,
+            hotKey: hotKey,
+            onOpenSettings: { [weak self] in self?.openSettings() },
+            onToggleHistory: { [weak self] in self?.historyPanelController?.toggle() }
+        )
+    }
+
+    func openSettings() {
+        let window: NSWindow
+        if let existing = settingsWindow {
+            window = existing
+        } else {
+            let view = SettingsView(model: model, updater: updater, history: history, hotKey: hotKey)
+            let hosting = NSHostingController(rootView: view)
+            let created = NSWindow(contentViewController: hosting)
+            created.title = String(localized: "AirClipboard Settings")
+            created.styleMask = [.titled, .closable]
+            created.isReleasedWhenClosed = false
+            created.center()
+            settingsWindow = created
+            window = created
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+}
 
 @main
 struct AirClipboardApp: App {
-    @StateObject private var model = AppModel()
-    @StateObject private var updater = AppUpdater()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarExtra {
-            PopoverView(model: model, updater: updater)
-        } label: {
-            Image(systemName: model.paused ? "paperclip.badge.ellipsis" : "paperclip")
-        }
-        .menuBarExtraStyle(.window)
-
         Settings {
-            SettingsView(model: model, updater: updater)
+            SettingsView(
+                model: appDelegate.model,
+                updater: appDelegate.updater,
+                history: appDelegate.history,
+                hotKey: appDelegate.hotKey
+            )
         }
     }
 }

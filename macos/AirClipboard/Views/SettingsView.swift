@@ -1,14 +1,19 @@
+import AppKit
+import ApplicationServices
 import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var updater: AppUpdater
+    @ObservedObject var history: ClipboardHistoryStore
+    @ObservedObject var hotKey: HotKeyManager
 
     @State private var deviceName = ""
     @State private var directPort = "47890"
     @State private var relayURL = ""
     @State private var relayToken = ""
     @State private var loadedFromStatus = false
+    @State private var hasAccessibility = AXIsProcessTrusted()
 
     var body: some View {
         TabView {
@@ -22,9 +27,10 @@ struct SettingsView: View {
                     Label("Network", systemImage: "network")
                 }
         }
-        .frame(width: 460, height: 360)
+        .frame(width: 480, height: 470)
         .onAppear {
             model.refreshLoginItem()
+            hasAccessibility = AXIsProcessTrusted()
             syncFieldsFromStatus(force: true)
             Task {
                 await model.refresh()
@@ -40,6 +46,10 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         Form {
+            Section("Daemon") {
+                DaemonStatusBar(model: model)
+            }
+
             Section("Startup") {
                 Toggle(
                     String(localized: "Launch at login"),
@@ -59,6 +69,65 @@ struct SettingsView: View {
                     Text(err)
                         .font(.caption)
                         .foregroundStyle(.red)
+                }
+            }
+
+            Section("Clipboard History") {
+                Toggle(
+                    String(localized: "Global shortcut"),
+                    isOn: Binding(
+                        get: { hotKey.isEnabled },
+                        set: { hotKey.setEnabled($0) }
+                    )
+                )
+
+                HStack {
+                    Text("Shortcut")
+                    Spacer()
+                    HotKeyRecorderButton(
+                        shortcut: hotKey.shortcut,
+                        isEnabled: hotKey.isEnabled,
+                        onRecord: { hotKey.updateShortcut($0) }
+                    )
+                    Button("Reset") {
+                        hotKey.resetToDefault()
+                    }
+                    .controlSize(.small)
+                    .disabled(!hotKey.isEnabled || hotKey.shortcut == .defaultShortcut)
+                }
+
+                Toggle(String(localized: "Auto-paste on selection"), isOn: $history.autoPasteEnabled)
+
+                if history.autoPasteEnabled && !hasAccessibility {
+                    HStack(spacing: 8) {
+                        Image(systemName: "hand.raised.fill")
+                            .foregroundStyle(.orange)
+                        Text("Accessibility permission is needed for auto-paste (copy-only works without it).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open System Settings") {
+                            openAccessibilitySettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Toggle(String(localized: "Memory-only history"), isOn: $history.memoryOnly)
+                Text("When enabled, history is kept in memory only and any saved file is removed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Text("Saved items: \(history.items.count)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear History", role: .destructive) {
+                        history.clearHistory()
+                    }
+                    .controlSize(.small)
+                    .disabled(history.items.isEmpty)
                 }
             }
 
@@ -104,76 +173,109 @@ struct SettingsView: View {
 
     private var networkTab: some View {
         Form {
-            if let st = model.status, st.paired {
-                Section("LAN Direct Listener") {
-                    TextField("Port or Address", text: $directPort, prompt: Text("47890"))
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
+            Section("Daemon") {
+                DaemonStatusBar(model: model)
+            }
 
-                    if let err = st.directError, !err.isEmpty {
-                        Label(err, systemImage: "exclamationmark.triangle.fill")
+            if model.attachment == .attached {
+                if let st = model.status, st.paired {
+                    Section("LAN Direct Listener") {
+                        TextField("Port or Address", text: $directPort, prompt: Text("47890"))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+
+                        if let err = st.directError, !err.isEmpty {
+                            Label(err, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        } else if st.isDirectReady {
+                            Label(
+                                String(localized: "Listening on \(st.directAddr ?? st.listenAddr ?? ":47890")"),
+                                systemImage: "checkmark.circle.fill"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                        }
+
+                        if let lanIp = st.lanIp, !lanIp.isEmpty {
+                            LabeledContent("LAN Address", value: "http://\(lanIp):\(normalizedPortDisplay(directPort))")
+                                .font(.caption.monospaced())
+                        }
+                    }
+
+                    Section("Blind Relay") {
+                        TextField("Relay URL", text: $relayURL, prompt: Text("http://192.168.1.10:47891"))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(.body, design: .monospaced))
+
+                        SecureField("Relay Token (optional)", text: $relayToken, prompt: Text(st.relayTokenSet == true ? "Configured (leave blank to keep)" : "None"))
+                            .textFieldStyle(.roundedBorder)
+
+                        HStack {
+                            Circle()
+                                .fill(st.connected ? Color.green : Color.secondary.opacity(0.5))
+                                .frame(width: 8, height: 8)
+                            Text(st.connected ? "Relay connected" : "Relay disconnected (LAN Direct still works)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let err = model.configError {
+                        Text(err)
                             .font(.caption)
                             .foregroundStyle(.red)
-                    } else if st.isDirectReady {
-                        Label(
-                            String(localized: "Listening on \(st.directAddr ?? st.listenAddr ?? ":47890")"),
-                            systemImage: "checkmark.circle.fill"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.green)
                     }
 
-                    if let lanIp = st.lanIp, !lanIp.isEmpty {
-                        LabeledContent("LAN Address", value: "http://\(lanIp):\(normalizedPortDisplay(directPort))")
-                            .font(.caption.monospaced())
+                    if let saved = model.configSavedNotice {
+                        Text(saved)
+                            .font(.caption)
+                            .foregroundStyle(.green)
                     }
-                }
-
-                Section("Blind Relay") {
-                    TextField("Relay URL", text: $relayURL, prompt: Text("http://192.168.1.10:47891"))
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(.body, design: .monospaced))
-
-                    SecureField("Relay Token (optional)", text: $relayToken, prompt: Text(st.relayTokenSet == true ? "Configured (leave blank to keep)" : "None"))
-                        .textFieldStyle(.roundedBorder)
 
                     HStack {
-                        Circle()
-                            .fill(st.connected ? Color.green : Color.secondary.opacity(0.5))
-                            .frame(width: 8, height: 8)
-                        Text(st.connected ? "Relay connected" : "Relay disconnected (LAN Direct still works)")
-                            .font(.caption)
+                        Spacer()
+                        Button("Save & Apply") {
+                            Task { await saveNetworkSettings() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isBusy)
+                    }
+                } else {
+                    Section("Channel") {
+                        Text("This device is not paired to a channel yet. Create a channel to configure LAN Direct and Relay settings.")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
+
+                        Button("Create Channel") {
+                            Task {
+                                await model.initNewChannel()
+                                syncFieldsFromStatus(force: true)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isBusy)
+
+                        if let err = model.pairingError {
+                            Text(err)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
                     }
-                }
-
-                if let err = model.configError {
-                    Text(err)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                if let saved = model.configSavedNotice {
-                    Text(saved)
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-
-                HStack {
-                    Spacer()
-                    Button("Save & Apply") {
-                        Task { await saveNetworkSettings() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.isBusy)
                 }
             } else {
-                Text("Create or join a channel from the menu bar first to configure network settings.")
+                Text("Start the daemon above to configure network settings.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func syncFieldsFromStatus(force: Bool) {
