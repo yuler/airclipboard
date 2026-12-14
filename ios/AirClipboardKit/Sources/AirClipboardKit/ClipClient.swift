@@ -30,7 +30,14 @@ public struct DirectHit: Equatable, Sendable {
 public struct PushOutcome: Equatable, Sendable {
     public var direct: [DirectHit]
     public var relayOK: Bool
+    public var envelopeID: String
     public var fastestDirect: DirectHit? { direct.min { $0.millis < $1.millis } }
+
+    public init(direct: [DirectHit], relayOK: Bool, envelopeID: String = "") {
+        self.direct = direct
+        self.relayOK = relayOK
+        self.envelopeID = envelopeID
+    }
 }
 
 public enum PullSource: Equatable, Sendable {
@@ -83,7 +90,12 @@ public struct ClipClient: Sendable {
         let size = text.utf8.count
         guard size <= Self.maxTextBytes else { throw ClipError.tooLarge(bytes: size) }
         let payload = ClipboardPayload(text: text, sender: pairing.deviceName, ts: Int64(now.timeIntervalSince1970))
-        let body = try JSONEncoder().encode(WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID))
+        let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+        return try await broadcastEnvelope(env)
+    }
+
+    private func broadcastEnvelope(_ env: WireEnvelope) async throws -> PushOutcome {
+        let body = try JSONEncoder().encode(env)
 
         enum Result: Sendable { case direct(DirectHit), relay(ClipError?), none }
         var hits: [DirectHit] = []
@@ -122,7 +134,94 @@ public struct ClipClient: Sendable {
             }
         }
         if hits.isEmpty, let relayError { throw relayError }
-        return PushOutcome(direct: hits, relayOK: relayError == nil)
+        return PushOutcome(direct: hits, relayOK: relayError == nil, envelopeID: env.id)
+    }
+
+    // MARK: Shared Group History & Broadcast Deletion
+
+    private struct HistoryResponse: Decodable {
+        let items: [WireEnvelope]
+    }
+
+    /// Fetches the group's encrypted history queue (Direct Endpoints first, then Relay) and decrypts it.
+    public func fetchHistory() async throws -> [(WireEnvelope, ClipboardPayload)] {
+        var envelopes: [WireEnvelope] = []
+        var seen = Set<String>()
+
+        func appendDecoded(_ items: [WireEnvelope]) {
+            for env in items where !seen.contains(env.id) {
+                seen.insert(env.id)
+                envelopes.append(env)
+            }
+        }
+
+        // Probe Direct Endpoints for LAN history.
+        for url in candidates {
+            let req = URLRequest(url: url.appending(path: "history"))
+            if let (data, code) = try? await send(req, timeout: max(directTimeout, 0.35)),
+               code == 200,
+               let hr = try? JSONDecoder().decode(HistoryResponse.self, from: data) {
+                appendDecoded(hr.items)
+            }
+        }
+
+        // Always also fetch Relay history so offline/cross-network items merge cleanly.
+        var relayReq = URLRequest(url: pairing.relayURL.appending(path: "v1/channels/\(keys.channelID)/history"))
+        if let token = pairing.relayToken {
+            relayReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let (data, code) = try? await send(relayReq, timeout: relayTimeout),
+           code == 200,
+           let hr = try? JSONDecoder().decode(HistoryResponse.self, from: data) {
+            appendDecoded(hr.items)
+        }
+
+        return envelopes.compactMap { env in
+            guard let payload = try? env.open(keys: keys) else { return nil }
+            return (env, payload)
+        }
+    }
+
+    /// Purges an item from Relay history and broadcasts an encrypted delete tombstone to the group.
+    public func deleteHistoryItem(id: String, now: Date = .now) async throws {
+        if !id.isEmpty {
+            var delReq = URLRequest(url: pairing.relayURL.appending(path: "v1/channels/\(keys.channelID)/history/\(id)"))
+            delReq.httpMethod = "DELETE"
+            if let token = pairing.relayToken {
+                delReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            _ = try? await send(delReq, timeout: relayTimeout)
+
+            let payload = ClipboardPayload(
+                op: "delete",
+                text: "",
+                targetID: id,
+                sender: pairing.deviceName,
+                ts: Int64(now.timeIntervalSince1970)
+            )
+            let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+            _ = try? await broadcastEnvelope(env)
+        }
+    }
+
+    /// Purges Relay history and broadcasts an encrypted clear watermark to the group.
+    public func clearHistory(now: Date = .now) async throws {
+        var delReq = URLRequest(url: pairing.relayURL.appending(path: "v1/channels/\(keys.channelID)/history"))
+        delReq.httpMethod = "DELETE"
+        if let token = pairing.relayToken {
+            delReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        _ = try? await send(delReq, timeout: relayTimeout)
+
+        let payload = ClipboardPayload(
+            op: "clear",
+            text: "",
+            targetID: nil,
+            sender: pairing.deviceName,
+            ts: Int64(now.timeIntervalSince1970)
+        )
+        let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+        _ = try? await broadcastEnvelope(env)
     }
 
     // MARK: Pull

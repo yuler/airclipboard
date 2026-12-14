@@ -282,10 +282,10 @@ func TestRecentPayloadsRingAndWriteWithoutRepush(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GET /recent failed: %v", err)
 	}
-	if len(items) != 5 {
-		t.Fatalf("expected ring cap of 5, got %d", len(items))
+	if len(items) != 6 {
+		t.Fatalf("expected 6 shared history items, got %d", len(items))
 	}
-	wantTexts := []string{"recv-2", "recv-1", "sent-4", "sent-3", "sent-2"}
+	wantTexts := []string{"recv-2", "recv-1", "sent-4", "sent-3", "sent-2", "sent-1"}
 	for i, want := range wantTexts {
 		if items[i].Text != want {
 			t.Fatalf("recent[%d].Text = %q, want %q", i, items[i].Text, want)
@@ -372,10 +372,11 @@ func (f *fakeSkipClipboard) Write(text string) error {
 func TestPayloadSkippedSSEEvents(t *testing.T) {
 	secret, _ := crypto.GenerateMasterSecret()
 	cfg := &config.Config{
-		MasterSecret: secret,
-		DeviceName:   "Desktop-Skip",
-		SenderID:     "sender-skip",
-		ListenAddr:   "127.0.0.1:0",
+		MasterSecret:  secret,
+		DeviceName:    "Desktop-Skip",
+		SenderID:      "sender-skip",
+		ListenAddr:    "127.0.0.1:0",
+		AutoBroadcast: true,
 	}
 	clip := &fakeSkipClipboard{}
 	_, sockPath, _ := startTestDaemon(t, cfg, "", clip)

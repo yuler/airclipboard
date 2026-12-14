@@ -25,10 +25,18 @@ const (
 	encKeyInfo    = "airclipboard-aes256gcm-v1"
 )
 
+const (
+	OpPut    = "put"
+	OpDelete = "delete"
+	OpClear  = "clear"
+)
+
 type PlaintextPayload struct {
-	Text   string `json:"text"`
-	Sender string `json:"sender,omitempty"`
-	TS     int64  `json:"ts"`
+	Op       string `json:"op,omitempty"`
+	Text     string `json:"text,omitempty"`
+	TargetID string `json:"target_id,omitempty"`
+	Sender   string `json:"sender,omitempty"`
+	TS       int64  `json:"ts"`
 }
 
 type WireEnvelope struct {
@@ -134,10 +142,25 @@ func EncryptEnvelope(key []byte, channelID, senderID, senderName, text string) (
 	if len(text) > MaxTextBytes {
 		return WireEnvelope{}, fmt.Errorf("text exceeds %d bytes UTF-8 limit", MaxTextBytes)
 	}
-	payload := PlaintextPayload{
+	return EncryptPayload(key, channelID, senderID, PlaintextPayload{
 		Text:   text,
 		Sender: senderName,
 		TS:     time.Now().UTC().Unix(),
+	})
+}
+
+func EncryptControlEnvelope(key []byte, channelID, senderID, senderName, op, targetID string) (WireEnvelope, error) {
+	return EncryptPayload(key, channelID, senderID, PlaintextPayload{
+		Op:       op,
+		TargetID: targetID,
+		Sender:   senderName,
+		TS:       time.Now().UTC().Unix(),
+	})
+}
+
+func EncryptPayload(key []byte, channelID, senderID string, payload PlaintextPayload) (WireEnvelope, error) {
+	if payload.TS == 0 {
+		payload.TS = time.Now().UTC().Unix()
 	}
 	rawPlain, err := json.Marshal(payload)
 	if err != nil {

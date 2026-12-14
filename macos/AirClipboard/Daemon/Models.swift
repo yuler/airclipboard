@@ -18,6 +18,20 @@ struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+struct GroupSummary: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var channelPrefix: String?
+    var relayUrl: String?
+    var active: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, active
+        case channelPrefix = "channel_prefix"
+        case relayUrl = "relay_url"
+    }
+}
+
 struct DaemonStatus: Codable, Equatable {
     var apiVersion: Int
     var daemonVersion: String
@@ -33,6 +47,11 @@ struct DaemonStatus: Codable, Equatable {
     var directError: String?
     var lanIp: String?
     var deviceName: String
+    var groupName: String?
+    var activeGroupId: String?
+    var groups: [GroupSummary]?
+    var autoBroadcast: Bool?
+    var autoWriteClipboard: Bool?
     var lastSyncUnix: Int64?
     var lastSyncSender: String?
     var peers: [PeerInfo]?
@@ -40,6 +59,13 @@ struct DaemonStatus: Codable, Equatable {
     var isDirectReady: Bool { directReady ?? (!(directAddr ?? "").isEmpty && (directError ?? "").isEmpty) }
     var hasDirectError: Bool { !(directError ?? "").isEmpty }
     var connectedPeers: [PeerInfo] { peers ?? [] }
+    var allGroups: [GroupSummary] { groups ?? [] }
+    var activeGroupName: String {
+        if let n = groupName, !n.isEmpty { return n }
+        return allGroups.first(where: { $0.active })?.name ?? String(localized: "Personal")
+    }
+    var isAutoBroadcastEnabled: Bool { autoBroadcast ?? false }
+    var isAutoWriteClipboardEnabled: Bool { autoWriteClipboard ?? true }
 
     enum CodingKeys: String, CodingKey {
         case apiVersion = "api_version", daemonVersion = "daemon_version"
@@ -49,6 +75,8 @@ struct DaemonStatus: Codable, Equatable {
         case directReady = "direct_ready", directError = "direct_error"
         case lanIp = "lan_ip"
         case deviceName = "device_name", lastSyncUnix = "last_sync_unix", lastSyncSender = "last_sync_sender"
+        case groupName = "group_name", activeGroupId = "active_group_id", groups
+        case autoBroadcast = "auto_broadcast", autoWriteClipboard = "auto_write_clipboard"
         case peers
     }
 }

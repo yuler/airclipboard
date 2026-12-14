@@ -72,9 +72,32 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Clipboard History") {
+            Section("Shortcuts & Sync Behavior") {
                 Toggle(
-                    String(localized: "Global shortcut"),
+                    String(localized: "Broadcast shortcut"),
+                    isOn: Binding(
+                        get: { hotKey.isBroadcastEnabled },
+                        set: { hotKey.setBroadcastEnabled($0) }
+                    )
+                )
+
+                HStack {
+                    Text("Broadcast Clipboard")
+                    Spacer()
+                    HotKeyRecorderButton(
+                        shortcut: hotKey.broadcastShortcut,
+                        isEnabled: hotKey.isBroadcastEnabled,
+                        onRecord: { hotKey.updateBroadcastShortcut($0) }
+                    )
+                    Button("Reset") {
+                        hotKey.resetBroadcastToDefault()
+                    }
+                    .controlSize(.small)
+                    .disabled(!hotKey.isBroadcastEnabled || hotKey.broadcastShortcut == .defaultBroadcastShortcut)
+                }
+
+                Toggle(
+                    String(localized: "History panel shortcut"),
                     isOn: Binding(
                         get: { hotKey.isEnabled },
                         set: { hotKey.setEnabled($0) }
@@ -82,7 +105,7 @@ struct SettingsView: View {
                 )
 
                 HStack {
-                    Text("Shortcut")
+                    Text("Floating History Panel")
                     Spacer()
                     HotKeyRecorderButton(
                         shortcut: hotKey.shortcut,
@@ -94,6 +117,23 @@ struct SettingsView: View {
                     }
                     .controlSize(.small)
                     .disabled(!hotKey.isEnabled || hotKey.shortcut == .defaultShortcut)
+                }
+
+                if let st = model.status, st.paired {
+                    Toggle(
+                        String(localized: "Auto-write incoming broadcasts to clipboard"),
+                        isOn: Binding(
+                            get: { st.isAutoWriteClipboardEnabled },
+                            set: { model.setAutoWriteClipboard($0) }
+                        )
+                    )
+                    Toggle(
+                        String(localized: "Auto-broadcast every ⌘C copy"),
+                        isOn: Binding(
+                            get: { st.isAutoBroadcastEnabled },
+                            set: { model.setAutoBroadcast($0) }
+                        )
+                    )
                 }
 
                 Toggle(String(localized: "Auto-paste on selection"), isOn: $history.autoPasteEnabled)
@@ -113,21 +153,16 @@ struct SettingsView: View {
                     }
                 }
 
-                Toggle(String(localized: "Memory-only history"), isOn: $history.memoryOnly)
-                Text("When enabled, history is kept in memory only and any saved file is removed.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 HStack {
-                    Text("Saved items: \(history.items.count)")
+                    Text("Shared group items: \(model.recent.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Clear History", role: .destructive) {
-                        history.clearHistory()
+                    Button("Clear Group History", role: .destructive) {
+                        model.clearHistory()
                     }
                     .controlSize(.small)
-                    .disabled(history.items.isEmpty)
+                    .disabled(model.recent.isEmpty)
                 }
             }
 

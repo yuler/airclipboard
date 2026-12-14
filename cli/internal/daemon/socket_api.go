@@ -154,6 +154,60 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	mux.HandleFunc("GET /recent", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, d.Recent())
 	})
+	mux.HandleFunc("DELETE /recent", func(w http.ResponseWriter, r *http.Request) {
+		if err := d.ClearRecent(r.Context()); err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("DELETE /recent/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if err := d.DeleteRecent(r.Context(), id); err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "id": id})
+	})
+	mux.HandleFunc("POST /sync", func(w http.ResponseWriter, r *http.Request) {
+		n, err := d.SyncHistory(r.Context())
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "merged": n})
+	})
+	mux.HandleFunc("POST /groups", func(w http.ResponseWriter, r *http.Request) {
+		var req GroupCreateRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		st, err := d.CreateOrJoinGroup(req)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("POST /groups/{id}/activate", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		st, err := d.SwitchGroup(id)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
+	mux.HandleFunc("DELETE /groups/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		st, err := d.DeleteGroup(id)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, st)
+	})
 	mux.HandleFunc("POST /recent/{id}/write", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if err := d.WriteRecent(id); err != nil {

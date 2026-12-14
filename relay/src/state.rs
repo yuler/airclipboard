@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -28,8 +29,16 @@ fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+#[derive(Debug, Clone)]
+pub struct StoredEnvelope {
+    pub id: String,
+    pub json: String,
+    pub expires_at: Instant,
+}
+
 pub struct ChannelSlot {
     pub latest: Option<String>, // serialized WireEnvelope JSON
+    pub history: VecDeque<StoredEnvelope>,
     pub expires_at: Instant,
     pub last_accessed: Instant,
     pub guest: Option<GuestPolicy>,
@@ -38,15 +47,20 @@ pub struct ChannelSlot {
 
 impl ChannelSlot {
     fn new(expires_at: Instant, guest: Option<GuestPolicy>) -> Self {
-        let (tx, _) = broadcast::channel(16);
+        let (tx, _) = broadcast::channel(64);
         let now = Instant::now();
         Self {
             latest: None,
+            history: VecDeque::new(),
             expires_at,
             last_accessed: now,
             guest,
             tx,
         }
+    }
+
+    fn prune_history(&mut self, now: Instant) {
+        self.history.retain(|item| now < item.expires_at);
     }
 
     fn is_expired(&self, now: Instant) -> bool {
@@ -196,7 +210,12 @@ impl AppState {
         }
     }
 
-    pub fn push(&self, channel_id: &str, envelope_json: String) -> Result<(), StoreError> {
+    pub fn push(
+        &self,
+        channel_id: &str,
+        id: String,
+        envelope_json: String,
+    ) -> Result<(), StoreError> {
         let now = Instant::now();
         self.ensure_capacity(channel_id);
 
@@ -213,6 +232,7 @@ impl AppState {
                 return Err(StoreError::NotFound("guest channel expired"));
             }
             entry.latest = None;
+            entry.history.clear();
         }
 
         if let Some(ref g) = entry.guest {
@@ -223,12 +243,77 @@ impl AppState {
             }
             entry.expires_at = g.expires_at;
         } else {
-            entry.expires_at = now + self.config.default_ttl;
+            let item_exp = now + self.config.default_ttl;
+            entry.expires_at = item_exp;
+            entry.prune_history(now);
+            entry.history.retain(|item| item.id != id);
+            entry.history.push_front(StoredEnvelope {
+                id,
+                json: envelope_json.clone(),
+                expires_at: item_exp,
+            });
+            while entry.history.len() > self.config.max_history {
+                entry.history.pop_back();
+            }
         }
 
         entry.last_accessed = now;
         entry.latest = Some(envelope_json.clone());
         let _ = entry.tx.send(envelope_json);
+        Ok(())
+    }
+
+    pub fn history(&self, channel_id: &str) -> Result<Vec<String>, StoreError> {
+        let now = Instant::now();
+        let mut entry = match self.channels.get_mut(channel_id) {
+            Some(e) => e,
+            None => return Ok(Vec::new()),
+        };
+        if entry.guest.is_some() {
+            return Err(StoreError::Forbidden(
+                "history is not available on guest channels",
+            ));
+        }
+        if entry.is_expired(now) {
+            drop(entry);
+            self.channels.remove(channel_id);
+            return Ok(Vec::new());
+        }
+        entry.prune_history(now);
+        entry.last_accessed = now;
+        Ok(entry.history.iter().map(|e| e.json.clone()).collect())
+    }
+
+    pub fn delete_history_item(&self, channel_id: &str, item_id: &str) -> Result<(), StoreError> {
+        let now = Instant::now();
+        let Some(mut entry) = self.channels.get_mut(channel_id) else {
+            return Ok(());
+        };
+        if entry.guest.is_some() {
+            return Err(StoreError::Forbidden(
+                "history delete is not available on guest channels",
+            ));
+        }
+        entry.prune_history(now);
+        entry.history.retain(|e| e.id != item_id);
+        entry.latest = entry.history.front().map(|e| e.json.clone());
+        entry.last_accessed = now;
+        Ok(())
+    }
+
+    pub fn clear_history(&self, channel_id: &str) -> Result<(), StoreError> {
+        let now = Instant::now();
+        let Some(mut entry) = self.channels.get_mut(channel_id) else {
+            return Ok(());
+        };
+        if entry.guest.is_some() {
+            return Err(StoreError::Forbidden(
+                "history clear is not available on guest channels",
+            ));
+        }
+        entry.history.clear();
+        entry.latest = None;
+        entry.last_accessed = now;
         Ok(())
     }
 
@@ -349,10 +434,12 @@ impl AppState {
             if expired {
                 if slot.tx.receiver_count() > 0 {
                     slot.latest = None;
+                    slot.history.clear();
                     return true;
                 }
                 return false;
             }
+            slot.prune_history(now);
             true
         });
         self.rate_limiter.sweep();

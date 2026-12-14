@@ -337,7 +337,7 @@ async fn websocket_receives_cached_and_live_pushes() {
     let ch = "RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI";
     let env1 = sample_envelope("cached-1");
     state
-        .push(ch, serde_json::to_string(&env1).unwrap())
+        .push(ch, env1.id.clone(), serde_json::to_string(&env1).unwrap())
         .unwrap();
 
     let url = format!("ws://{addr}/v1/channels/{ch}/ws");
@@ -351,10 +351,118 @@ async fn websocket_receives_cached_and_live_pushes() {
     // Push a live envelope and confirm WS receives it immediately
     let env2 = sample_envelope("live-2");
     state
-        .push(ch, serde_json::to_string(&env2).unwrap())
+        .push(ch, env2.id.clone(), serde_json::to_string(&env2).unwrap())
         .unwrap();
 
     let second = ws_stream.next().await.unwrap().unwrap();
     let got2: WireEnvelope = serde_json::from_str(second.to_text().unwrap()).unwrap();
     assert_eq!(got2.id, "live-2");
+}
+
+#[tokio::test]
+async fn history_queue_delete_and_clear_work() {
+    let mut cfg = RelayConfig::default();
+    cfg.max_history = 3;
+    let state = AppState::new(cfg);
+    let app = build_router(state);
+    let ch = "RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI";
+
+    for id in ["m1", "m2", "m3", "m4"] {
+        let env = sample_envelope(id);
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("/v1/channels/{ch}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_string(&env).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    // History is newest-first and bounded to max_history = 3 (m4, m3, m2)
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/channels/{ch}/history"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ids: Vec<&str> = parsed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["m4", "m3", "m2"]);
+
+    // Delete single item m4 -> latest falls back to m3
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/v1/channels/{ch}/history/m4"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/channels/{ch}/history"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ids: Vec<&str> = parsed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["m3", "m2"]);
+
+    // Clear all -> empty history & 204 on pull
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/v1/channels/{ch}/history"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/v1/channels/{ch}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 }

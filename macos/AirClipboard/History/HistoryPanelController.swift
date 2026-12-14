@@ -18,6 +18,7 @@ private final class FloatingHistoryPanel: NSPanel {
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let store: ClipboardHistoryStore
+    private let onDelete: ((HistoryItem) -> Void)?
     private let state = HistoryPanelState()
     private var panel: FloatingHistoryPanel?
     private var previousApp: NSRunningApplication?
@@ -25,8 +26,9 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
-    init(store: ClipboardHistoryStore) {
+    init(store: ClipboardHistoryStore, onDelete: ((HistoryItem) -> Void)? = nil) {
         self.store = store
+        self.onDelete = onDelete
         super.init()
     }
 
@@ -106,6 +108,13 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             store: store,
             state: state,
             onSelect: { [weak self] item in self?.select(item) },
+            onDelete: { [weak self] item in
+                if let handler = self?.onDelete {
+                    handler(item)
+                } else {
+                    self?.store.delete(id: item.id)
+                }
+            },
             onClose: { [weak self] in self?.close() }
         )
         let hosting = NSHostingView(rootView: view)

@@ -1,17 +1,19 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"github.com/yuler/airclipboard/cli/internal/clipboard"
+	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
 
-const maxRecentPayloads = 5
+const maxRecentPayloads = 50
 
 var ErrRecentNotFound = errors.New("recent payload not found")
 
-// RecentPayload is a decrypted clipboard payload kept in memory only (max 5).
+// RecentPayload is a decrypted shared group clipboard item kept in memory (max 50).
 type RecentPayload struct {
 	ID        string `json:"id"`
 	Text      string `json:"text"`
@@ -21,14 +23,27 @@ type RecentPayload struct {
 	TS        int64  `json:"ts"`
 }
 
-func (d *Daemon) recordRecentLocked(item RecentPayload) {
+func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope) {
 	if item.TS == 0 {
 		item.TS = time.Now().UTC().Unix()
 	}
+	if d.deletedIDs != nil {
+		if _, dead := d.deletedIDs[item.ID]; dead {
+			return
+		}
+	}
+	if d.clearBeforeTS > 0 && item.TS <= d.clearBeforeTS {
+		return
+	}
+
+	var replacedIDs []string
 	next := make([]RecentPayload, 0, maxRecentPayloads)
 	next = append(next, item)
 	for _, existing := range d.recent {
-		if existing.ID == item.ID {
+		if existing.ID == item.ID || existing.Text == item.Text {
+			if existing.ID != item.ID {
+				replacedIDs = append(replacedIDs, existing.ID)
+			}
 			continue
 		}
 		if len(next) >= maxRecentPayloads {
@@ -37,6 +52,105 @@ func (d *Daemon) recordRecentLocked(item RecentPayload) {
 		next = append(next, existing)
 	}
 	d.recent = next
+
+	if env != nil {
+		d.recordEnvelopeLocked(*env, replacedIDs)
+	}
+}
+
+func (d *Daemon) recordEnvelopeLocked(env crypto.WireEnvelope, dropIDs []string) {
+	drop := make(map[string]struct{}, len(dropIDs)+1)
+	drop[env.ID] = struct{}{}
+	for _, id := range dropIDs {
+		drop[id] = struct{}{}
+	}
+	next := make([]crypto.WireEnvelope, 0, maxRecentPayloads)
+	next = append(next, env)
+	for _, existing := range d.historyEnvelopes {
+		if _, skip := drop[existing.ID]; skip {
+			continue
+		}
+		if len(next) >= maxRecentPayloads {
+			break
+		}
+		next = append(next, existing)
+	}
+	d.historyEnvelopes = next
+}
+
+func (d *Daemon) applyDeleteLocked(targetID string) bool {
+	if targetID == "" {
+		return false
+	}
+	if d.deletedIDs == nil {
+		d.deletedIDs = make(map[string]struct{})
+	}
+	d.deletedIDs[targetID] = struct{}{}
+
+	changed := false
+	nextRecent := d.recent[:0]
+	for _, item := range d.recent {
+		if item.ID == targetID {
+			changed = true
+			continue
+		}
+		nextRecent = append(nextRecent, item)
+	}
+	d.recent = nextRecent
+
+	nextEnv := d.historyEnvelopes[:0]
+	for _, env := range d.historyEnvelopes {
+		if env.ID == targetID {
+			changed = true
+			continue
+		}
+		nextEnv = append(nextEnv, env)
+	}
+	d.historyEnvelopes = nextEnv
+	if d.latestEnvelope != nil && d.latestEnvelope.ID == targetID {
+		if len(d.historyEnvelopes) > 0 {
+			c := d.historyEnvelopes[0]
+			d.latestEnvelope = &c
+		} else {
+			d.latestEnvelope = nil
+		}
+	}
+	return changed
+}
+
+func (d *Daemon) applyClearLocked(beforeTS int64) bool {
+	if beforeTS > d.clearBeforeTS {
+		d.clearBeforeTS = beforeTS
+	}
+	changed := false
+	nextRecent := d.recent[:0]
+	keptIDs := make(map[string]struct{}, len(d.recent))
+	for _, item := range d.recent {
+		if item.TS <= beforeTS {
+			changed = true
+			continue
+		}
+		nextRecent = append(nextRecent, item)
+		keptIDs[item.ID] = struct{}{}
+	}
+	d.recent = nextRecent
+
+	nextEnv := d.historyEnvelopes[:0]
+	for _, env := range d.historyEnvelopes {
+		if _, ok := keptIDs[env.ID]; ok {
+			nextEnv = append(nextEnv, env)
+		} else {
+			changed = true
+		}
+	}
+	d.historyEnvelopes = nextEnv
+	if len(d.historyEnvelopes) > 0 {
+		c := d.historyEnvelopes[0]
+		d.latestEnvelope = &c
+	} else {
+		d.latestEnvelope = nil
+	}
+	return changed
 }
 
 func (d *Daemon) Recent() []RecentPayload {
@@ -67,4 +181,128 @@ func (d *Daemon) WriteRecent(id string) error {
 	d.mu.Unlock()
 
 	return d.clip.Write(text)
+}
+
+// DeleteRecent removes a history item locally, purges it from Relay, and broadcasts
+// an encrypted tombstone so every device in the group removes it as well.
+func (d *Daemon) DeleteRecent(ctx context.Context, id string) error {
+	cfg, chID, encKey, client := d.currentConfig()
+	if cfg == nil {
+		return ErrNotPaired
+	}
+	d.mu.Lock()
+	d.applyDeleteLocked(id)
+	d.mu.Unlock()
+
+	_ = client.DeleteHistoryItem(ctx, chID, id)
+
+	env, err := crypto.EncryptControlEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, crypto.OpDelete, id)
+	if err == nil {
+		d.markSeen(env.ID)
+		_, _ = client.Push(ctx, chID, env)
+	}
+	d.emit(Event{Type: "history_changed", Sender: cfg.DeviceName})
+	return nil
+}
+
+// ClearRecent wipes shared group history locally, purges Relay's queue, and broadcasts
+// an encrypted clear watermark so all online and offline group members clear too.
+func (d *Daemon) ClearRecent(ctx context.Context) error {
+	cfg, chID, encKey, client := d.currentConfig()
+	if cfg == nil {
+		return ErrNotPaired
+	}
+	nowUnix := time.Now().UTC().Unix()
+	d.mu.Lock()
+	d.applyClearLocked(nowUnix)
+	d.mu.Unlock()
+
+	_ = client.ClearHistory(ctx, chID)
+
+	env, err := crypto.EncryptPayload(encKey, chID, cfg.SenderID, crypto.PlaintextPayload{
+		Op:     crypto.OpClear,
+		Sender: cfg.DeviceName,
+		TS:     nowUnix,
+	})
+	if err == nil {
+		d.markSeen(env.ID)
+		_, _ = client.Push(ctx, chID, env)
+	}
+	d.emit(Event{Type: "history_changed", Sender: cfg.DeviceName})
+	return nil
+}
+
+// SyncHistory fetches the encrypted history queue from Direct/Relay and merges it
+// into the active group's shared history without overwriting the local clipboard.
+func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
+	cfg, chID, encKey, client := d.currentConfig()
+	if cfg == nil {
+		return 0, ErrNotPaired
+	}
+	items, route, err := client.FetchHistory(ctx, chID)
+	if err != nil {
+		return 0, err
+	}
+	if len(items) == 0 {
+		return 0, nil
+	}
+
+	type decodedItem struct {
+		env     crypto.WireEnvelope
+		payload crypto.PlaintextPayload
+	}
+	decoded := make([]decodedItem, 0, len(items))
+	var maxClearTS int64
+	deleted := make(map[string]struct{})
+	for _, env := range items {
+		p, err := crypto.DecryptEnvelope(encKey, chID, env)
+		if err != nil {
+			continue
+		}
+		switch p.Op {
+		case crypto.OpClear:
+			if p.TS > maxClearTS {
+				maxClearTS = p.TS
+			}
+		case crypto.OpDelete:
+			if p.TargetID != "" {
+				deleted[p.TargetID] = struct{}{}
+			}
+		default:
+			if p.Text != "" && len(p.Text) <= crypto.MaxTextBytes {
+				decoded = append(decoded, decodedItem{env: env, payload: p})
+			}
+		}
+	}
+
+	d.mu.Lock()
+	if maxClearTS > 0 {
+		d.applyClearLocked(maxClearTS)
+	}
+	for id := range deleted {
+		d.applyDeleteLocked(id)
+	}
+	// items arrive newest-first; apply oldest-first so newest ends up at index 0.
+	merged := 0
+	for i := len(decoded) - 1; i >= 0; i-- {
+		it := decoded[i]
+		dir := "received"
+		if it.env.SenderID == cfg.SenderID {
+			dir = "sent"
+		}
+		envCopy := it.env
+		d.recordRecentLocked(RecentPayload{
+			ID:        it.env.ID,
+			Text:      it.payload.Text,
+			Sender:    it.payload.Sender,
+			Direction: dir,
+			Route:     route,
+			TS:        it.payload.TS,
+		}, &envCopy)
+		merged++
+	}
+	d.mu.Unlock()
+
+	d.emit(Event{Type: "history_changed", Route: route})
+	return merged, nil
 }

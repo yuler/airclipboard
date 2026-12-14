@@ -30,7 +30,7 @@ func TestWatcherSkipsReadsWhenChangeCountIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{MasterSecret: secret, DeviceName: "Mac", SenderID: "s-mac"}
+	cfg := &config.Config{MasterSecret: secret, DeviceName: "Mac", SenderID: "s-mac", AutoBroadcast: true}
 	clip := &countingClip{MemoryProvider: clipboard.NewMemoryProvider("same")}
 	d, err := New(cfg, clip, "")
 	if err != nil {

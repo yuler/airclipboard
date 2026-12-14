@@ -8,6 +8,7 @@ pub struct RelayConfig {
     pub bind_addr: String,
     pub default_ttl: Duration,
     pub max_channels: usize,
+    pub max_history: usize,
     pub rate_limit_max: u32,
     pub rate_limit_window: Duration,
     pub auth_token: Option<String>,
@@ -17,8 +18,9 @@ impl Default for RelayConfig {
     fn default() -> Self {
         Self {
             bind_addr: "0.0.0.0:47891".to_string(),
-            default_ttl: Duration::from_secs(300),
+            default_ttl: Duration::from_secs(86_400),
             max_channels: 10_000,
+            max_history: 50,
             rate_limit_max: 60,
             rate_limit_window: Duration::from_secs(10),
             auth_token: None,
@@ -51,6 +53,13 @@ impl RelayConfig {
             if let Ok(n) = v.parse::<usize>() {
                 if n > 0 {
                     cfg.max_channels = n;
+                }
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIPBOARD_MAX_HISTORY") {
+            if let Ok(n) = v.parse::<usize>() {
+                if n > 0 {
+                    cfg.max_history = n;
                 }
             }
         }

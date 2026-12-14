@@ -213,6 +213,124 @@ func (c *Client) Pull(ctx context.Context, channelID string, burn bool) (*crypto
 	return &env, "relay", nil
 }
 
+type historyResponse struct {
+	Items []crypto.WireEnvelope `json:"items"`
+}
+
+func (c *Client) FetchHistory(ctx context.Context, channelID string) ([]crypto.WireEnvelope, string, error) {
+	// Probe Direct Endpoints first.
+	for _, ep := range c.DirectEndpoints {
+		ep = strings.TrimRight(strings.TrimSpace(ep), "/")
+		if ep == "" {
+			continue
+		}
+		dCtx, cancel := context.WithTimeout(ctx, DirectTimeout)
+		req, err := http.NewRequestWithContext(dCtx, http.MethodGet, ep+"/history", nil)
+		if err != nil {
+			cancel()
+			continue
+		}
+		resp, err := c.DirectClient.Do(req)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if resp.StatusCode == http.StatusOK {
+			var hr historyResponse
+			err := json.NewDecoder(resp.Body).Decode(&hr)
+			resp.Body.Close()
+			if err == nil {
+				return hr.Items, "direct", nil
+			}
+			continue
+		}
+		resp.Body.Close()
+	}
+
+	if c.RelayURL == "" {
+		return nil, "", errors.New("relay URL not configured and no direct endpoint responded")
+	}
+	rCtx, cancel := context.WithTimeout(ctx, RelayTimeout)
+	defer cancel()
+	u := fmt.Sprintf("%s/v1/channels/%s/history", c.RelayURL, channelID)
+	req, err := http.NewRequestWithContext(rCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	if c.RelayToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.RelayToken)
+	}
+	resp, err := c.RelayClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
+		return nil, "relay", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, "", fmt.Errorf("relay returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	var hr historyResponse
+	if err := json.NewDecoder(resp.Body).Decode(&hr); err != nil {
+		return nil, "", err
+	}
+	return hr.Items, "relay", nil
+}
+
+func (c *Client) DeleteHistoryItem(ctx context.Context, channelID, itemID string) error {
+	if c.RelayURL == "" {
+		return nil
+	}
+	rCtx, cancel := context.WithTimeout(ctx, RelayTimeout)
+	defer cancel()
+	u := fmt.Sprintf("%s/v1/channels/%s/history/%s", c.RelayURL, channelID, url.PathEscape(itemID))
+	req, err := http.NewRequestWithContext(rCtx, http.MethodDelete, u, nil)
+	if err != nil {
+		return err
+	}
+	if c.RelayToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.RelayToken)
+	}
+	resp, err := c.RelayClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("relay delete returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+}
+
+func (c *Client) ClearHistory(ctx context.Context, channelID string) error {
+	if c.RelayURL == "" {
+		return nil
+	}
+	rCtx, cancel := context.WithTimeout(ctx, RelayTimeout)
+	defer cancel()
+	u := fmt.Sprintf("%s/v1/channels/%s/history", c.RelayURL, channelID)
+	req, err := http.NewRequestWithContext(rCtx, http.MethodDelete, u, nil)
+	if err != nil {
+		return err
+	}
+	if c.RelayToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.RelayToken)
+	}
+	resp, err := c.RelayClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("relay clear returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+}
+
 type GuestCreateRequest struct {
 	ChannelID  string               `json:"channel_id"`
 	Mode       string               `json:"mode"`

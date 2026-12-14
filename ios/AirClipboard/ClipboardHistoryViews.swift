@@ -52,9 +52,9 @@ struct RecentHistorySection: View {
             isPresented: $confirmingClear,
             titleVisibility: .visible
         ) {
-            Button("Clear All", role: .destructive) { model.clearHistory() }
+            Button("Clear for All Devices", role: .destructive) { model.clearHistory() }
         } message: {
-            Text("Removes all saved clipboard history from this iPhone.")
+            Text("Removes all shared history from this iPhone, other devices in the group, and the Relay queue.")
         }
     }
 }
@@ -116,9 +116,9 @@ struct ClipboardHistoryListView: View {
             isPresented: $confirmingClear,
             titleVisibility: .visible
         ) {
-            Button("Clear All", role: .destructive) { model.clearHistory() }
+            Button("Clear for All Devices", role: .destructive) { model.clearHistory() }
         } message: {
-            Text("Removes all saved clipboard history from this iPhone.")
+            Text("Removes all shared history from this iPhone, other devices in the group, and the Relay queue.")
         }
     }
 }
@@ -132,7 +132,7 @@ struct ClipboardHistoryRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onPush) {
+        Button(action: onCopy) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.previewText)
@@ -143,7 +143,7 @@ struct ClipboardHistoryRow: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: item.source.symbolName)
-                        Text(item.source.localizedLabel)
+                        Text(item.deviceName ?? item.source.localizedLabel)
                         Text("·")
                         Text(item.timestamp, format: .relative(presentation: .numeric))
                     }

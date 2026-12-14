@@ -3,6 +3,7 @@ import Foundation
 
 struct HistoryItem: Identifiable, Codable, Equatable {
     let id: UUID
+    let remoteID: String?
     let text: String
     let source: String
     let isLocal: Bool
@@ -10,12 +11,14 @@ struct HistoryItem: Identifiable, Codable, Equatable {
 
     init(
         id: UUID = UUID(),
+        remoteID: String? = nil,
         text: String,
         source: String,
         isLocal: Bool,
         timestamp: Date = Date()
     ) {
         self.id = id
+        self.remoteID = remoteID
         self.text = text
         self.source = source
         self.isLocal = isLocal
@@ -175,12 +178,29 @@ final class ClipboardHistoryStore: ObservableObject {
 
         for payload in unseen {
             seenRemoteIDs.insert(payload.id)
-            let isLocal = payload.direction == "out"
-            let source = isLocal
-                ? localSourceName
-                : (payload.sender.isEmpty ? String(localized: "Remote") : payload.sender)
+            let isLocal = payload.direction == "out" || payload.direction == "sent"
+            let source = payload.sender.isEmpty
+                ? (isLocal ? localSourceName : String(localized: "Remote"))
+                : payload.sender
             let date = Date(timeIntervalSince1970: TimeInterval(payload.ts))
             record(text: payload.text, source: source, isLocal: isLocal, timestamp: date)
+        }
+    }
+
+    /// Replaces the history list with the authoritative pure shared group history from the daemon.
+    func syncFromSharedGroup(_ payloads: [RecentPayload]) {
+        items = payloads.prefix(Self.maxItems).map { payload in
+            let isLocal = payload.direction == "sent" || payload.direction == "out"
+            let source = payload.sender.isEmpty
+                ? (isLocal ? localSourceName : String(localized: "Remote"))
+                : payload.sender
+            return HistoryItem(
+                remoteID: payload.id,
+                text: payload.text,
+                source: source,
+                isLocal: isLocal,
+                timestamp: Date(timeIntervalSince1970: TimeInterval(payload.ts))
+            )
         }
     }
 

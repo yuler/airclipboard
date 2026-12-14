@@ -38,25 +38,38 @@ type PeerInfo struct {
 	LastSeenUnix int64  `json:"last_seen_unix"`
 }
 
+type GroupSummary struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ChannelPrefix string `json:"channel_prefix"`
+	RelayURL      string `json:"relay_url"`
+	Active        bool   `json:"active"`
+}
+
 type Status struct {
-	APIVersion     int        `json:"api_version"`
-	DaemonVersion  string     `json:"daemon_version"`
-	Paired         bool       `json:"paired"`
-	Connected      bool       `json:"connected"`
-	Paused         bool       `json:"paused"`
-	Route          string     `json:"route"`
-	ChannelPrefix  string     `json:"channel_prefix"`
-	RelayURL       string     `json:"relay_url"`
-	RelayTokenSet  bool       `json:"relay_token_set,omitempty"`
-	ListenAddr     string     `json:"listen_addr,omitempty"`
-	DirectAddr     string     `json:"direct_addr"`
-	DirectReady    bool       `json:"direct_ready"`
-	DirectError    string     `json:"direct_error,omitempty"`
-	LANIP          string     `json:"lan_ip,omitempty"`
-	DeviceName     string     `json:"device_name"`
-	LastSyncUnix   int64      `json:"last_sync_unix,omitempty"`
-	LastSyncSender string     `json:"last_sync_sender,omitempty"`
-	Peers          []PeerInfo `json:"peers,omitempty"`
+	APIVersion         int            `json:"api_version"`
+	DaemonVersion      string         `json:"daemon_version"`
+	Paired             bool           `json:"paired"`
+	Connected          bool           `json:"connected"`
+	Paused             bool           `json:"paused"`
+	Route              string         `json:"route"`
+	ChannelPrefix      string         `json:"channel_prefix"`
+	RelayURL           string         `json:"relay_url"`
+	RelayTokenSet      bool           `json:"relay_token_set,omitempty"`
+	ListenAddr         string         `json:"listen_addr,omitempty"`
+	DirectAddr         string         `json:"direct_addr"`
+	DirectReady        bool           `json:"direct_ready"`
+	DirectError        string         `json:"direct_error,omitempty"`
+	LANIP              string         `json:"lan_ip,omitempty"`
+	DeviceName         string         `json:"device_name"`
+	GroupName          string         `json:"group_name,omitempty"`
+	ActiveGroupID      string         `json:"active_group_id,omitempty"`
+	Groups             []GroupSummary `json:"groups,omitempty"`
+	AutoBroadcast      bool           `json:"auto_broadcast"`
+	AutoWriteClipboard bool           `json:"auto_write_clipboard"`
+	LastSyncUnix       int64          `json:"last_sync_unix,omitempty"`
+	LastSyncSender     string         `json:"last_sync_sender,omitempty"`
+	Peers              []PeerInfo     `json:"peers,omitempty"`
 }
 
 type Event struct {
@@ -77,22 +90,25 @@ type Daemon struct {
 	paused    atomic.Bool
 	syncGen   atomic.Uint64
 
-	mu             sync.Mutex
-	cfg            *config.Config
-	channelID      string
-	encKey         []byte
-	client         *transport.Client
-	seenIDs        map[string]time.Time
-	lastClipHash   string
-	latestEnvelope *crypto.WireEnvelope
-	lastSyncUnix   int64
-	lastSyncSender string
-	lastRoute      string
-	directAddr     string
-	directError    string
-	peers          map[string]PeerInfo
-	recent         []RecentPayload
-	guests         map[string]*activeGuest
+	mu               sync.Mutex
+	cfg              *config.Config
+	channelID        string
+	encKey           []byte
+	client           *transport.Client
+	seenIDs          map[string]time.Time
+	lastClipHash     string
+	latestEnvelope   *crypto.WireEnvelope
+	historyEnvelopes []crypto.WireEnvelope
+	deletedIDs       map[string]struct{}
+	clearBeforeTS    int64
+	lastSyncUnix     int64
+	lastSyncSender   string
+	lastRoute        string
+	directAddr       string
+	directError      string
+	peers            map[string]PeerInfo
+	recent           []RecentPayload
+	guests           map[string]*activeGuest
 
 	syncMu          sync.Mutex
 	runCtx          context.Context
@@ -141,6 +157,7 @@ func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
 		return err
 	}
 	cfgCopy := *cfg
+	cfgCopy.EnsureGroups()
 	if cfgCopy.ListenAddr == "" {
 		cfgCopy.ListenAddr = ":47890"
 	}
@@ -150,6 +167,9 @@ func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
 	d.client = transport.NewClient(cfgCopy.RelayURL, cfgCopy.RelayToken, cfgCopy.DirectEndpoints)
 	d.seenIDs = make(map[string]time.Time)
 	d.latestEnvelope = nil
+	d.historyEnvelopes = nil
+	d.deletedIDs = make(map[string]struct{})
+	d.clearBeforeTS = 0
 	d.lastSyncUnix = 0
 	d.lastSyncSender = ""
 	d.lastRoute = ""
@@ -210,6 +230,32 @@ func (d *Daemon) Status() Status {
 		st.RelayTokenSet = d.cfg.RelayToken != ""
 		st.ListenAddr = d.cfg.ListenAddr
 		st.DeviceName = d.cfg.DeviceName
+		st.GroupName = d.cfg.GroupName
+		st.ActiveGroupID = d.cfg.ActiveGroupID
+		st.AutoBroadcast = d.cfg.AutoBroadcast
+		st.AutoWriteClipboard = d.cfg.ShouldAutoWriteClipboard()
+		if len(d.cfg.Groups) > 0 {
+			st.Groups = make([]GroupSummary, 0, len(d.cfg.Groups))
+			for _, g := range d.cfg.Groups {
+				gPrefix := ""
+				if ms, err := crypto.DecodeB64URL(g.MasterSecret); err == nil {
+					if gch, _, err := crypto.DeriveKeys(ms); err == nil {
+						if len(gch) > 10 {
+							gPrefix = gch[:10]
+						} else {
+							gPrefix = gch
+						}
+					}
+				}
+				st.Groups = append(st.Groups, GroupSummary{
+					ID:            g.ID,
+					Name:          g.Name,
+					ChannelPrefix: gPrefix,
+					RelayURL:      g.RelayURL,
+					Active:        g.ID == d.cfg.ActiveGroupID,
+				})
+			}
+		}
 		if d.lastRoute != "" {
 			st.Route = d.lastRoute
 		} else if st.Connected {
@@ -292,14 +338,35 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	if err != nil {
 		return err
 	}
+	nowUnix := time.Now().UTC().Unix()
+	switch payload.Op {
+	case crypto.OpDelete:
+		d.mu.Lock()
+		d.applyDeleteLocked(payload.TargetID)
+		d.mu.Unlock()
+		d.emit(Event{Type: "history_changed", Sender: payload.Sender, Route: route})
+		return nil
+	case crypto.OpClear:
+		ts := payload.TS
+		if ts == 0 {
+			ts = nowUnix
+		}
+		d.mu.Lock()
+		d.applyClearLocked(ts)
+		d.mu.Unlock()
+		d.emit(Event{Type: "history_changed", Sender: payload.Sender, Route: route})
+		return nil
+	}
 	if len(payload.Text) > crypto.MaxTextBytes {
 		return errors.New("decrypted text exceeds 64 KiB cap")
 	}
 
 	hash := clipboard.HashText(payload.Text)
-	nowUnix := time.Now().UTC().Unix()
+	autoWrite := cfg.ShouldAutoWriteClipboard()
 	d.mu.Lock()
-	d.lastClipHash = hash
+	if autoWrite {
+		d.lastClipHash = hash
+	}
 	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = payload.Sender
 	d.lastRoute = route
@@ -308,18 +375,24 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	}
 	envCopy := env
 	d.latestEnvelope = &envCopy
+	itemTS := payload.TS
+	if itemTS == 0 {
+		itemTS = nowUnix
+	}
 	d.recordRecentLocked(RecentPayload{
 		ID:        env.ID,
 		Text:      payload.Text,
 		Sender:    payload.Sender,
 		Direction: "received",
 		Route:     route,
-		TS:        nowUnix,
-	})
+		TS:        itemTS,
+	}, &envCopy)
 	d.mu.Unlock()
 
-	if err := d.clip.Write(payload.Text); err != nil {
-		return err
+	if autoWrite {
+		if err := d.clip.Write(payload.Text); err != nil {
+			return err
+		}
 	}
 	evType := "clipboard_received"
 	if route == "guest" {
@@ -365,6 +438,7 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = cfg.DeviceName
 	d.lastRoute = res.Route
+	envForHist := env
 	d.recordRecentLocked(RecentPayload{
 		ID:        env.ID,
 		Text:      text,
@@ -372,7 +446,7 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 		Direction: "sent",
 		Route:     res.Route,
 		TS:        nowUnix,
-	})
+	}, &envForHist)
 	d.mu.Unlock()
 	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
 	return res, nil
@@ -404,7 +478,7 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 		Direction: "received",
 		Route:     route,
 		TS:        nowUnix,
-	})
+	}, env)
 	d.mu.Unlock()
 	_ = d.clip.Write(payload.Text)
 	d.emit(Event{Type: "clipboard_received", Sender: payload.Sender, Route: route})
@@ -503,6 +577,14 @@ func (d *Daemon) directMux() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(env)
 	})
+	mux.HandleFunc("GET /history", func(w http.ResponseWriter, r *http.Request) {
+		d.mu.Lock()
+		items := make([]crypto.WireEnvelope, len(d.historyEnvelopes))
+		copy(items, d.historyEnvelopes)
+		d.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+	})
 	return mux
 }
 
@@ -524,7 +606,8 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if d.paused.Load() || !changed() {
+			cfg, _, _, _ := d.currentConfig()
+			if cfg == nil || !cfg.AutoBroadcast || d.paused.Load() || !changed() {
 				continue
 			}
 			text, err := d.clip.Read()
@@ -634,6 +717,9 @@ func (d *Daemon) startSyncLoopsLocked() error {
 			}
 			d.connected.Store(ok)
 			d.emit(Event{Type: "status_changed"})
+			if ok {
+				go func() { _, _ = d.SyncHistory(syncCtx) }()
+			}
 		})
 	}
 	go d.watchClipboard(syncCtx)
