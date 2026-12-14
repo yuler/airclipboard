@@ -361,8 +361,10 @@ async fn websocket_receives_cached_and_live_pushes() {
 
 #[tokio::test]
 async fn history_queue_delete_and_clear_work() {
-    let mut cfg = RelayConfig::default();
-    cfg.max_history = 3;
+    let cfg = RelayConfig {
+        max_history: 3,
+        ..Default::default()
+    };
     let state = AppState::new(cfg);
     let app = build_router(state);
     let ch = "RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI";
