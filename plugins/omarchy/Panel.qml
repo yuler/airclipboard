@@ -67,6 +67,13 @@ Panel {
     }
   }
 
+  Connections {
+    target: root.daemon
+    function onChannelCreated() {
+      root.screen = "pair"
+    }
+  }
+
   readonly property var badgeInfo: {
     if (!daemon || !daemon.daemonConnected) {
       return { label: root.t("status.offline"), tone: "muted" }

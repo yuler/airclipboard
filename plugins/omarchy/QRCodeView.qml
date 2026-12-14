@@ -21,11 +21,15 @@ Rectangle {
 
   onValueChanged: canvas.requestPaint()
   onQrSizeChanged: canvas.requestPaint()
+  onQrDataChanged: canvas.requestPaint()
+  onVisibleChanged: if (visible) canvas.requestPaint()
 
   Canvas {
     id: canvas
     anchors.fill: parent
     antialiasing: false
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
 
     onPaint: {
       var ctx = getContext("2d")

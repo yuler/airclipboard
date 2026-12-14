@@ -39,6 +39,7 @@ Item {
   readonly property bool notifyOnPeer: settings && settings.notifyOnPeer !== undefined ? settings.notifyOnPeer === true : true
 
   signal stateUpdated()
+  signal channelCreated()
 
   // Periodic clock tick so relative timestamps and guest countdowns stay live
   Timer {
@@ -190,8 +191,7 @@ Item {
     rpcProc.stdinEnabled = hasPayload
     rpcProc.running = true
     if (hasPayload) {
-      rpcProc.write(JSON.stringify(next.payload))
-      rpcProc.stdinEnabled = false
+      rpcProc.write(JSON.stringify(next.payload) + "\n")
     }
   }
 
@@ -260,9 +260,11 @@ Item {
 
   function initNewChannel() {
     root.pairingError = ""
-    rpc("POST", "/init", {}, function(r) {
+    rpc("POST", "/init", null, function(r) {
       if (r.ok && r.body) {
         root.status = r.body
+        root.channelCreated()
+        root.loadPairingURI()
         root.refresh()
       } else {
         root.pairingError = String(r.error || "init failed")
@@ -339,10 +341,10 @@ Item {
     })
   }
 
-  // Copy helper via wl-copy stdin (never puts sensitive URIs in argv)
+  // Copy helper via daemon_bridge.py copy (never puts sensitive URIs in argv)
   Process {
     id: copyProc
-    command: ["wl-copy"]
+    command: ["python3", "-u", root.pluginDir + "/daemon_bridge.py", "copy"]
     stdinEnabled: true
     running: false
   }
@@ -353,7 +355,6 @@ Item {
     copyProc.running = false
     copyProc.stdinEnabled = true
     copyProc.running = true
-    copyProc.write(s)
-    copyProc.stdinEnabled = false
+    copyProc.write(JSON.stringify(s) + "\n")
   }
 }

@@ -22,6 +22,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 import sys
 import time
 
@@ -206,7 +207,7 @@ def cmd_call(args):
 
     body_bytes = b""
     if use_stdin:
-        body_bytes = sys.stdin.buffer.read(MAX_RESPONSE_BYTES)
+        body_bytes = sys.stdin.buffer.readline(MAX_RESPONSE_BYTES).strip()
 
     socket_path = resolve_socket_path()
     try:
@@ -224,12 +225,29 @@ def cmd_call(args):
         return 0
 
 
+def cmd_copy():
+    line = sys.stdin.buffer.readline(MAX_RESPONSE_BYTES).strip()
+    if not line:
+        return 1
+    try:
+        text = json.loads(line.decode("utf-8"))
+    except Exception:
+        return 1
+    if not isinstance(text, str):
+        return 1
+    try:
+        subprocess.run(["wl-copy"], input=text.encode("utf-8"), check=True)
+        return 0
+    except Exception:
+        return 1
+
+
 def main():
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: daemon_bridge.py <watch|call>\n")
+        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy>\n")
         return 2
     sub = sys.argv[1]
     if sub == "watch":
@@ -237,6 +255,8 @@ def main():
         return 0
     if sub == "call":
         return cmd_call(sys.argv[2:])
+    if sub == "copy":
+        return cmd_copy()
     sys.stderr.write(f"unknown subcommand: {sub}\n")
     return 2
 
