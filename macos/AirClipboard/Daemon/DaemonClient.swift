@@ -27,13 +27,19 @@ struct DaemonClient: Sendable {
         deviceName: String? = nil,
         listenAddr: String? = nil,
         relayUrl: String? = nil,
-        relayToken: String? = nil
+        relayToken: String? = nil,
+        groupName: String? = nil,
+        autoBroadcast: Bool? = nil,
+        autoWriteClipboard: Bool? = nil
     ) throws -> DaemonStatus {
         var payload: [String: Any] = [:]
         if let deviceName { payload["device_name"] = deviceName }
         if let listenAddr { payload["listen_addr"] = listenAddr }
         if let relayUrl { payload["relay_url"] = relayUrl }
         if let relayToken { payload["relay_token"] = relayToken }
+        if let groupName { payload["group_name"] = groupName }
+        if let autoBroadcast { payload["auto_broadcast"] = autoBroadcast }
+        if let autoWriteClipboard { payload["auto_write_clipboard"] = autoWriteClipboard }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/config", body: body)
         guard (200..<300).contains(res.status) else {
@@ -53,6 +59,30 @@ struct DaemonClient: Sendable {
     func writeRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try call("POST", "/recent/\(esc)/write")
+    }
+    func deleteRecent(id: String) throws {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try call("DELETE", "/recent/\(esc)")
+    }
+    func clearRecent() throws {
+        _ = try call("DELETE", "/recent")
+    }
+    func syncHistory() throws {
+        _ = try call("POST", "/sync")
+    }
+    func createOrJoinGroup(name: String? = nil, uri: String? = nil) throws -> DaemonStatus {
+        var payload: [String: Any] = [:]
+        if let name, !name.isEmpty { payload["name"] = name }
+        if let uri, !uri.isEmpty { payload["uri"] = uri }
+        return try decode(DaemonStatus.self, call("POST", "/groups", json: payload))
+    }
+    func switchGroup(id: String) throws -> DaemonStatus {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try decode(DaemonStatus.self, call("POST", "/groups/\(esc)/activate"))
+    }
+    func deleteGroup(id: String) throws -> DaemonStatus {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try decode(DaemonStatus.self, call("DELETE", "/groups/\(esc)"))
     }
     func listGuests() throws -> [GuestSession] { try decode([GuestSession].self, call("GET", "/guest")) }
     func createGuest(mode: GuestMode, ttlSeconds: Int = 600, text: String = "") throws -> GuestSession {

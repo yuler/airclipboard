@@ -57,13 +57,13 @@ struct ClipboardHistoryTests {
         let (store, suite) = makeStore()
         defer { cleanup(suite) }
 
-        for i in 1...25 {
+        for i in 1...(ClipboardHistoryStore.maxItems + 5) {
             store.record(text: "item-\(i)", source: .pushed, timestamp: Date(timeIntervalSince1970: TimeInterval(i)))
         }
 
         let items = store.load()
         #expect(items.count == ClipboardHistoryStore.maxItems)
-        #expect(items.first?.text == "item-25")
+        #expect(items.first?.text == "item-\(ClipboardHistoryStore.maxItems + 5)")
         #expect(items.last?.text == "item-6")
     }
 
@@ -100,14 +100,38 @@ struct ClipboardHistoryTests {
         #expect(store.load().isEmpty)
     }
 
-    @Test func autoCapturePreferenceDefaultsTrueAndPersists() {
+    @Test func autoCapturePreferenceDefaultsFalseAndPersists() {
         let (store, suite) = makeStore()
         defer { cleanup(suite) }
 
-        #expect(store.autoCaptureClipboard == true)
-        store.autoCaptureClipboard = false
-        #expect(ClipboardHistoryStore(suite: suite).autoCaptureClipboard == false)
+        #expect(store.autoCaptureClipboard == false)
         store.autoCaptureClipboard = true
         #expect(ClipboardHistoryStore(suite: suite).autoCaptureClipboard == true)
+        store.autoCaptureClipboard = false
+        #expect(ClipboardHistoryStore(suite: suite).autoCaptureClipboard == false)
+    }
+
+    @Test func mergesRemoteEnvelopesWithDeleteAndClearTombstones() {
+        let (store, suite) = makeStore()
+        defer { cleanup(suite) }
+
+        let env1 = WireEnvelope(id: "e1", senderID: "mac", nonce: "n", ciphertext: "c")
+        let p1 = ClipboardPayload(text: "old", sender: "Mac", ts: 100)
+        let env2 = WireEnvelope(id: "e2", senderID: "mac", nonce: "n", ciphertext: "c")
+        let p2 = ClipboardPayload(text: "keep", sender: "Mac", ts: 200)
+        let env3 = WireEnvelope(id: "e3", senderID: "mac", nonce: "n", ciphertext: "c")
+        let p3 = ClipboardPayload(text: "drop-me", sender: "Mac", ts: 250)
+        let del = WireEnvelope(id: "d1", senderID: "mac", nonce: "n", ciphertext: "c")
+        let pDel = ClipboardPayload(op: "delete", text: "", targetID: "e3", sender: "Mac", ts: 260)
+        let clr = WireEnvelope(id: "c1", senderID: "mac", nonce: "n", ciphertext: "c")
+        let pClr = ClipboardPayload(op: "clear", text: "", targetID: nil, sender: "Mac", ts: 150)
+
+        let merged = store.mergeRemoteEnvelopes(
+            [(del, pDel), (env3, p3), (env2, p2), (clr, pClr), (env1, p1)],
+            groupID: "grp-1",
+            localSenderID: "iphone"
+        )
+        #expect(merged.map(\.text) == ["keep"])
+        #expect(merged.first?.remoteID == "e2")
     }
 }

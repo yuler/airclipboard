@@ -14,7 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        let historyStore = ClipboardHistoryStore(startMonitoring: !underTest)
+        // Shared group history only: do not poll local NSPasteboard copies into history.
+        let historyStore = ClipboardHistoryStore(startMonitoring: false)
         let hotKeyManager = HotKeyManager(registerSystemHotKey: !underTest)
         self.history = historyStore
         self.hotKey = hotKeyManager
@@ -26,12 +27,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
-        let panelController = HistoryPanelController(store: history)
+        let panelController = HistoryPanelController(store: history) { [weak self] item in
+            if let remoteID = item.remoteID {
+                self?.model.deleteRecent(id: remoteID)
+            } else {
+                self?.history.delete(id: item.id)
+            }
+        }
         self.historyPanelController = panelController
 
         hotKey.onTrigger = { [weak self] in
             self?.statusBarController?.closePopover()
             self?.historyPanelController?.toggle()
+        }
+        hotKey.onBroadcastTrigger = { [weak self] in
+            self?.model.broadcast()
         }
 
         statusBarController = StatusBarController(

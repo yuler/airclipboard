@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     @Published var loginItemError: String?
     @Published var configError: String?
     @Published var configSavedNotice: String?
+    @Published var broadcastNotice: String?
     @Published var isBusy = false
     @Published var launchAtLogin = false
 
@@ -177,7 +178,7 @@ final class AppModel: ObservableObject {
         if let st = result.0 { status = st }
         if let r = result.1 {
             recent = r
-            history?.mergeRemotePayloads(r)
+            history?.syncFromSharedGroup(r)
         }
         if let g = result.2 { guests = g }
     }
@@ -210,9 +211,128 @@ final class AppModel: ObservableObject {
     }
 
     func togglePause() { let p = paused; perform { p ? try $0.resume() : try $0.pause() } }
-    func push() { perform { try $0.push() } }
-    func pull() { perform { try $0.pull() } }
+    func push() { broadcast() }
+    func pull() { perform { try $0.syncHistory() } }
     func write(_ item: RecentPayload) { let id = item.id; perform { try $0.writeRecent(id: id) } }
+
+    func broadcast() {
+        let c = client
+        Task {
+            let ok: Bool = await Task.detached { (try? c.push()) != nil }.value
+            await refresh()
+            if ok {
+                let group = status?.activeGroupName ?? String(localized: "Group")
+                broadcastNotice = String(localized: "Broadcast to \(group)")
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if broadcastNotice == String(localized: "Broadcast to \(group)") {
+                    broadcastNotice = nil
+                }
+            }
+        }
+    }
+
+    func deleteRecent(id: String) {
+        recent.removeAll { $0.id == id }
+        history?.syncFromSharedGroup(recent)
+        perform { try $0.deleteRecent(id: id) }
+    }
+
+    func clearHistory() {
+        recent.removeAll()
+        history?.syncFromSharedGroup([])
+        perform { try $0.clearRecent() }
+    }
+
+    func createGroup(name: String) async {
+        pairingError = nil
+        isBusy = true
+        defer { isBusy = false }
+        let c = client
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let res: Result<DaemonStatus, Error> = await Task.detached {
+            Result { try c.createOrJoinGroup(name: trimmed.isEmpty ? nil : trimmed) }
+        }.value
+        switch res {
+        case .success(let st):
+            status = st
+            pairingURI = nil
+            await refresh()
+            await loadPairingURI()
+            screen = .pair
+        case .failure(let err):
+            pairingError = Self.errorMessage(err)
+        }
+    }
+
+    func joinGroup(uri: String) async {
+        let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            pairingError = String(localized: "Enter a Pairing URI.")
+            return
+        }
+        pairingError = nil
+        isBusy = true
+        defer { isBusy = false }
+        let c = client
+        let res: Result<DaemonStatus, Error> = await Task.detached {
+            Result { try c.createOrJoinGroup(uri: trimmed) }
+        }.value
+        switch res {
+        case .success(let st):
+            status = st
+            pairingURI = nil
+            await refresh()
+            screen = .main
+        case .failure(let err):
+            pairingError = Self.errorMessage(err)
+        }
+    }
+
+    func switchGroup(id: String) {
+        let c = client
+        Task {
+            if let st = await Task.detached(operation: { try? c.switchGroup(id: id) }).value {
+                status = st
+                pairingURI = nil
+                await refresh()
+            }
+        }
+    }
+
+    func deleteGroup(id: String) {
+        let c = client
+        Task {
+            if let st = await Task.detached(operation: { try? c.deleteGroup(id: id) }).value {
+                status = st
+                pairingURI = nil
+                await refresh()
+            }
+        }
+    }
+
+    func setAutoBroadcast(_ enabled: Bool) {
+        Task {
+            _ = await updateConfig(
+                deviceName: nil,
+                listenAddr: nil,
+                relayUrl: nil,
+                relayToken: nil,
+                autoBroadcast: enabled
+            )
+        }
+    }
+
+    func setAutoWriteClipboard(_ enabled: Bool) {
+        Task {
+            _ = await updateConfig(
+                deviceName: nil,
+                listenAddr: nil,
+                relayUrl: nil,
+                relayToken: nil,
+                autoWriteClipboard: enabled
+            )
+        }
+    }
 
     // MARK: Pairing
 
@@ -366,7 +486,10 @@ final class AppModel: ObservableObject {
         deviceName: String?,
         listenAddr: String?,
         relayUrl: String?,
-        relayToken: String?
+        relayToken: String?,
+        groupName: String? = nil,
+        autoBroadcast: Bool? = nil,
+        autoWriteClipboard: Bool? = nil
     ) async -> Bool {
         configError = nil
         configSavedNotice = nil
@@ -379,7 +502,10 @@ final class AppModel: ObservableObject {
                     deviceName: deviceName,
                     listenAddr: listenAddr,
                     relayUrl: relayUrl,
-                    relayToken: relayToken
+                    relayToken: relayToken,
+                    groupName: groupName,
+                    autoBroadcast: autoBroadcast,
+                    autoWriteClipboard: autoWriteClipboard
                 )
             }
         }.value

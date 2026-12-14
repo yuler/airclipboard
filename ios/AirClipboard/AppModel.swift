@@ -29,7 +29,7 @@ final class AppModel {
 
     init() {
         do { registry = try store.loadRegistry() } catch { alert = Feedback.message(for: error) }
-        history = historyStore.load()
+        history = historyStore.load(groupID: registry.active?.id)
         autoCaptureClipboard = historyStore.autoCaptureClipboard
     }
 
@@ -139,28 +139,27 @@ final class AppModel {
 
     // MARK: Sync & History
 
-    /// Refreshes history, optionally captures the system clipboard, probes routes, and announces presence.
+    /// Refreshes group history from LAN/Relay, probes routes, and announces presence.
     func onForeground() async {
         reloadHistory()
-        captureClipboardIfEnabled()
         guard pairing != nil else { return }
         let found = await BonjourBrowser.browse()
         if !found.isEmpty { cache.save(found) }
-        await probe()
+        async let syncTask: Void = syncHistory()
+        async let probeTask: Void = probe()
+        _ = await (syncTask, probeTask)
     }
 
     func reloadHistory() {
-        history = historyStore.load()
+        history = historyStore.load(groupID: pairing?.id)
         autoCaptureClipboard = historyStore.autoCaptureClipboard
     }
 
-    private func captureClipboardIfEnabled() {
-        guard autoCaptureClipboard, UIPasteboard.general.hasStrings else { return }
-        guard let text = UIPasteboard.general.string,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              text != history.first?.text
-        else { return }
-        history = historyStore.record(text: text, source: .clipboard)
+    func syncHistory() async {
+        guard pairing != nil else { return }
+        if let merged = try? await AirClipboardService.syncHistory() {
+            history = merged
+        }
     }
 
     func probe() async {
@@ -176,7 +175,7 @@ final class AppModel {
     func push(_ text: String) async {
         await run {
             let msg = try await AirClipboardService.push(text)
-            history = historyStore.load()
+            history = historyStore.load(groupID: pairing?.id)
             return msg
         }
     }
@@ -184,7 +183,7 @@ final class AppModel {
     func pull() async {
         await run {
             let msg = try await AirClipboardService.pull().message
-            history = historyStore.load()
+            history = historyStore.load(groupID: pairing?.id)
             return msg
         }
     }
@@ -192,7 +191,7 @@ final class AppModel {
     func pushHistoryItem(_ item: ClipboardHistoryItem) async {
         await run {
             let msg = try await AirClipboardService.push(item.text)
-            history = historyStore.load()
+            history = historyStore.load(groupID: pairing?.id)
             return msg
         }
     }
@@ -204,12 +203,19 @@ final class AppModel {
     }
 
     func deleteHistoryItem(id: UUID) {
-        history = historyStore.remove(id: id)
+        guard let target = history.first(where: { $0.id == id }) else { return }
+        history = historyStore.remove(id: id, groupID: pairing?.id)
+        Task {
+            _ = try? await AirClipboardService.deleteHistoryItem(target)
+        }
     }
 
     func clearHistory() {
-        historyStore.clear()
+        historyStore.clear(groupID: pairing?.id)
         history = []
+        Task {
+            try? await AirClipboardService.clearHistory()
+        }
     }
 
     func setAutoCaptureClipboard(_ enabled: Bool) {

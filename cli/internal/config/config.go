@@ -12,15 +12,89 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
 
-type Config struct {
+type Group struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
 	MasterSecret    string   `json:"master_secret,omitempty"`
-	SecretStore     string   `json:"secret_store,omitempty"`
 	RelayURL        string   `json:"relay_url"`
 	RelayToken      string   `json:"relay_token,omitempty"`
 	DirectEndpoints []string `json:"direct_endpoints,omitempty"`
-	DeviceName      string   `json:"device_name"`
-	SenderID        string   `json:"sender_id"`
-	ListenAddr      string   `json:"listen_addr,omitempty"`
+}
+
+type Config struct {
+	MasterSecret       string   `json:"master_secret,omitempty"`
+	SecretStore        string   `json:"secret_store,omitempty"`
+	RelayURL           string   `json:"relay_url"`
+	RelayToken         string   `json:"relay_token,omitempty"`
+	DirectEndpoints    []string `json:"direct_endpoints,omitempty"`
+	DeviceName         string   `json:"device_name"`
+	SenderID           string   `json:"sender_id"`
+	ListenAddr         string   `json:"listen_addr,omitempty"`
+	GroupName          string   `json:"group_name,omitempty"`
+	ActiveGroupID      string   `json:"active_group_id,omitempty"`
+	Groups             []Group  `json:"groups,omitempty"`
+	AutoBroadcast      bool     `json:"auto_broadcast,omitempty"`
+	AutoWriteClipboard *bool    `json:"auto_write_clipboard,omitempty"`
+}
+
+func (c *Config) ShouldAutoWriteClipboard() bool {
+	if c == nil || c.AutoWriteClipboard == nil {
+		return true
+	}
+	return *c.AutoWriteClipboard
+}
+
+// EnsureGroups migrates legacy single-group configs into Groups[] and keeps
+// the top-level active channel fields synchronized with the active group.
+func (c *Config) EnsureGroups() {
+	if c == nil {
+		return
+	}
+	if len(c.Groups) == 0 {
+		if c.MasterSecret == "" {
+			return
+		}
+		name := strings.TrimSpace(c.GroupName)
+		if name == "" {
+			name = "Personal"
+		}
+		c.GroupName = name
+		c.ActiveGroupID = "default"
+		c.Groups = []Group{{
+			ID:              "default",
+			Name:            name,
+			MasterSecret:    c.MasterSecret,
+			RelayURL:        c.RelayURL,
+			RelayToken:      c.RelayToken,
+			DirectEndpoints: append([]string(nil), c.DirectEndpoints...),
+		}}
+		return
+	}
+	idx := -1
+	for i := range c.Groups {
+		if c.Groups[i].ID == c.ActiveGroupID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		idx = 0
+		c.ActiveGroupID = c.Groups[0].ID
+	}
+	if c.Groups[idx].MasterSecret == "" && c.MasterSecret != "" {
+		c.Groups[idx].MasterSecret = c.MasterSecret
+	}
+	g := c.Groups[idx]
+	c.MasterSecret = g.MasterSecret
+	c.RelayURL = g.RelayURL
+	c.RelayToken = g.RelayToken
+	c.DirectEndpoints = append([]string(nil), g.DirectEndpoints...)
+	if strings.TrimSpace(g.Name) != "" {
+		c.GroupName = g.Name
+	} else if strings.TrimSpace(c.GroupName) == "" {
+		c.GroupName = "Personal"
+		c.Groups[idx].Name = c.GroupName
+	}
 }
 
 func DefaultConfigPath() (string, error) {
@@ -72,6 +146,7 @@ func load(path string, keychain SecretStore) (*Config, error) {
 	if cfg.ListenAddr == "" {
 		cfg.ListenAddr = DefaultListenAddr
 	}
+	cfg.EnsureGroups()
 	return &cfg, nil
 }
 
@@ -122,6 +197,9 @@ func (c *Config) PairingURI() string {
 	if name := strings.TrimSpace(c.DeviceName); name != "" {
 		q.Set("n", name)
 	}
+	if gName := strings.TrimSpace(c.GroupName); gName != "" {
+		q.Set("g", gName)
+	}
 	return "airclipboard://pair?" + q.Encode()
 }
 
@@ -154,7 +232,14 @@ func ParsePairingURI(rawURI string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Config{
+	groupName := strings.TrimSpace(q.Get("g"))
+	if groupName == "" {
+		groupName = strings.TrimSpace(q.Get("n"))
+	}
+	if groupName == "" {
+		groupName = "Personal"
+	}
+	cfg := &Config{
 		MasterSecret:    secret,
 		RelayURL:        relayURL,
 		RelayToken:      q.Get("t"),
@@ -162,5 +247,8 @@ func ParsePairingURI(rawURI string) (*Config, error) {
 		DeviceName:      host,
 		SenderID:        crypto.EncodeB64URL(sidBytes),
 		ListenAddr:      ":47890",
-	}, nil
+		GroupName:       groupName,
+	}
+	cfg.EnsureGroups()
+	return cfg, nil
 }

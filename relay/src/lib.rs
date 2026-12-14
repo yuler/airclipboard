@@ -20,6 +20,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/channels/:channel_id",
             post(handlers::push_channel).get(handlers::pull_channel),
         )
+        .route(
+            "/v1/channels/:channel_id/history",
+            get(handlers::get_history).delete(handlers::clear_history),
+        )
+        .route(
+            "/v1/channels/:channel_id/history/:item_id",
+            delete(handlers::delete_history_item),
+        )
         .route("/v1/channels/:channel_id/ws", get(handlers::ws_channel))
         .route("/v1/guest", post(handlers::create_guest))
         .route("/v1/guest/:channel_id", delete(handlers::close_guest))

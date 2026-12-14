@@ -23,6 +23,7 @@ public struct PairingURI: Equatable, Sendable {
     public var relayToken: String?
     public var directEndpoints: [URL]
     public var hostName: String?
+    public var groupName: String?
 
     public init(_ raw: String) throws(ClipError) {
         guard let c = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -42,6 +43,7 @@ public struct PairingURI: Equatable, Sendable {
         relayToken = first("t")
         directEndpoints = items.filter { $0.name == "d" }.compactMap { $0.value.flatMap(Self.httpURL) }
         hostName = first("n")
+        groupName = first("g")
     }
 
     static func httpURL(_ s: String) -> URL? {
@@ -97,7 +99,7 @@ public struct Pairing: Codable, Equatable, Identifiable, Sendable {
         self.deviceName = deviceName
         self.directHints = uri.directEndpoints
         let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.name = (trimmedName?.isEmpty == false) ? trimmedName : uri.hostName
+        self.name = (trimmedName?.isEmpty == false) ? trimmedName : (uri.groupName ?? uri.hostName)
         let derivedID = (try? ChannelKeys(masterSecret: uri.masterSecret).channelID)
         self.id = id ?? derivedID ?? UUID().uuidString
     }

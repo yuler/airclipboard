@@ -52,21 +52,32 @@ public struct ChannelKeys: Sendable {
 
 /// The decrypted body of a Wire Envelope (PROTOCOL.md §2.3).
 public struct ClipboardPayload: Codable, Sendable, Equatable {
+    public var op: String?
     public var text: String
+    public var targetID: String?
     public var sender: String
     public var ts: Int64
 
-    public init(text: String, sender: String, ts: Int64) {
+    enum CodingKeys: String, CodingKey {
+        case op, text, sender, ts
+        case targetID = "target_id"
+    }
+
+    public init(op: String? = nil, text: String = "", targetID: String? = nil, sender: String, ts: Int64) {
+        self.op = op
         self.text = text
+        self.targetID = targetID
         self.sender = sender
         self.ts = ts
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        text = try c.decode(String.self, forKey: .text)
+        op = try c.decodeIfPresent(String.self, forKey: .op)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        targetID = try c.decodeIfPresent(String.self, forKey: .targetID)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
-        ts = try c.decode(Int64.self, forKey: .ts)
+        ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
     }
 }
 

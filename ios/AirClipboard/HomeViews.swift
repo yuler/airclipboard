@@ -22,12 +22,8 @@ struct HomeView: View {
                         .buttonBorderShape(.capsule)
                         .disabled(model.busy)
                     } label: {
-                        Label("Push Clipboard", systemImage: "arrow.up.doc")
+                        Label("Broadcast Clipboard", systemImage: "arrow.up.right.circle")
                     }
-                    Button("Pull from Computer", systemImage: "arrow.down.doc") {
-                        Task { await model.pull() }
-                    }
-                    .disabled(model.busy)
                 } footer: {
                     if let result = model.lastResult { Text(result) }
                 }
@@ -84,7 +80,11 @@ struct HomeView: View {
             }
             .navigationTitle("AirClipboard")
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await model.probe() }
+            .refreshable {
+                async let syncTask: Void = model.syncHistory()
+                async let probeTask: Void = model.probe()
+                _ = await (syncTask, probeTask)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     deviceSwitcherMenu

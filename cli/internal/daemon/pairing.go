@@ -19,10 +19,20 @@ var (
 )
 
 type ConfigUpdateRequest struct {
-	DeviceName *string `json:"device_name,omitempty"`
-	ListenAddr *string `json:"listen_addr,omitempty"`
-	RelayURL   *string `json:"relay_url,omitempty"`
-	RelayToken *string `json:"relay_token,omitempty"`
+	DeviceName         *string `json:"device_name,omitempty"`
+	ListenAddr         *string `json:"listen_addr,omitempty"`
+	RelayURL           *string `json:"relay_url,omitempty"`
+	RelayToken         *string `json:"relay_token,omitempty"`
+	GroupName          *string `json:"group_name,omitempty"`
+	AutoBroadcast      *bool   `json:"auto_broadcast,omitempty"`
+	AutoWriteClipboard *bool   `json:"auto_write_clipboard,omitempty"`
+}
+
+type GroupCreateRequest struct {
+	Name       string `json:"name,omitempty"`
+	URI        string `json:"uri,omitempty"`
+	RelayURL   string `json:"relay_url,omitempty"`
+	RelayToken string `json:"relay_token,omitempty"`
 }
 
 type InitRequest struct {
@@ -31,6 +41,7 @@ type InitRequest struct {
 	DirectEndpoints []string `json:"direct_endpoints,omitempty"`
 	DeviceName      string   `json:"device_name,omitempty"`
 	ListenAddr      string   `json:"listen_addr,omitempty"`
+	GroupName       string   `json:"group_name,omitempty"`
 }
 
 type PairRequest struct {
@@ -64,6 +75,10 @@ func (d *Daemon) Init(req InitRequest) (Status, error) {
 		listenAddr = config.DefaultListenAddr
 	}
 
+	groupName := strings.TrimSpace(req.GroupName)
+	if groupName == "" {
+		groupName = "Personal"
+	}
 	cfg := &config.Config{
 		MasterSecret:    secret,
 		RelayURL:        relayURL,
@@ -72,7 +87,9 @@ func (d *Daemon) Init(req InitRequest) (Status, error) {
 		DeviceName:      deviceName,
 		SenderID:        crypto.EncodeB64URL(sidBytes),
 		ListenAddr:      listenAddr,
+		GroupName:       groupName,
 	}
+	cfg.EnsureGroups()
 	return d.commitConfigAndRestart(cfg)
 }
 
@@ -157,6 +174,29 @@ func (d *Daemon) UpdateConfig(req ConfigUpdateRequest) (Status, error) {
 	if req.RelayToken != nil {
 		next.RelayToken = strings.TrimSpace(*req.RelayToken)
 	}
+	if req.GroupName != nil {
+		gName := strings.TrimSpace(*req.GroupName)
+		if gName != "" {
+			next.GroupName = gName
+		}
+	}
+	if req.AutoBroadcast != nil {
+		next.AutoBroadcast = *req.AutoBroadcast
+	}
+	if req.AutoWriteClipboard != nil {
+		v := *req.AutoWriteClipboard
+		next.AutoWriteClipboard = &v
+	}
+	// Sync updated fields back to the active group entry.
+	next.EnsureGroups()
+	for i := range next.Groups {
+		if next.Groups[i].ID == next.ActiveGroupID {
+			next.Groups[i].Name = next.GroupName
+			next.Groups[i].RelayURL = next.RelayURL
+			next.Groups[i].RelayToken = next.RelayToken
+			break
+		}
+	}
 	if req.ListenAddr != nil {
 		addr := strings.TrimSpace(*req.ListenAddr)
 		if addr == "" {
@@ -199,8 +239,139 @@ func (d *Daemon) Reset() (Status, error) {
 		return Status{}, err
 	}
 	next := *cfg
+	next.EnsureGroups()
 	next.MasterSecret = secret
 	next.SenderID = crypto.EncodeB64URL(sidBytes)
+	next.Groups = append([]config.Group(nil), next.Groups...)
+	for i := range next.Groups {
+		if next.Groups[i].ID == next.ActiveGroupID {
+			next.Groups[i].MasterSecret = secret
+			break
+		}
+	}
+	return d.commitConfigAndRestart(&next)
+}
+
+func (d *Daemon) CreateOrJoinGroup(req GroupCreateRequest) (Status, error) {
+	cfg, _, _, _ := d.currentConfig()
+	if cfg == nil {
+		if strings.TrimSpace(req.URI) != "" {
+			return d.Pair(PairRequest{URI: req.URI})
+		}
+		return d.Init(InitRequest{
+			RelayURL:   req.RelayURL,
+			RelayToken: req.RelayToken,
+			GroupName:  req.Name,
+		})
+	}
+
+	next := *cfg
+	next.EnsureGroups()
+	idBytes, err := crypto.RandomBytes(6)
+	if err != nil {
+		return Status{}, err
+	}
+	newID := crypto.EncodeB64URL(idBytes)
+
+	var newGroup config.Group
+	if strings.TrimSpace(req.URI) != "" {
+		parsed, err := config.ParsePairingURI(req.URI)
+		if err != nil {
+			return Status{}, fmt.Errorf("%w: %v", ErrInvalidPairingURI, err)
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			name = parsed.GroupName
+		}
+		newGroup = config.Group{
+			ID:              newID,
+			Name:            name,
+			MasterSecret:    parsed.MasterSecret,
+			RelayURL:        parsed.RelayURL,
+			RelayToken:      parsed.RelayToken,
+			DirectEndpoints: parsed.DirectEndpoints,
+		}
+	} else {
+		secret, err := crypto.GenerateMasterSecret()
+		if err != nil {
+			return Status{}, err
+		}
+		name := strings.TrimSpace(req.Name)
+		if name == "" {
+			name = fmt.Sprintf("Group %d", len(next.Groups)+1)
+		}
+		relayURL := strings.TrimRight(strings.TrimSpace(req.RelayURL), "/")
+		if relayURL == "" {
+			relayURL = next.RelayURL
+		}
+		relayToken := strings.TrimSpace(req.RelayToken)
+		if relayToken == "" {
+			relayToken = next.RelayToken
+		}
+		newGroup = config.Group{
+			ID:           newID,
+			Name:         name,
+			MasterSecret: secret,
+			RelayURL:     relayURL,
+			RelayToken:   relayToken,
+		}
+	}
+
+	next.Groups = append(append([]config.Group(nil), next.Groups...), newGroup)
+	next.ActiveGroupID = newGroup.ID
+	next.EnsureGroups()
+	return d.commitConfigAndRestart(&next)
+}
+
+func (d *Daemon) SwitchGroup(groupID string) (Status, error) {
+	cfg, _, _, _ := d.currentConfig()
+	if cfg == nil {
+		return Status{}, ErrNotPaired
+	}
+	next := *cfg
+	next.EnsureGroups()
+	found := false
+	for _, g := range next.Groups {
+		if g.ID == groupID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return Status{}, ErrRecentNotFound
+	}
+	next.ActiveGroupID = groupID
+	next.EnsureGroups()
+	return d.commitConfigAndRestart(&next)
+}
+
+func (d *Daemon) DeleteGroup(groupID string) (Status, error) {
+	cfg, _, _, _ := d.currentConfig()
+	if cfg == nil {
+		return Status{}, ErrNotPaired
+	}
+	next := *cfg
+	next.EnsureGroups()
+	if len(next.Groups) <= 1 {
+		return Status{}, fmt.Errorf("%w: cannot delete the last group", ErrInvalidConfig)
+	}
+	kept := make([]config.Group, 0, len(next.Groups)-1)
+	found := false
+	for _, g := range next.Groups {
+		if g.ID == groupID {
+			found = true
+			continue
+		}
+		kept = append(kept, g)
+	}
+	if !found {
+		return Status{}, ErrRecentNotFound
+	}
+	next.Groups = kept
+	if next.ActiveGroupID == groupID {
+		next.ActiveGroupID = kept[0].ID
+	}
+	next.EnsureGroups()
 	return d.commitConfigAndRestart(&next)
 }
 

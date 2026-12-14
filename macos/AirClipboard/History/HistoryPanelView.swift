@@ -4,6 +4,7 @@ struct HistoryPanelView: View {
     @ObservedObject var store: ClipboardHistoryStore
     @ObservedObject var state: HistoryPanelState
     let onSelect: (HistoryItem) -> Void
+    let onDelete: (HistoryItem) -> Void
     let onClose: () -> Void
 
     @FocusState private var searchFocused: Bool
@@ -84,8 +85,8 @@ struct HistoryPanelView: View {
                                 }
                                 .contextMenu {
                                     Button("Copy") { onSelect(item) }
-                                    Button("Delete", role: .destructive) {
-                                        store.delete(id: item.id)
+                                    Button("Delete from Group", role: .destructive) {
+                                        onDelete(item)
                                         if state.selectedIndex >= filtered.count - 1 {
                                             state.selectedIndex = max(0, filtered.count - 2)
                                         }

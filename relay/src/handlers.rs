@@ -127,7 +127,7 @@ pub async fn push_channel(
         Err(_) => return json_error(StatusCode::INTERNAL_SERVER_ERROR, "serialization error"),
     };
 
-    match state.push(&channel_id, canonical) {
+    match state.push(&channel_id, envelope.id.clone(), canonical) {
         Ok(()) => (
             StatusCode::OK,
             Json(PushResponse {
@@ -170,6 +170,86 @@ pub async fn pull_channel(
         )
             .into_response(),
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(StoreError::Forbidden(msg)) => json_error(StatusCode::FORBIDDEN, msg),
+        Err(StoreError::NotFound(msg)) => json_error(StatusCode::NOT_FOUND, msg),
+        Err(StoreError::Conflict(msg)) => json_error(StatusCode::CONFLICT, msg),
+    }
+}
+
+pub async fn get_history(
+    State(state): State<Arc<AppState>>,
+    Path(channel_id): Path<String>,
+    headers: HeaderMap,
+    addr: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    if let Err(resp) = check_rate_limit(&state, &headers, addr) {
+        return resp;
+    }
+    if !is_valid_channel_id(&channel_id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
+    }
+    if let Err(resp) = check_auth(&state, &headers, None) {
+        return resp;
+    }
+    match state.history(&channel_id) {
+        Ok(items) => {
+            let body = format!("{{\"items\":[{}]}}", items.join(","));
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response()
+        }
+        Err(StoreError::Forbidden(msg)) => json_error(StatusCode::FORBIDDEN, msg),
+        Err(StoreError::NotFound(msg)) => json_error(StatusCode::NOT_FOUND, msg),
+        Err(StoreError::Conflict(msg)) => json_error(StatusCode::CONFLICT, msg),
+    }
+}
+
+pub async fn delete_history_item(
+    State(state): State<Arc<AppState>>,
+    Path((channel_id, item_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    addr: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    if let Err(resp) = check_rate_limit(&state, &headers, addr) {
+        return resp;
+    }
+    if !is_valid_channel_id(&channel_id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
+    }
+    if item_id.is_empty() || item_id.len() > 64 || !item_id.is_ascii() {
+        return json_error(StatusCode::BAD_REQUEST, "invalid item_id");
+    }
+    if let Err(resp) = check_auth(&state, &headers, None) {
+        return resp;
+    }
+    match state.delete_history_item(&channel_id, &item_id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(StoreError::Forbidden(msg)) => json_error(StatusCode::FORBIDDEN, msg),
+        Err(StoreError::NotFound(msg)) => json_error(StatusCode::NOT_FOUND, msg),
+        Err(StoreError::Conflict(msg)) => json_error(StatusCode::CONFLICT, msg),
+    }
+}
+
+pub async fn clear_history(
+    State(state): State<Arc<AppState>>,
+    Path(channel_id): Path<String>,
+    headers: HeaderMap,
+    addr: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    if let Err(resp) = check_rate_limit(&state, &headers, addr) {
+        return resp;
+    }
+    if !is_valid_channel_id(&channel_id) {
+        return json_error(StatusCode::BAD_REQUEST, "invalid channel_id");
+    }
+    if let Err(resp) = check_auth(&state, &headers, None) {
+        return resp;
+    }
+    match state.clear_history(&channel_id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(StoreError::Forbidden(msg)) => json_error(StatusCode::FORBIDDEN, msg),
         Err(StoreError::NotFound(msg)) => json_error(StatusCode::NOT_FOUND, msg),
         Err(StoreError::Conflict(msg)) => json_error(StatusCode::CONFLICT, msg),
@@ -324,7 +404,7 @@ async fn handle_ws(
                             if let Ok(env) = serde_json::from_str::<WireEnvelope>(&text) {
                                 if env.validate().is_ok() {
                                     if let Ok(canonical) = serde_json::to_string(&env) {
-                                        let _ = state.push(&channel_id, canonical);
+                                        let _ = state.push(&channel_id, env.id, canonical);
                                     }
                                 }
                             }

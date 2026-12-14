@@ -8,6 +8,10 @@ struct PopoverView: View {
     let onOpenSettings: () -> Void
     let onOpenHistory: () -> Void
 
+    @State private var confirmingClear = false
+    @State private var showingNewGroup = false
+    @State private var newGroupName = ""
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
@@ -47,20 +51,40 @@ struct PopoverView: View {
             historyHintBar
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 360)
+        .alert("New Device Group", isPresented: $showingNewGroup) {
+            TextField("Group Name (e.g. Work)", text: $newGroupName)
+            Button("Create") {
+                let name = newGroupName
+                newGroupName = ""
+                Task { await model.createGroup(name: name) }
+            }
+            Button("Cancel", role: .cancel) { newGroupName = "" }
+        } message: {
+            Text("Creates an isolated group with its own encryption key and shared clipboard history.")
+        }
+        .confirmationDialog(
+            "Clear Group History?",
+            isPresented: $confirmingClear,
+            titleVisibility: .visible
+        ) {
+            Button("Clear for All Devices", role: .destructive) {
+                model.clearHistory()
+            }
+        } message: {
+            Text("Removes all shared history from this Mac, other devices in the group, and the Relay queue.")
+        }
     }
 
     private var header: some View {
-        HStack {
-            Text("AirClipboard").font(.headline)
-            if model.attachment == .attached, let st = model.status {
+        HStack(spacing: 8) {
+            if model.attachment == .attached, let st = model.status, st.paired {
+                groupSwitcherMenu(for: st)
                 statusBadge(for: st)
+            } else {
+                Text("AirClipboard").font(.headline)
             }
             Spacer()
-            if model.status?.paired == true {
-                Button(model.paused ? "▶ Resume" : "⏸ Pause") { model.togglePause() }
-                    .controlSize(.small)
-            }
             Button {
                 onOpenHistory()
             } label: {
@@ -78,11 +102,51 @@ struct PopoverView: View {
         }
     }
 
+    private func groupSwitcherMenu(for st: DaemonStatus) -> some View {
+        Menu {
+            ForEach(st.allGroups) { grp in
+                Button {
+                    model.switchGroup(id: grp.id)
+                } label: {
+                    if grp.active {
+                        Label(grp.name, systemImage: "checkmark")
+                    } else {
+                        Text(grp.name)
+                    }
+                }
+            }
+            if !st.allGroups.isEmpty {
+                Divider()
+            }
+            Button {
+                showingNewGroup = true
+            } label: {
+                Label("New Group…", systemImage: "plus")
+            }
+            Button {
+                model.screen = .pair
+            } label: {
+                Label("Invite / Join Group (QR)…", systemImage: "qrcode")
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(st.connected || st.isDirectReady ? Color.green : Color.secondary)
+                    .frame(width: 7, height: 7)
+                Text(st.activeGroupName)
+                    .font(.headline)
+                    .lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
     private var historyTooltip: String {
         if hotKey.isEnabled {
-            return String(localized: "Show Clipboard History (\(hotKey.shortcut.displayString))")
+            return String(localized: "Show Shared History (\(hotKey.shortcut.displayString))")
         }
-        return String(localized: "Show Clipboard History")
+        return String(localized: "Show Shared History")
     }
 
     private var historyHintBar: some View {
@@ -90,7 +154,7 @@ struct PopoverView: View {
             onOpenHistory()
         } label: {
             HStack {
-                Label("Clipboard History", systemImage: "clock.arrow.circlepath")
+                Label("Floating History Panel", systemImage: "magnifyingglass")
                     .font(.caption)
                 Spacer()
                 if hotKey.isEnabled {
@@ -116,7 +180,7 @@ struct PopoverView: View {
         } else if st.isDirectReady && st.connected {
             badge(String(localized: "LAN + Relay"), color: .green)
         } else if st.isDirectReady {
-            badge(String(localized: "LAN Ready"), color: .green)
+            badge(String(localized: "LAN"), color: .green)
         } else if st.connected {
             badge(String(localized: "Relay"), color: .green)
         } else {
@@ -126,9 +190,9 @@ struct PopoverView: View {
 
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.caption.bold())
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(color.opacity(0.2), in: Capsule())
+            .font(.caption2.bold())
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(color.opacity(0.18), in: Capsule())
             .foregroundStyle(color == .gray ? .secondary : color)
     }
 
@@ -169,61 +233,84 @@ struct PopoverView: View {
             }
         }
 
-        if let peers = model.status?.connectedPeers, !peers.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Connected Devices").font(.caption).foregroundStyle(.secondary)
-                ForEach(peers.prefix(3)) { peer in
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                        Text(peer.name)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                        Text(routeLabel(peer.route))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(Date(timeIntervalSince1970: TimeInterval(peer.lastSeenUnix)), style: .relative)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+        Button {
+            model.broadcast()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.right.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Broadcast Clipboard")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(model.broadcastNotice ?? String(localized: "Send current clipboard to \(model.status?.activeGroupName ?? "Group")"))
+                        .font(.caption2)
+                        .foregroundStyle(model.broadcastNotice != nil ? .green : .secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if hotKey.isBroadcastEnabled {
+                    Text(hotKey.broadcastShortcut.displayString)
+                        .font(.caption2.monospaced())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                        .foregroundStyle(.primary)
                 }
             }
-            .padding(8)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.accentColor.opacity(0.28), lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
 
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(model.recent.first.map { String(localized: "Current · from \($0.sender)") } ?? String(localized: "Current clipboard"))
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Shared History")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                if let peers = model.status?.connectedPeers, !peers.isEmpty {
+                    Text("· \(peers.count + 1) devices")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
                 Spacer()
-                if let r = model.recent.first {
-                    Text(Date(timeIntervalSince1970: TimeInterval(r.ts)), style: .relative)
-                        .font(.caption).foregroundStyle(.secondary)
+                if !model.recent.isEmpty {
+                    Button("Clear All") {
+                        confirmingClear = true
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.red)
                 }
             }
-            Text(model.recent.first?.text ?? String(localized: "Nothing yet"))
-                .font(.system(.callout, design: .monospaced)).lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-            HStack {
-                Button("↑ Push") { model.push() }.buttonStyle(.borderedProminent)
-                Button("↓ Pull") { model.pull() }
-            }.controlSize(.small)
-        }
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Recent payloads (memory only)").font(.caption).foregroundStyle(.secondary)
-            ForEach(model.recent) { item in
-                Button { model.write(item) } label: {
-                    HStack {
-                        Text(item.text).lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 8)
-                        Text(item.sender).font(.caption).foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+            if model.recent.isEmpty {
+                VStack(spacing: 4) {
+                    Text("No shared items yet")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Text("Copy text and press \(hotKey.broadcastShortcut.displayString) to broadcast to this group.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(model.recent) { item in
+                            historyRow(item)
+                        }
+                    }
+                }
+                .frame(maxHeight: 240)
             }
         }
 
@@ -231,7 +318,7 @@ struct PopoverView: View {
             Button {
                 model.screen = .pair
             } label: {
-                Label("Pair", systemImage: "qrcode")
+                Label("Invite QR", systemImage: "qrcode")
                     .frame(maxWidth: .infinity)
             }
             Button {
@@ -242,6 +329,57 @@ struct PopoverView: View {
             }
         }
         .controlSize(.small)
+    }
+
+    private func historyRow(_ item: RecentPayload) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                model.write(item)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.text.replacingOccurrences(of: "\n", with: " "))
+                        .font(.system(.callout, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(.primary)
+                    HStack(spacing: 5) {
+                        Text(item.sender.isEmpty ? String(localized: "Device") : item.sender)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(
+                                (item.direction == "sent" ? Color.secondary : Color.accentColor).opacity(0.16),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(item.direction == "sent" ? Color.secondary : Color.accentColor)
+                        Text("·")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                        Text(Date(timeIntervalSince1970: TimeInterval(item.ts)), style: .relative)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                model.deleteRecent(id: item.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(5)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Delete from all devices in group"))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func notice(_ text: String) -> some View {

@@ -19,31 +19,67 @@ enum AirClipboardService {
         return try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
     }
 
-    /// Pushes `text` and returns e.g. "Pushed · LAN 14ms".
+    /// Broadcasts `text` to the active group and returns e.g. "Broadcast · LAN 14ms".
     static func push(_ text: String, source: ClipboardHistorySource = .pushed) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
         let outcome = try await client.push(text)
-        history.record(text: text, source: source, deviceName: pairing.displayName)
+        history.record(
+            text: text,
+            source: source,
+            deviceName: pairing.deviceName,
+            remoteID: outcome.envelopeID,
+            groupID: pairing.id
+        )
         return Feedback.pushed(outcome)
     }
 
-    /// Pushes the current clipboard. Requires "Paste from Other Apps: Allow" when not in the foreground.
+    /// Broadcasts the current clipboard. Requires "Paste from Other Apps: Allow" when not in the foreground.
     static func pushClipboard() async throws -> String {
         let text = await MainActor.run { UIPasteboard.general.string } ?? ""
         return try await push(text)
     }
 
-    /// Pulls the newest payload, writes it to the clipboard, and returns the feedback line and text.
-    /// Leaves the clipboard untouched when nothing is available.
+    /// Fetches and merges the active group's encrypted history queue from Direct Endpoints and Relay.
+    @discardableResult
+    static func syncHistory() async throws -> [ClipboardHistoryItem] {
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let entries = try await client.fetchHistory()
+        return history.mergeRemoteEnvelopes(entries, groupID: pairing.id, localSenderID: pairing.senderID)
+    }
+
+    /// Deletes a history item locally and broadcasts a tombstone to the active group + Relay.
+    @discardableResult
+    static func deleteHistoryItem(_ item: ClipboardHistoryItem) async throws -> [ClipboardHistoryItem] {
+        let pairing = try activePairing()
+        let remaining = history.remove(id: item.id, groupID: pairing.id)
+        if let rid = item.remoteID, !rid.isEmpty {
+            let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+            try? await client.deleteHistoryItem(id: rid)
+        }
+        return remaining
+    }
+
+    /// Clears the active group's history locally, purges Relay, and broadcasts a clear watermark.
+    static func clearHistory() async throws {
+        let pairing = try activePairing()
+        history.clear(groupID: pairing.id)
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        try? await client.clearHistory()
+    }
+
+    /// Copies the newest item from the active group (used by Shortcuts / Control Center).
     static func pull() async throws -> (message: String, text: String?) {
-        guard let outcome = try await client().pull() else {
-            return (String(localized: "Nothing to pull"), nil)
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        guard let outcome = try await client.pull() else {
+            return (String(localized: "Nothing in group yet"), nil)
         }
         let text = outcome.payload.text
         await MainActor.run { UIPasteboard.general.string = text }
         let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
-        history.record(text: text, source: .pulled, deviceName: sender)
+        history.record(text: text, source: .pulled, deviceName: sender, groupID: pairing.id)
         return (Feedback.pulled(outcome), text)
     }
 }
