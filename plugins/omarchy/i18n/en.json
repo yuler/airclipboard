@@ -1,0 +1,91 @@
+{
+  "status.offline": "Offline",
+  "status.paused": "Paused",
+  "status.portConflict": "Port Conflict",
+  "status.lanRelay": "LAN + Relay",
+  "status.lanReady": "LAN Ready",
+  "status.relay": "Relay",
+  "status.unpaired": "Unpaired",
+
+  "route.direct": "LAN Direct",
+  "route.relay": "Relay",
+  "route.directRelay": "Direct + Relay",
+  "route.guest": "Guest",
+  "route.idle": "Idle",
+
+  "time.justNow": "just now",
+  "time.secondsAgo": "%1s ago",
+  "time.minutesAgo": "%1m ago",
+  "time.hoursAgo": "%1h ago",
+  "time.daysAgo": "%1d ago",
+
+  "tooltip.daemonStopped": "Daemon not running",
+  "tooltip.unpaired": "Not paired yet",
+  "tooltip.guestActive": "Guest share active",
+  "tooltip.middleClickHint": "Middle-click to pause or resume",
+
+  "hero.daemonStopped": "Daemon stopped",
+  "hero.notPaired": "Not paired",
+
+  "action.resume": "▶ Resume",
+  "action.pause": "⏸ Pause",
+  "action.startDaemon": "Start Daemon",
+  "action.push": "Push",
+  "action.pull": "Pull",
+  "action.pair": "Pair",
+  "action.guest": "Guest",
+  "action.guestActive": "Guest (Active)",
+  "action.back": "Back",
+  "action.cancel": "Cancel",
+  "action.copied": "Copied",
+  "action.retry": "Retry",
+
+  "disconnected.body": "The local airclipboard daemon is not running.",
+
+  "error.directPortTitle": "Direct Port Unavailable",
+
+  "warning.skippedTitle": "Clipboard item skipped",
+  "warning.skippedWithSize": "%1 (%2 bytes)",
+
+  "section.connectedDevices": "Connected Devices",
+  "section.currentFrom": "Current · from %1",
+  "section.currentClipboard": "Current clipboard",
+  "section.recentPayloads": "Recent payloads (memory only)",
+
+  "main.nothingYet": "Nothing yet",
+
+  "unpaired.intro": "This device is not paired yet.",
+  "unpaired.createChannel": "Create New Channel",
+  "unpaired.or": "or",
+  "unpaired.pasteLabel": "Paste a Pairing URI from another device",
+  "unpaired.pairWithUri": "Pair with URI",
+
+  "pair.title": "Pair New Device",
+  "pair.secretWarning": "Contains your Master Secret. Only scan with your own devices. Use Guest Share for others.",
+  "pair.resetConfirmTitle": "Reset Master Secret?",
+  "pair.resetConfirmBody": "All other devices will stop syncing until re-paired.",
+  "pair.resetKey": "Reset Key",
+  "pair.copyUri": "Copy Pairing URI",
+
+  "common.loading": "Loading…",
+
+  "guest.title": "Guest Share",
+  "guest.writeOnly": "Write-Only",
+  "guest.readOnce": "Read-Once",
+  "guest.expired": "Expired",
+  "guest.expiresIn": "Expires in %1",
+  "guest.readyReadOnce": "Ready to be read once (burns on read).",
+  "guest.listeningWriteOnly": "Listening for guest payload…",
+  "guest.copyLink": "Copy Link",
+  "guest.close": "Close",
+  "guest.emptyReadOnce": "Share your current clipboard once via browser. Burns immediately after reading.",
+  "guest.emptyWriteOnly": "Let someone send text to your clipboard via browser. Expires in 10 minutes.",
+  "guest.createLink": "Create Guest Link",
+
+  "notify.anotherDevice": "another device",
+  "notify.receivedTitle": "Clipboard received",
+  "notify.receivedBody": "From %1 via %2",
+  "notify.aDevice": "A device",
+  "notify.peerTitle": "Device connected",
+  "notify.peerBody": "%1 connected via %2"
+}
