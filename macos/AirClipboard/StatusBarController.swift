@@ -86,9 +86,14 @@ final class StatusBarController: NSObject {
 
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
-        let symbolName = model.paused ? "paperclip.badge.ellipsis" : "paperclip"
-        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "AirClipboard")
+        let assetName = model.paused ? "MenuBarIconPaused" : "MenuBarIcon"
+        let image = NSImage(named: assetName)
+            ?? NSImage(
+                systemSymbolName: model.paused ? "paperclip.badge.ellipsis" : "paperclip",
+                accessibilityDescription: "AirClipboard"
+            )
         image?.isTemplate = true
+        image?.accessibilityDescription = "AirClipboard"
         button.image = image
 
         let disconnected = model.attachment != .attached
