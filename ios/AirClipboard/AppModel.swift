@@ -172,6 +172,11 @@ final class AppModel {
         probing = false
     }
 
+    func reportEmptyClipboard() {
+        lastResult = String(localized: "Clipboard is empty.")
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+
     func push(_ text: String) async {
         await run {
             let msg = try await AirClipboardService.push(text)

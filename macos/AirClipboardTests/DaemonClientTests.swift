@@ -34,6 +34,10 @@ final class DaemonClientTests: XCTestCase {
     func testHTTPErrorAndUnreachable() throws {
         let s = try FakeSocketServer { _, fd in FakeSocketServer.reply(fd, status: 409, body: "unpaired") }
         XCTAssertThrowsError(try DaemonClient(socketPath: s.path).push()) {
+            XCTAssertEqual($0 as? DaemonError, .serverError(409, "unpaired"))
+        }
+        let empty = try FakeSocketServer { _, fd in FakeSocketServer.reply(fd, status: 409, body: "") }
+        XCTAssertThrowsError(try DaemonClient(socketPath: empty.path).push()) {
             XCTAssertEqual($0 as? DaemonError, .http(409))
         }
         XCTAssertThrowsError(try DaemonClient(socketPath: "/tmp/ac-nonexistent.sock").status()) {

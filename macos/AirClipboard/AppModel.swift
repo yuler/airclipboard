@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
     @Published var broadcastNotice: String?
     @Published var isBusy = false
     @Published var launchAtLogin = false
+    var onBroadcastFeedback: ((BroadcastFeedback) -> Void)?
 
     private let client: DaemonClient
     private let launcher: DaemonLaunching
@@ -215,17 +216,53 @@ final class AppModel: ObservableObject {
     func pull() { perform { try $0.syncHistory() } }
     func write(_ item: RecentPayload) { let id = item.id; perform { try $0.writeRecent(id: id) } }
 
-    func broadcast() {
+    func broadcast(showHUD: Bool = false) {
+        if attachment != .attached {
+            if showHUD {
+                onBroadcastFeedback?(BroadcastFeedback(
+                    succeeded: false,
+                    title: String(localized: "Broadcast failed"),
+                    detail: String(localized: "Daemon is not running.")
+                ))
+            }
+            return
+        }
+        if let st = status, !st.paired {
+            if showHUD {
+                onBroadcastFeedback?(BroadcastFeedback(
+                    succeeded: false,
+                    title: String(localized: "Broadcast failed"),
+                    detail: String(localized: "Not paired to a group.")
+                ))
+            }
+            return
+        }
         let c = client
         Task {
-            let ok: Bool = await Task.detached { (try? c.push()) != nil }.value
+            let result: Result<Void, Error> = await Task.detached {
+                Result { try c.push() }
+            }.value
             await refresh()
-            if ok {
+            switch result {
+            case .success:
                 let group = status?.activeGroupName ?? String(localized: "Group")
-                broadcastNotice = String(localized: "Broadcast to \(group)")
+                let message = String(localized: "Broadcast to \(group)")
+                broadcastNotice = message
+                if showHUD {
+                    onBroadcastFeedback?(BroadcastFeedback(succeeded: true, title: message))
+                }
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if broadcastNotice == String(localized: "Broadcast to \(group)") {
+                if broadcastNotice == message {
                     broadcastNotice = nil
+                }
+            case .failure(let err):
+                let detail = Self.broadcastErrorMessage(err)
+                if showHUD {
+                    onBroadcastFeedback?(BroadcastFeedback(
+                        succeeded: false,
+                        title: String(localized: "Broadcast failed"),
+                        detail: detail
+                    ))
                 }
             }
         }
@@ -538,6 +575,19 @@ final class AppModel: ObservableObject {
     }
 
     func quit() { NSApplication.shared.terminate(nil) }
+
+    static func broadcastErrorMessage(_ err: Error) -> String {
+        if case DaemonError.serverError(_, let raw) = err {
+            let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if normalized.contains("clipboard is empty") {
+                return String(localized: "Clipboard is empty.")
+            }
+            if normalized.contains("not paired") || normalized.contains("unpaired") {
+                return String(localized: "Not paired to a group.")
+            }
+        }
+        return errorMessage(err)
+    }
 
     private static func errorMessage(_ err: Error) -> String {
         switch err {
