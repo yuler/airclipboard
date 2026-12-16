@@ -10,6 +10,16 @@ Native [Omarchy](https://omarchy.org/) Shell (Quickshell) bar widget for `aircli
 
 ## Install
 
+1. Run the mise dev setup task (symlinks the plugin, enables it in the bar, rescans Omarchy Shell, and runs preflight checks):
+
+   ```bash
+   mise run plugin:omarchy:dev
+   ```
+
+   Other helper tasks: `plugin:omarchy:link`, `plugin:omarchy:unlink`, `plugin:omarchy:reload` (or `mise run plugin:omarchy:reload -- --restart`), and `plugin:omarchy:check`.
+
+Or install manually:
+
 1. Symlink the plugin into your Omarchy plugins directory:
 
    ```bash

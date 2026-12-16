@@ -187,3 +187,25 @@ run = "open AirClipboard.xcodeproj"
 description = "Remove iOS build artifacts and generated Xcode project"
 dir = "ios"
 run = "rm -rf .build AirClipboard.xcodeproj AirClipboardKit/.build"
+
+# ── Omarchy Plugin (QML / Quickshell) ─────────────────────────────────────────
+
+[tasks."plugin:omarchy:dev"]
+description = "Link Omarchy plugin, enable in bar, rescan shell, and run preflight checks"
+run = "./scripts/omarchy-plugin.sh dev"
+
+[tasks."plugin:omarchy:link"]
+description = "Symlink plugins/omarchy into ~/.config/omarchy/plugins/airclipboard and rescan"
+run = "./scripts/omarchy-plugin.sh link"
+
+[tasks."plugin:omarchy:unlink"]
+description = "Disable Omarchy plugin, remove its symlink, and rescan"
+run = "./scripts/omarchy-plugin.sh unlink"
+
+[tasks."plugin:omarchy:reload"]
+description = "Rescan Omarchy Shell plugins (pass -- --restart for a full shell restart)"
+run = "./scripts/omarchy-plugin.sh reload"
+
+[tasks."plugin:omarchy:check"]
+description = "Validate Omarchy plugin manifest, i18n JSON, Python bridge, and QML lint"
+run = "./scripts/omarchy-plugin.sh check"
