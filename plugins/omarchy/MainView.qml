@@ -137,14 +137,13 @@ Column {
         }
       }
 
-      Button {
-        text: "×"
+      IconButton {
+        iconName: "x"
+        iconSize: Style.space(12)
         foreground: root.foreground
         accent: root.accent
-        fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
-        verticalPadding: Style.space(3)
+        horizontalPadding: Style.space(5)
+        verticalPadding: Style.space(4)
         onClicked: if (daemon) daemon.dismissSkipWarning()
       }
     }
@@ -174,14 +173,11 @@ Column {
         radius: Style.cornerRadius > 0 ? width / 2 : 0
         color: root.alpha(root.accent, 0.22)
 
-        Text {
+        SvgIcon {
           anchors.centerIn: parent
-          textFormat: Text.PlainText
-          text: "↗"
+          name: "arrow-up-right"
+          size: Style.space(14)
           color: root.accent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: true
         }
       }
 
@@ -475,14 +471,13 @@ Column {
                 }
               }
 
-              Button {
-                text: "×"
+              IconButton {
+                iconName: "x"
+                iconSize: Style.space(12)
                 foreground: root.dim
                 accent: root.urgent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                horizontalPadding: Style.space(6)
-                verticalPadding: Style.space(3)
+                horizontalPadding: Style.space(5)
+                verticalPadding: Style.space(4)
                 z: 2
                 onClicked: if (daemon && modelData.id) daemon.deleteRecent(modelData.id)
               }
@@ -512,8 +507,10 @@ Column {
     width: parent.width
     spacing: Style.space(8)
 
-    Button {
+    IconButton {
       Layout.fillWidth: true
+      iconName: "qrcode"
+      iconSize: Style.space(13)
       text: root.t("action.inviteQr")
       bordered: true
       foreground: root.foreground
@@ -522,8 +519,10 @@ Column {
       onClicked: root.openPair()
     }
 
-    Button {
+    IconButton {
       Layout.fillWidth: true
+      iconName: "link"
+      iconSize: Style.space(13)
       text: (daemon && daemon.guestActive) ? root.t("action.guestActive") : root.t("action.guest")
       bordered: true
       active: daemon !== null && daemon.guestActive

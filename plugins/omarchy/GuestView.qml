@@ -81,8 +81,10 @@ Column {
       font.bold: true
     }
 
-    Button {
-      text: "← " + root.t("action.back")
+    IconButton {
+      iconName: "arrow-left"
+      iconSize: Style.space(12)
+      text: root.t("action.back")
       foreground: root.dim
       accent: root.accent
       fontFamily: root.fontFamily

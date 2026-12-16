@@ -205,13 +205,11 @@ Panel {
                   Layout.maximumWidth: Style.space(110)
                 }
 
-                Text {
+                SvgIcon {
                   visible: daemon !== null && daemon.daemonConnected && daemon.paired
-                  textFormat: Text.PlainText
-                  text: root.groupMenuOpen ? "▴" : "▾"
+                  name: root.groupMenuOpen ? "chevron-up" : "chevron-down"
+                  size: Style.space(12)
                   color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
                 }
               }
 
@@ -251,31 +249,29 @@ Panel {
             Item { Layout.fillWidth: true }
 
             // Pause / Resume compact button
-            Button {
+            IconButton {
               visible: daemon !== null && daemon.daemonConnected && daemon.paired
-              text: (daemon && daemon.paused) ? "▶" : "⏸"
+              iconName: (daemon && daemon.paused) ? "play" : "pause"
+              iconSize: Style.space(13)
               bordered: true
               active: daemon !== null && daemon.paused
               foreground: root.foreground
               accent: root.accent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(7)
-              verticalPadding: Style.space(4)
+              horizontalPadding: Style.space(6)
+              verticalPadding: Style.space(5)
               onClicked: if (daemon) daemon.togglePause()
             }
 
             // Settings button (gear)
-            Button {
-              text: "⚙"
+            IconButton {
+              iconName: "settings"
+              iconSize: Style.space(13)
               bordered: true
               active: root.screen === "settings"
               foreground: root.foreground
               accent: root.accent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(7)
-              verticalPadding: Style.space(4)
+              horizontalPadding: Style.space(6)
+              verticalPadding: Style.space(5)
               onClicked: {
                 if (root.screen === "settings") {
                   root.screen = "main"

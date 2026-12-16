@@ -64,8 +64,10 @@ Column {
     width: parent.width
     spacing: Style.space(8)
 
-    Button {
-      text: "← " + root.t("action.back")
+    IconButton {
+      iconName: "arrow-left"
+      iconSize: Style.space(12)
+      text: root.t("action.back")
       bordered: true
       foreground: root.foreground
       accent: root.accent

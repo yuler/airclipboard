@@ -27,8 +27,8 @@
   "hero.daemonStopped": "服务已停止",
   "hero.notPaired": "未配对",
 
-  "action.resume": "▶ 恢复",
-  "action.pause": "⏸ 暂停",
+  "action.resume": "恢复",
+  "action.pause": "暂停",
   "action.startDaemon": "启动后台服务",
   "action.push": "推送",
   "action.pull": "拉取",

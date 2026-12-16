@@ -65,14 +65,17 @@ BorderSurface {
           anchors.rightMargin: Style.space(8)
           spacing: Style.space(6)
 
-          Text {
-            textFormat: Text.PlainText
-            text: modelData.active ? "✓" : " "
-            color: root.accent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            font.bold: true
-            Layout.preferredWidth: Style.space(12)
+          Item {
+            Layout.preferredWidth: Style.space(13)
+            Layout.preferredHeight: Style.space(13)
+
+            SvgIcon {
+              visible: modelData.active === true
+              anchors.centerIn: parent
+              name: "check"
+              size: Style.space(12)
+              color: root.accent
+            }
           }
 
           Text {
@@ -174,9 +177,11 @@ BorderSurface {
       width: parent.width
       spacing: Style.space(6)
 
-      Button {
+      IconButton {
         Layout.fillWidth: true
-        text: "+ " + root.t("group.new")
+        iconName: "plus"
+        iconSize: Style.space(12)
+        text: root.t("group.new")
         bordered: true
         foreground: root.foreground
         accent: root.accent
@@ -188,8 +193,10 @@ BorderSurface {
         }
       }
 
-      Button {
+      IconButton {
         Layout.fillWidth: true
+        iconName: "qrcode"
+        iconSize: Style.space(12)
         text: root.t("group.inviteJoinQr")
         bordered: true
         foreground: root.foreground

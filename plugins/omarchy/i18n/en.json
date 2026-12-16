@@ -27,8 +27,8 @@
   "hero.daemonStopped": "Daemon stopped",
   "hero.notPaired": "Not paired",
 
-  "action.resume": "▶ Resume",
-  "action.pause": "⏸ Pause",
+  "action.resume": "Resume",
+  "action.pause": "Pause",
   "action.startDaemon": "Start Daemon",
   "action.push": "Push",
   "action.pull": "Pull",
