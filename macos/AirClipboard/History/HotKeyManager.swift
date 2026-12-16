@@ -94,6 +94,31 @@ struct HotKeyShortcut: Codable, Equatable {
     }
 }
 
+/// Injectable registration backend so HotKeyManager can be unit-tested without touching Carbon.
+struct HotKeyRegistrationBackend {
+    var register: (UInt32, UInt32, UInt32) -> (OSStatus, EventHotKeyRef?)
+    var unregister: (EventHotKeyRef) -> Void
+
+    static let carbon = HotKeyRegistrationBackend(
+        register: { keyCode, modifiers, idValue in
+            let id = EventHotKeyID(signature: HotKeyManager.hotKeySignature, id: idValue)
+            var ref: EventHotKeyRef?
+            let status = RegisterEventHotKey(
+                keyCode,
+                modifiers,
+                id,
+                GetApplicationEventTarget(),
+                0,
+                &ref
+            )
+            return (status, ref)
+        },
+        unregister: { ref in
+            UnregisterEventHotKey(ref)
+        }
+    )
+}
+
 /// Registers a global hotkey using Carbon RegisterEventHotKey (requires no Accessibility permission).
 @MainActor
 final class HotKeyManager: ObservableObject {
@@ -101,30 +126,36 @@ final class HotKeyManager: ObservableObject {
     static let enabledKey = "airclipboard.hotkey.enabled"
     static let broadcastShortcutKey = "airclipboard.hotkey.broadcastShortcut"
     static let broadcastEnabledKey = "airclipboard.hotkey.broadcastEnabled"
-    private static let hotKeySignature: OSType = 0x4143484B // 'ACHK'
-    private static let hotKeyID: UInt32 = 1
-    private static let broadcastHotKeyID: UInt32 = 2
+    fileprivate static let hotKeySignature: OSType = 0x4143484B // 'ACHK'
+    static let hotKeyID: UInt32 = 1
+    static let broadcastHotKeyID: UInt32 = 2
 
     @Published private(set) var shortcut: HotKeyShortcut
     @Published private(set) var isEnabled: Bool
     @Published private(set) var broadcastShortcut: HotKeyShortcut
     @Published private(set) var isBroadcastEnabled: Bool
+    @Published private(set) var shortcutRegistrationError: String?
+    @Published private(set) var broadcastRegistrationError: String?
 
     var onTrigger: (() -> Void)?
     var onBroadcastTrigger: (() -> Void)?
 
     private let userDefaults: UserDefaults
     private let shouldRegisterSystemHotKey: Bool
+    private let backend: HotKeyRegistrationBackend
+    private var isSuspended = false
     private var hotKeyRef: EventHotKeyRef?
     private var broadcastHotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
 
     init(
         userDefaults: UserDefaults = .standard,
-        registerSystemHotKey: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        registerSystemHotKey: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+        backend: HotKeyRegistrationBackend = .carbon
     ) {
         self.userDefaults = userDefaults
         self.shouldRegisterSystemHotKey = registerSystemHotKey
+        self.backend = backend
 
         if let data = userDefaults.data(forKey: Self.shortcutKey),
            let decoded = try? JSONDecoder().decode(HotKeyShortcut.self, from: data) {
@@ -154,21 +185,16 @@ final class HotKeyManager: ObservableObject {
 
         if registerSystemHotKey {
             installHandler()
-            if isEnabled {
-                registerCurrentHotKey()
-            }
-            if isBroadcastEnabled {
-                registerBroadcastHotKey()
-            }
+            reregisterAll()
         }
     }
 
     deinit {
         if let ref = hotKeyRef {
-            UnregisterEventHotKey(ref)
+            backend.unregister(ref)
         }
         if let ref = broadcastHotKeyRef {
-            UnregisterEventHotKey(ref)
+            backend.unregister(ref)
         }
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
@@ -180,7 +206,7 @@ final class HotKeyManager: ObservableObject {
         if let data = try? JSONEncoder().encode(newShortcut) {
             userDefaults.set(data, forKey: Self.shortcutKey)
         }
-        reregisterIfNeeded()
+        reregisterAll()
     }
 
     func resetToDefault() {
@@ -190,7 +216,7 @@ final class HotKeyManager: ObservableObject {
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
         userDefaults.set(enabled, forKey: Self.enabledKey)
-        reregisterIfNeeded()
+        reregisterAll()
     }
 
     func updateBroadcastShortcut(_ newShortcut: HotKeyShortcut) {
@@ -198,7 +224,7 @@ final class HotKeyManager: ObservableObject {
         if let data = try? JSONEncoder().encode(newShortcut) {
             userDefaults.set(data, forKey: Self.broadcastShortcutKey)
         }
-        reregisterBroadcastIfNeeded()
+        reregisterAll()
     }
 
     func resetBroadcastToDefault() {
@@ -208,25 +234,74 @@ final class HotKeyManager: ObservableObject {
     func setBroadcastEnabled(_ enabled: Bool) {
         isBroadcastEnabled = enabled
         userDefaults.set(enabled, forKey: Self.broadcastEnabledKey)
-        reregisterBroadcastIfNeeded()
+        reregisterAll()
     }
 
-    private func reregisterIfNeeded() {
+    /// Temporarily unregisters active hotkeys while the user is recording a new shortcut.
+    func setSuspended(_ suspended: Bool) {
+        guard isSuspended != suspended else { return }
+        isSuspended = suspended
         guard shouldRegisterSystemHotKey else { return }
-        unregisterCurrentHotKey()
-        if isEnabled {
-            registerCurrentHotKey()
+        if suspended {
+            unregisterAll()
+        } else {
+            reregisterAll()
         }
     }
 
-    private func reregisterBroadcastIfNeeded() {
-        guard shouldRegisterSystemHotKey else { return }
+    private func unregisterAll() {
+        if let ref = hotKeyRef {
+            backend.unregister(ref)
+            hotKeyRef = nil
+        }
         if let ref = broadcastHotKeyRef {
-            UnregisterEventHotKey(ref)
+            backend.unregister(ref)
             broadcastHotKeyRef = nil
         }
+    }
+
+    private func reregisterAll() {
+        guard shouldRegisterSystemHotKey else {
+            shortcutRegistrationError = nil
+            broadcastRegistrationError = nil
+            return
+        }
+        unregisterAll()
+        guard !isSuspended else { return }
+
+        shortcutRegistrationError = nil
+        broadcastRegistrationError = nil
+
+        if isEnabled {
+            let (status, ref) = backend.register(shortcut.keyCode, shortcut.carbonModifiers, Self.hotKeyID)
+            if status == noErr {
+                hotKeyRef = ref
+            } else {
+                shortcutRegistrationError = String(
+                    localized: "\(shortcut.displayString) is already in use by macOS or another app."
+                )
+            }
+        }
+
         if isBroadcastEnabled {
-            registerBroadcastHotKey()
+            if isEnabled && broadcastShortcut == shortcut {
+                broadcastRegistrationError = String(
+                    localized: "\(broadcastShortcut.displayString) conflicts with the History Panel shortcut."
+                )
+                return
+            }
+            let (status, ref) = backend.register(
+                broadcastShortcut.keyCode,
+                broadcastShortcut.carbonModifiers,
+                Self.broadcastHotKeyID
+            )
+            if status == noErr {
+                broadcastHotKeyRef = ref
+            } else {
+                broadcastRegistrationError = String(
+                    localized: "\(broadcastShortcut.displayString) is already in use by macOS or another app."
+                )
+            }
         }
     }
 
@@ -269,44 +344,5 @@ final class HotKeyManager: ObservableObject {
             selfPtr,
             &eventHandlerRef
         )
-    }
-
-    private func registerCurrentHotKey() {
-        let id = EventHotKeyID(signature: Self.hotKeySignature, id: Self.hotKeyID)
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(
-            shortcut.keyCode,
-            shortcut.carbonModifiers,
-            id,
-            GetApplicationEventTarget(),
-            0,
-            &ref
-        )
-        if status == noErr {
-            hotKeyRef = ref
-        }
-    }
-
-    private func registerBroadcastHotKey() {
-        let id = EventHotKeyID(signature: Self.hotKeySignature, id: Self.broadcastHotKeyID)
-        var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(
-            broadcastShortcut.keyCode,
-            broadcastShortcut.carbonModifiers,
-            id,
-            GetApplicationEventTarget(),
-            0,
-            &ref
-        )
-        if status == noErr {
-            broadcastHotKeyRef = ref
-        }
-    }
-
-    private func unregisterCurrentHotKey() {
-        if let ref = hotKeyRef {
-            UnregisterEventHotKey(ref)
-            hotKeyRef = nil
-        }
     }
 }

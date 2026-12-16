@@ -87,13 +87,20 @@ struct SettingsView: View {
                     HotKeyRecorderButton(
                         shortcut: hotKey.broadcastShortcut,
                         isEnabled: hotKey.isBroadcastEnabled,
-                        onRecord: { hotKey.updateBroadcastShortcut($0) }
+                        onRecord: { hotKey.updateBroadcastShortcut($0) },
+                        onRecordingChanged: { hotKey.setSuspended($0) }
                     )
                     Button("Reset") {
                         hotKey.resetBroadcastToDefault()
                     }
                     .controlSize(.small)
                     .disabled(!hotKey.isBroadcastEnabled || hotKey.broadcastShortcut == .defaultBroadcastShortcut)
+                }
+
+                if hotKey.isBroadcastEnabled, let error = hotKey.broadcastRegistrationError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
 
                 Toggle(
@@ -110,13 +117,20 @@ struct SettingsView: View {
                     HotKeyRecorderButton(
                         shortcut: hotKey.shortcut,
                         isEnabled: hotKey.isEnabled,
-                        onRecord: { hotKey.updateShortcut($0) }
+                        onRecord: { hotKey.updateShortcut($0) },
+                        onRecordingChanged: { hotKey.setSuspended($0) }
                     )
                     Button("Reset") {
                         hotKey.resetToDefault()
                     }
                     .controlSize(.small)
                     .disabled(!hotKey.isEnabled || hotKey.shortcut == .defaultShortcut)
+                }
+
+                if hotKey.isEnabled, let error = hotKey.shortcutRegistrationError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
 
                 if let st = model.status, st.paired {

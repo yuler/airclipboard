@@ -2,132 +2,22 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
-    "AirClipboard": {
+    "%@ conflicts with the History Panel shortcut.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AirClipboard"
+            "value": "%@ 与历史面板快捷键冲突。"
           }
         }
       }
     },
-    "Allow AirClipboard in System Settings › General › Login Items.": {
+    "%@ is already in use by macOS or another app.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请在“系统设置 › 通用 › 登录项”中允许 AirClipboard。"
-          }
-        }
-      }
-    },
-    "Check for updates automatically": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动检查更新"
-          }
-        }
-      }
-    },
-    "Check for Updates…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检查更新…"
-          }
-        }
-      }
-    },
-    "The AirClipboard daemon did not start.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirClipboard 守护进程未能启动。"
-          }
-        }
-      }
-    },
-    "another device": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "另一台设备"
-          }
-        }
-      }
-    },
-    "From %@ via %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "来自 %@，经 %@"
-          }
-        }
-      }
-    },
-    "Clipboard received": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收到剪贴板"
-          }
-        }
-      }
-    },
-    "LAN Direct": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "局域网直连"
-          }
-        }
-      }
-    },
-    "Relay": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中继"
-          }
-        }
-      }
-    },
-    "Direct + Relay": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "直连 + 中继"
-          }
-        }
-      }
-    },
-    "Guest": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "访客"
-          }
-        }
-      }
-    },
-    "Idle": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "空闲"
+            "value": "%@ 已被 macOS 或其他应用占用。"
           }
         }
       }
@@ -142,592 +32,22 @@
         }
       }
     },
-    "Replace with bundled daemon": {
+    "Accessibility permission is needed for auto-paste (copy-only works without it).": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "替换为内置守护进程"
+            "value": "自动粘贴需要辅助功能权限（未授权时仍可仅复制）。"
           }
         }
       }
     },
-    "Retry": {
+    "AirClipboard": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "重试"
-          }
-        }
-      }
-    },
-    "This device is not paired yet.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备尚未配对。"
-          }
-        }
-      }
-    },
-    "Offline": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "离线"
-          }
-        }
-      }
-    },
-    "Update available: %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "有可用更新:%@"
-          }
-        }
-      }
-    },
-    "▶ Resume": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "▶ 恢复"
-          }
-        }
-      }
-    },
-    "⏸ Pause": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⏸ 暂停"
-          }
-        }
-      }
-    },
-    "Current · from %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前 · 来自 %@"
-          }
-        }
-      }
-    },
-    "Current clipboard": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前剪贴板"
-          }
-        }
-      }
-    },
-    "Nothing yet": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂无内容"
-          }
-        }
-      }
-    },
-    "↑ Push": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "↑ 推送"
-          }
-        }
-      }
-    },
-    "↓ Pull": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "↓ 拉取"
-          }
-        }
-      }
-    },
-    "Recent payloads (memory only)": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最近内容（仅存内存）"
-          }
-        }
-      }
-    },
-    "Quit AirClipboard": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "退出 AirClipboard"
-          }
-        }
-      }
-    },
-    "Stop Syncing & Quit": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "停止同步并退出"
-          }
-        }
-      }
-    },
-    "Paused": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已暂停"
-          }
-        }
-      }
-    },
-    "Settings": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设置"
-          }
-        }
-      }
-    },
-    "← Back": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "← 返回"
-          }
-        }
-      }
-    },
-    "Pair": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配对设备"
-          }
-        }
-      }
-    },
-    "Guest (Active)": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "访客（进行中）"
-          }
-        }
-      }
-    },
-    "Pair New Device": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配对新设备"
-          }
-        }
-      }
-    },
-    "Contains your Master Secret. Only scan with your own devices. Use Guest Share for others.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "含 Master Secret，仅限本人设备扫描。给他人请使用「临时访客分享」。"
-          }
-        }
-      }
-    },
-    "Copy Pairing URI": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制 Pairing URI"
-          }
-        }
-      }
-    },
-    "Copied": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已复制"
-          }
-        }
-      }
-    },
-    "Reset Key": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置密钥"
-          }
-        }
-      }
-    },
-    "Reset Master Secret?": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置 Master Secret？"
-          }
-        }
-      }
-    },
-    "All other devices will stop syncing until re-paired.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重置后所有其他设备将停止同步，需重新配对。"
-          }
-        }
-      }
-    },
-    "Cancel": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消"
-          }
-        }
-      }
-    },
-    "Create New Channel": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "创建新通道"
-          }
-        }
-      }
-    },
-    "or": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "或"
-          }
-        }
-      }
-    },
-    "Paste a Pairing URI from another device": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴来自其他设备的 Pairing URI"
-          }
-        }
-      }
-    },
-    "Pair with URI": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 URI 配对"
-          }
-        }
-      }
-    },
-    "Enter a Pairing URI.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请输入 Pairing URI。"
-          }
-        }
-      }
-    },
-    "Invalid Pairing URI.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无效的 Pairing URI。"
-          }
-        }
-      }
-    },
-    "Guest Share": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "临时访客分享"
-          }
-        }
-      }
-    },
-    "Write-Only": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "对方发给我"
-          }
-        }
-      }
-    },
-    "Read-Once": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "发给对方看（阅后即焚）"
-          }
-        }
-      }
-    },
-    "Expired": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已过期"
-          }
-        }
-      }
-    },
-    "Expires in %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩余 %@"
-          }
-        }
-      }
-    },
-    "Listening for guest payload…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已订阅临时通道 · 等待访客发送…"
-          }
-        }
-      }
-    },
-    "Ready to be read once (burns on read).": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已就绪 · 被读取一次后立即销毁。"
-          }
-        }
-      }
-    },
-    "Copy Link": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制链接"
-          }
-        }
-      }
-    },
-    "Close": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭"
-          }
-        }
-      }
-    },
-    "Let someone send text to your clipboard via browser. Expires in 10 minutes.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "让他人通过浏览器发送纯文本到你的剪贴板，10 分钟后自动过期。"
-          }
-        }
-      }
-    },
-    "Share your current clipboard once via browser. Burns immediately after reading.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过浏览器一次性分享当前剪贴板内容，读取后立即销毁。"
-          }
-        }
-      }
-    },
-    "Create Guest Link": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "生成访客链接"
-          }
-        }
-      }
-    },
-    "Sensitive clipboard skipped": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已跳过敏感剪贴板"
-          }
-        }
-      }
-    },
-    "Concealed pasteboard content was not uploaded.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检测到敏感剪贴板内容，未加密上传。"
-          }
-        }
-      }
-    },
-    "Exceeds 64 KB text limit": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "超出 64 KB 文本上限"
-          }
-        }
-      }
-    },
-    "Copied text (%lld KB) was skipped from auto-sync.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刚复制的文本为 %lld KB，已跳过自动同步。"
-          }
-        }
-      }
-    },
-    "Copied text exceeded 64 KB and was skipped from auto-sync.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刚复制的文本超出 64 KB，已跳过自动同步。"
-          }
-        }
-      }
-    },
-    "Clipboard entry skipped": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已跳过剪贴板条目"
-          }
-        }
-      }
-    },
-    "Dismiss": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭提示"
-          }
-        }
-      }
-    },
-    "Launch at login": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "登录时启动"
-          }
-        }
-      }
-    },
-    "Device": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设备"
-          }
-        }
-      }
-    },
-    "Daemon": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "守护进程"
-          }
-        }
-      }
-    },
-    "Cannot reach the AirClipboard daemon.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法连接到 AirClipboard 守护进程。"
-          }
-        }
-      }
-    },
-    "Daemon returned HTTP %lld.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "守护进程返回 HTTP %lld。"
-          }
-        }
-      }
-    },
-    "Unexpected response from daemon.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "守护进程返回了意外的响应。"
+            "value": "AirClipboard"
           }
         }
       }
@@ -762,12 +82,22 @@
         }
       }
     },
-    "Accessibility permission is needed for auto-paste (copy-only works without it).": {
+    "All other devices will stop syncing until re-paired.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动粘贴需要辅助功能权限（未授权时仍可仅复制）。"
+            "value": "重置后所有其他设备将停止同步，需重新配对。"
+          }
+        }
+      }
+    },
+    "Allow AirClipboard in System Settings › General › Login Items.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在“系统设置 › 通用 › 登录项”中允许 AirClipboard。"
           }
         }
       }
@@ -782,6 +112,16 @@
         }
       }
     },
+    "Broadcast failed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "广播失败"
+          }
+        }
+      }
+    },
     "Bundled AirClipboard daemon binary was not found.": {
       "localizations": {
         "zh-Hans": {
@@ -792,12 +132,52 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "Cannot reach the AirClipboard daemon.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到 AirClipboard 守护进程。"
+          }
+        }
+      }
+    },
     "Channel": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "频道"
+          }
+        }
+      }
+    },
+    "Check for Updates…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查更新…"
+          }
+        }
+      }
+    },
+    "Check for updates automatically": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动检查更新"
           }
         }
       }
@@ -822,6 +202,96 @@
         }
       }
     },
+    "Clipboard entry skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过剪贴板条目"
+          }
+        }
+      }
+    },
+    "Clipboard is empty.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板为空。"
+          }
+        }
+      }
+    },
+    "Clipboard received": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到剪贴板"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
+    "Concealed pasteboard content was not uploaded.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到敏感剪贴板内容，未加密上传。"
+          }
+        }
+      }
+    },
+    "Contains your Master Secret. Only scan with your own devices. Use Guest Share for others.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含 Master Secret，仅限本人设备扫描。给他人请使用「临时访客分享」。"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制"
+          }
+        }
+      }
+    },
+    "Copied text (%lld KB) was skipped from auto-sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚复制的文本为 %lld KB，已跳过自动同步。"
+          }
+        }
+      }
+    },
+    "Copied text exceeded 64 KB and was skipped from auto-sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚复制的文本超出 64 KB，已跳过自动同步。"
+          }
+        }
+      }
+    },
     "Copy": {
       "localizations": {
         "zh-Hans": {
@@ -832,12 +302,102 @@
         }
       }
     },
+    "Copy Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制链接"
+          }
+        }
+      }
+    },
+    "Copy Pairing URI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 Pairing URI"
+          }
+        }
+      }
+    },
     "Create Channel": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "创建频道"
+          }
+        }
+      }
+    },
+    "Create Guest Link": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成访客链接"
+          }
+        }
+      }
+    },
+    "Create New Channel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建新通道"
+          }
+        }
+      }
+    },
+    "Current clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前剪贴板"
+          }
+        }
+      }
+    },
+    "Current · from %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 · 来自 %@"
+          }
+        }
+      }
+    },
+    "Daemon": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "守护进程"
+          }
+        }
+      }
+    },
+    "Daemon is not running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台服务未运行。"
+          }
+        }
+      }
+    },
+    "Daemon returned HTTP %lld.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "守护进程返回 HTTP %lld。"
           }
         }
       }
@@ -892,12 +452,182 @@
         }
       }
     },
+    "Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备"
+          }
+        }
+      }
+    },
+    "Direct + Relay": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连 + 中继"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭提示"
+          }
+        }
+      }
+    },
+    "Enter a Pairing URI.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 Pairing URI。"
+          }
+        }
+      }
+    },
+    "Exceeds 64 KB text limit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超出 64 KB 文本上限"
+          }
+        }
+      }
+    },
+    "Expired": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已过期"
+          }
+        }
+      }
+    },
+    "Expires in %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩余 %@"
+          }
+        }
+      }
+    },
+    "From %@ via %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 %@，经 %@"
+          }
+        }
+      }
+    },
     "Global shortcut": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "全局快捷键"
+          }
+        }
+      }
+    },
+    "Guest": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访客"
+          }
+        }
+      }
+    },
+    "Guest (Active)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "访客（进行中）"
+          }
+        }
+      }
+    },
+    "Guest Share": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "临时访客分享"
+          }
+        }
+      }
+    },
+    "Idle": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空闲"
+          }
+        }
+      }
+    },
+    "Invalid Pairing URI.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效的 Pairing URI。"
+          }
+        }
+      }
+    },
+    "LAN Direct": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网直连"
+          }
+        }
+      }
+    },
+    "Launch at login": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时启动"
+          }
+        }
+      }
+    },
+    "Let someone send text to your clipboard via browser. Expires in 10 minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "让他人通过浏览器发送纯文本到你的剪贴板，10 分钟后自动过期。"
+          }
+        }
+      }
+    },
+    "Listening for guest payload…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已订阅临时通道 · 等待访客发送…"
           }
         }
       }
@@ -932,12 +662,82 @@
         }
       }
     },
+    "Not paired to a group.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未配对到任何群组。"
+          }
+        }
+      }
+    },
+    "Nothing yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无内容"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "打开系统设置"
+          }
+        }
+      }
+    },
+    "Pair": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对设备"
+          }
+        }
+      }
+    },
+    "Pair New Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对新设备"
+          }
+        }
+      }
+    },
+    "Pair with URI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 URI 配对"
+          }
+        }
+      }
+    },
+    "Paste a Pairing URI from another device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴来自其他设备的 Pairing URI"
           }
         }
       }
@@ -952,12 +752,72 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已暂停"
+          }
+        }
+      }
+    },
     "Press shortcut…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "请按下快捷键…"
+          }
+        }
+      }
+    },
+    "Quit AirClipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 AirClipboard"
+          }
+        }
+      }
+    },
+    "Read-Once": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发给对方看（阅后即焚）"
+          }
+        }
+      }
+    },
+    "Ready to be read once (burns on read).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪 · 被读取一次后立即销毁。"
+          }
+        }
+      }
+    },
+    "Recent payloads (memory only)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近内容（仅存内存）"
+          }
+        }
+      }
+    },
+    "Relay": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继"
           }
         }
       }
@@ -972,12 +832,42 @@
         }
       }
     },
+    "Replace with bundled daemon": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换为内置守护进程"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "重置"
+          }
+        }
+      }
+    },
+    "Reset Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置密钥"
+          }
+        }
+      }
+    },
+    "Reset Master Secret?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重置 Master Secret？"
           }
         }
       }
@@ -1002,6 +892,16 @@
         }
       }
     },
+    "Retry": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
     "Saved items: %lld": {
       "localizations": {
         "zh-Hans": {
@@ -1022,12 +922,42 @@
         }
       }
     },
+    "Sensitive clipboard skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过敏感剪贴板"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置"
+          }
+        }
+      }
+    },
     "Settings…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "设置…"
+          }
+        }
+      }
+    },
+    "Share your current clipboard once via browser. Burns immediately after reading.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过浏览器一次性分享当前剪贴板内容，读取后立即销毁。"
           }
         }
       }
@@ -1082,12 +1012,62 @@
         }
       }
     },
+    "Stop Syncing & Quit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止同步并退出"
+          }
+        }
+      }
+    },
+    "The AirClipboard daemon did not start.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirClipboard 守护进程未能启动。"
+          }
+        }
+      }
+    },
     "This device is not paired to a channel yet. Create a channel to configure LAN Direct and Relay settings.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "此设备尚未加入频道。创建频道后即可配置局域网直连和中继设置。"
+          }
+        }
+      }
+    },
+    "This device is not paired yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备尚未配对。"
+          }
+        }
+      }
+    },
+    "Unexpected response from daemon.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "守护进程返回了意外的响应。"
+          }
+        }
+      }
+    },
+    "Update available: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有可用更新:%@"
           }
         }
       }
@@ -1122,12 +1102,92 @@
         }
       }
     },
+    "Write-Only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "对方发给我"
+          }
+        }
+      }
+    },
+    "another device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备"
+          }
+        }
+      }
+    },
+    "or": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或"
+          }
+        }
+      }
+    },
+    "← Back": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "← 返回"
+          }
+        }
+      }
+    },
+    "↑ Push": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ 推送"
+          }
+        }
+      }
+    },
     "↑↓ Navigate · ⏎ Paste/Copy · Esc Close": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "↑↓ 选择 · ⏎ 粘贴/复制 · Esc 关闭"
+          }
+        }
+      }
+    },
+    "↓ Pull": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↓ 拉取"
+          }
+        }
+      }
+    },
+    "⏸ Pause": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⏸ 暂停"
+          }
+        }
+      }
+    },
+    "▶ Resume": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "▶ 恢复"
           }
         }
       }

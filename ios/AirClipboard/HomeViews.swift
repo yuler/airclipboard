@@ -7,16 +7,23 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var scanning = false
+    @State private var pendingBroadcast: PendingBroadcast?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    // PasteButton reads the clipboard without the paste prompt.
+                    // PasteButton reads the clipboard without the paste prompt, then shows a read-only confirmation sheet.
                     LabeledContent {
                         PasteButton(payloadType: String.self) { strings in
                             let text = strings.first ?? ""
-                            Task { @MainActor in await model.push(text) }
+                            Task { @MainActor in
+                                if text.isEmpty {
+                                    model.reportEmptyClipboard()
+                                } else {
+                                    pendingBroadcast = PendingBroadcast(text: text)
+                                }
+                            }
                         }
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.capsule)
@@ -110,6 +117,21 @@ struct HomeView: View {
                     scanning = false
                     model.submitPairing(raw)
                 }
+            }
+            .sheet(item: $pendingBroadcast) { draft in
+                BroadcastConfirmSheet(
+                    text: draft.text,
+                    targetName: pairing.displayName,
+                    isBusy: model.busy,
+                    onConfirm: {
+                        let text = draft.text
+                        pendingBroadcast = nil
+                        Task { @MainActor in await model.push(text) }
+                    },
+                    onCancel: {
+                        pendingBroadcast = nil
+                    }
+                )
             }
         }
     }

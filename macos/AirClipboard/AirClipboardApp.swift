@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusBarController: StatusBarController?
     private var historyPanelController: HistoryPanelController?
+    private var broadcastHUDController: BroadcastHUDController?
     private var settingsWindow: NSWindow?
 
     override init() {
@@ -36,12 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.historyPanelController = panelController
 
+        let hudController = BroadcastHUDController()
+        self.broadcastHUDController = hudController
+        model.onBroadcastFeedback = { [weak self] feedback in
+            self?.broadcastHUDController?.show(feedback)
+        }
+
         hotKey.onTrigger = { [weak self] in
             self?.statusBarController?.closePopover()
             self?.historyPanelController?.toggle()
         }
         hotKey.onBroadcastTrigger = { [weak self] in
-            self?.model.broadcast()
+            self?.model.broadcast(showHUD: true)
         }
 
         statusBarController = StatusBarController(

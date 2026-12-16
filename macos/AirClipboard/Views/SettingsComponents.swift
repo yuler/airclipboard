@@ -77,6 +77,7 @@ struct HotKeyRecorderButton: View {
     let shortcut: HotKeyShortcut
     let isEnabled: Bool
     let onRecord: (HotKeyShortcut) -> Void
+    var onRecordingChanged: ((Bool) -> Void)? = nil
 
     @State private var isRecording = false
     @State private var monitor: Any?
@@ -101,6 +102,7 @@ struct HotKeyRecorderButton: View {
 
     private func startRecording() {
         isRecording = true
+        onRecordingChanged?(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if Int(event.keyCode) == kVK_Escape {
                 stopRecording()
@@ -121,10 +123,14 @@ struct HotKeyRecorderButton: View {
     }
 
     private func stopRecording() {
+        let wasRecording = isRecording
         isRecording = false
         if let monitor {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
+        }
+        if wasRecording {
+            onRecordingChanged?(false)
         }
     }
 }

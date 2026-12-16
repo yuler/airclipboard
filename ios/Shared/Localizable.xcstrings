@@ -11,6 +11,16 @@
         }
       }
     },
+    "%lld chars · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 字符 · %@"
+          }
+        }
+      }
+    },
     "%lld ms": {
       "localizations": {
         "zh-Hans": {
@@ -77,6 +87,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开时自动读取剪贴板"
+          }
+        }
+      }
+    },
+    "Broadcast": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "广播"
           }
         }
       }
@@ -167,6 +187,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "剪贴板历史"
+          }
+        }
+      }
+    },
+    "Clipboard is empty.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板为空。"
+          }
+        }
+      }
+    },
+    "Confirm Broadcast": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认广播"
           }
         }
       }
@@ -797,6 +837,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "文本"
+          }
+        }
+      }
+    },
+    "Text exceeds the 64 KiB broadcast limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文本超过 64 KiB 广播上限。"
           }
         }
       }

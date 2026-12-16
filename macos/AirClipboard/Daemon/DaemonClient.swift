@@ -54,7 +54,17 @@ struct DaemonClient: Sendable {
     func pause() throws { _ = try call("POST", "/pause") }
     func resume() throws { _ = try call("POST", "/resume") }
     /// Empty text pushes the system clipboard.
-    func push(text: String = "") throws { _ = try call("POST", "/push", json: ["text": text]) }
+    func push(text: String = "") throws {
+        let body = try JSONSerialization.data(withJSONObject: ["text": text], options: [.withoutEscapingSlashes])
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/push", body: body)
+        guard (200..<300).contains(res.status) else {
+            let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !msg.isEmpty {
+                throw DaemonError.serverError(res.status, msg)
+            }
+            throw DaemonError.http(res.status)
+        }
+    }
     func pull() throws { _ = try call("POST", "/pull") }
     func writeRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
