@@ -26,6 +26,12 @@ Item {
   property string pairingError: ""
   property string guestError: ""
   property string actionError: ""
+  property string broadcastNotice: ""
+  property string configError: ""
+  property string configSavedNotice: ""
+  property bool systemdEnabled: false
+  property bool systemdBusy: false
+  property string systemdError: ""
   property bool busy: false
   property int nowSec: Math.floor(Date.now() / 1000)
 
@@ -34,6 +40,21 @@ Item {
   readonly property bool hasDirectError: Helpers.hasDirectError(status)
   readonly property bool guestActive: guests && guests.length > 0
   readonly property var connectedPeers: (status && Array.isArray(status.peers)) ? status.peers : []
+  readonly property var allGroups: (status && Array.isArray(status.groups)) ? status.groups : []
+  readonly property string activeGroupName: {
+    if (!status) return "Default"
+    if (status.group_name && String(status.group_name).trim() !== "") return String(status.group_name)
+    if (Array.isArray(status.groups)) {
+      for (var i = 0; i < status.groups.length; i++) {
+        if (status.groups[i] && status.groups[i].active && status.groups[i].name) {
+          return String(status.groups[i].name)
+        }
+      }
+    }
+    return "Default"
+  }
+  readonly property bool autoBroadcast: status !== null && status.auto_broadcast === true
+  readonly property bool autoWriteClipboard: status !== null && status.auto_write_clipboard === true
 
   readonly property bool notifyOnReceive: settings && settings.notifyOnReceive !== undefined ? settings.notifyOnReceive === true : true
   readonly property bool notifyOnPeer: settings && settings.notifyOnPeer !== undefined ? settings.notifyOnPeer === true : true
@@ -217,9 +238,90 @@ Item {
     })
   }
 
+  Timer {
+    id: broadcastNoticeTimer
+    interval: 2500
+    repeat: false
+    onTriggered: root.broadcastNotice = ""
+  }
+
+  Timer {
+    id: configNoticeTimer
+    interval: 2500
+    repeat: false
+    onTriggered: root.configSavedNotice = ""
+  }
+
+  Process {
+    id: systemdCheckProc
+    command: ["systemctl", "--user", "is-enabled", "airclipboard.service"]
+    running: false
+    onExited: function(exitCode, exitStatus) {
+      root.systemdEnabled = (exitCode === 0)
+      root.systemdBusy = false
+    }
+  }
+
+  Process {
+    id: systemdActionProc
+    running: false
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var msg = String(text || "").trim()
+        if (msg) root._lastSystemdStderr = msg
+      }
+    }
+    onExited: function(exitCode, exitStatus) {
+      if (exitCode !== 0) {
+        root.systemdError = root._lastSystemdStderr || "systemctl failed"
+      } else {
+        root.systemdError = ""
+      }
+      root._lastSystemdStderr = ""
+      root.refreshSystemdStatus()
+    }
+  }
+  property string _lastSystemdStderr: ""
+
+  function refreshSystemdStatus() {
+    if (systemdCheckProc.running) return
+    systemdCheckProc.running = true
+  }
+
+  function setSystemdEnabled(enabled) {
+    if (root.systemdBusy || systemdActionProc.running) return
+    root.systemdBusy = true
+    root.systemdError = ""
+    root._lastSystemdStderr = ""
+    if (enabled) {
+      var unitSrc = root.pluginDir + "/systemd/airclipboard.service"
+      systemdActionProc.command = [
+        "sh", "-c",
+        "mkdir -p \"$HOME/.config/systemd/user\" && " +
+        "if [ ! -f \"$HOME/.config/systemd/user/airclipboard.service\" ] && [ -f \"$1\" ]; then cp \"$1\" \"$HOME/.config/systemd/user/airclipboard.service\"; fi && " +
+        "systemctl --user daemon-reload && systemctl --user enable --now airclipboard.service",
+        "sh", unitSrc
+      ]
+    } else {
+      systemdActionProc.command = ["systemctl", "--user", "disable", "airclipboard.service"]
+    }
+    systemdActionProc.running = true
+  }
+
   function startDaemon() {
     root.actionError = ""
     Quickshell.execDetached(["sh", "-c", "exec airclipboard daemon >/dev/null 2>&1"])
+  }
+
+  function restartDaemon() {
+    root.actionError = ""
+    Quickshell.execDetached([
+      "sh", "-c",
+      "if systemctl --user is-active --quiet airclipboard.service 2>/dev/null; then " +
+      "systemctl --user restart airclipboard.service; " +
+      "else pkill -x airclipboard 2>/dev/null || true; sleep 0.2; exec airclipboard daemon >/dev/null 2>&1; fi"
+    ])
   }
 
   function togglePause() {
@@ -231,12 +333,24 @@ Item {
     })
   }
 
-  function pushClipboard() {
+  function broadcast() {
     root.actionError = ""
+    root.broadcastNotice = ""
     rpc("POST", "/push", {}, function(r) {
-      if (!r.ok) root.actionError = String(r.error || "push failed")
-      else root.refresh()
+      if (!r.ok) {
+        root.actionError = String(r.error || "broadcast failed")
+      } else {
+        root.broadcastNotice = root.strings
+          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+          : ("Sent to " + root.activeGroupName)
+        broadcastNoticeTimer.restart()
+        root.refresh()
+      }
     })
+  }
+
+  function pushClipboard() {
+    root.broadcast()
   }
 
   function pullClipboard() {
@@ -251,6 +365,67 @@ Item {
     root.actionError = ""
     rpc("POST", "/recent/" + encodeURIComponent(String(id)) + "/write", null, function(r) {
       if (!r.ok) root.actionError = String(r.error || "write failed")
+    })
+  }
+
+  function deleteRecent(id) {
+    root.actionError = ""
+    rpc("DELETE", "/recent/" + encodeURIComponent(String(id)), null, function(r) {
+      if (!r.ok) root.actionError = String(r.error || "delete failed")
+      else root.refresh()
+    })
+  }
+
+  function clearHistory() {
+    root.actionError = ""
+    rpc("DELETE", "/recent", null, function(r) {
+      if (!r.ok) root.actionError = String(r.error || "clear failed")
+      else root.refresh()
+    })
+  }
+
+  function switchGroup(id) {
+    if (!id) return
+    root.actionError = ""
+    rpc("POST", "/groups/" + encodeURIComponent(String(id)) + "/activate", null, function(r) {
+      if (r.ok) {
+        root.pairingURI = ""
+        root.refresh()
+      } else {
+        root.actionError = String(r.error || "switch group failed")
+      }
+    })
+  }
+
+  function createGroup(name, onDone) {
+    var trimmed = String(name || "").trim()
+    if (!trimmed) return
+    root.actionError = ""
+    rpc("POST", "/groups", { name: trimmed }, function(r) {
+      if (r.ok) {
+        root.pairingURI = ""
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      } else {
+        root.actionError = String(r.error || "create group failed")
+        if (typeof onDone === "function") onDone(false)
+      }
+    })
+  }
+
+  function updateConfig(patch, onDone) {
+    root.configError = ""
+    root.configSavedNotice = ""
+    rpc("POST", "/config", patch, function(r) {
+      if (r.ok && r.body) {
+        root.status = r.body
+        root.configSavedNotice = root.strings ? root.strings.t("settings.saved") : "Saved"
+        configNoticeTimer.restart()
+        if (typeof onDone === "function") onDone(true)
+      } else {
+        root.configError = String(r.error || "failed to update config")
+        if (typeof onDone === "function") onDone(false)
+      }
     })
   }
 

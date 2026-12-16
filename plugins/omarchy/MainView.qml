@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
@@ -16,10 +17,13 @@ Column {
   property color dim: Qt.darker(foreground, 1.45)
   property string fontFamily: Style.font.family
 
+  property bool confirmingClear: false
+
   signal openPair()
   signal openGuest()
+  signal openSettings(string tab)
 
-  spacing: Style.space(12)
+  spacing: Style.space(10)
 
   function t(key) {
     return strings ? strings.t(key) : key
@@ -29,8 +33,8 @@ Column {
     return Qt.rgba(c.r, c.g, c.b, a)
   }
 
-  readonly property var latestItem: (daemon && daemon.recent && daemon.recent.length > 0) ? daemon.recent[0] : null
   readonly property var peers: daemon ? daemon.connectedPeers : []
+  readonly property var items: (daemon && Array.isArray(daemon.recent)) ? daemon.recent : []
 
   // ---------- Direct port conflict card ----------
   BorderSurface {
@@ -47,7 +51,7 @@ Column {
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       anchors.margins: Style.space(8)
-      spacing: Style.space(4)
+      spacing: Style.space(6)
 
       Text {
         width: parent.width
@@ -67,6 +71,18 @@ Column {
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         wrapMode: Text.WordWrap
+      }
+
+      Button {
+        text: root.t("error.changePortInSettings")
+        bordered: true
+        foreground: root.urgent
+        accent: root.urgent
+        fontFamily: root.fontFamily
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(8)
+        verticalPadding: Style.space(4)
+        onClicked: root.openSettings("network")
       }
     }
   }
@@ -134,85 +150,93 @@ Column {
     }
   }
 
-  // ---------- Connected devices ----------
-  Column {
-    visible: root.peers.length > 0
+  // ---------- Primary action: Broadcast Clipboard (macOS-aligned) ----------
+  BorderSurface {
+    id: broadcastCard
     width: parent.width
-    spacing: Style.space(6)
+    implicitHeight: broadcastRow.implicitHeight + Style.space(16)
+    color: broadcastMouse.containsMouse ? root.alpha(root.accent, 0.22) : root.alpha(root.accent, 0.13)
+    borderSpec: Border.controlSpec(broadcastMouse.containsMouse ? "focus" : "normal", root.accent, root.accent)
+    radius: Style.cornerRadius
 
-    PanelSectionHeader {
-      width: parent.width
-      text: root.t("section.connectedDevices")
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-    }
+    RowLayout {
+      id: broadcastRow
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.leftMargin: Style.space(10)
+      anchors.rightMargin: Style.space(10)
+      spacing: Style.space(10)
 
-    BorderSurface {
-      width: parent.width
-      implicitHeight: peersCol.implicitHeight + Style.space(14)
-      color: root.alpha(root.foreground, 0.04)
-      borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-      radius: Style.cornerRadius
+      Rectangle {
+        width: Style.space(26)
+        height: Style.space(26)
+        radius: Style.cornerRadius > 0 ? width / 2 : 0
+        color: root.alpha(root.accent, 0.22)
+
+        Text {
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: "↗"
+          color: root.accent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+      }
 
       Column {
-        id: peersCol
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Style.space(8)
-        spacing: Style.space(6)
+        Layout.fillWidth: true
+        spacing: Style.space(2)
 
-        Repeater {
-          model: Math.min(root.peers.length, 3)
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: root.t("main.broadcastTitle")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+          elide: Text.ElideRight
+        }
 
-          RowLayout {
-            required property int index
-            readonly property var peer: root.peers[index]
-            width: peersCol.width
-            spacing: Style.space(6)
-
-            Rectangle {
-              width: Style.space(6)
-              height: Style.space(6)
-              radius: width / 2
-              color: root.accent
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: peer ? String(peer.name || "") : ""
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              font.bold: true
-              elide: Text.ElideRight
-              Layout.maximumWidth: Style.space(130)
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: peer ? Helpers.routeLabel(peer.route, strings || { t: function(k) { return k } }) : ""
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              elide: Text.ElideRight
-              Layout.fillWidth: true
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: (peer && daemon) ? Helpers.formatRelativeSeconds(peer.last_seen_unix, daemon.nowSec, strings || { t: function(k) { return k } }) : ""
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: (daemon && daemon.broadcastNotice !== "")
+            ? daemon.broadcastNotice
+            : (strings
+              ? strings.t("main.broadcastSubtitle", "Send current clipboard to %1").arg(daemon ? daemon.activeGroupName : "Default")
+              : ("Send current clipboard to " + (daemon ? daemon.activeGroupName : "Default")))
+          color: (daemon && daemon.broadcastNotice !== "") ? root.accent : root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
         }
       }
     }
+
+    MouseArea {
+      id: broadcastMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: if (daemon && !daemon.busy) daemon.broadcast()
+    }
   }
 
-  // ---------- Current clipboard + Push / Pull ----------
+  Text {
+    visible: daemon !== null && daemon.actionError !== ""
+    width: parent.width
+    textFormat: Text.PlainText
+    text: daemon ? daemon.actionError : ""
+    color: root.urgent
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.WordWrap
+  }
+
+  // ---------- Shared History (macOS-aligned) ----------
   Column {
     width: parent.width
     spacing: Style.space(6)
@@ -222,148 +246,257 @@ Column {
       spacing: Style.space(6)
 
       PanelSectionHeader {
-        Layout.fillWidth: true
-        text: root.latestItem
-          ? (strings ? strings.t("section.currentFrom", "Current · from %1").arg(String(root.latestItem.sender || "")) : String(root.latestItem.sender || ""))
-          : root.t("section.currentClipboard")
+        text: root.t("section.sharedHistory")
         foreground: root.foreground
         fontFamily: root.fontFamily
-        elide: Text.ElideRight
       }
 
       Text {
-        visible: root.latestItem !== null
+        visible: root.peers.length > 0
         textFormat: Text.PlainText
-        text: (root.latestItem && daemon)
-          ? Helpers.formatRelativeSeconds(root.latestItem.ts, daemon.nowSec, strings || { t: function(k) { return k } })
-          : ""
+        text: strings
+          ? strings.t("main.devicesCount", "· %1 devices").arg(root.peers.length + 1)
+          : ("· " + (root.peers.length + 1) + " devices")
         color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
       }
+
+      Item { Layout.fillWidth: true }
+
+      Button {
+        visible: root.items.length > 0 && !root.confirmingClear
+        text: root.t("action.clearAll")
+        foreground: root.urgent
+        accent: root.urgent
+        fontFamily: root.fontFamily
+        fontSize: Style.font.caption
+        horizontalPadding: Style.space(6)
+        verticalPadding: Style.space(2)
+        onClicked: root.confirmingClear = true
+      }
     }
 
+    // Inline confirmation bar for Clear All
     BorderSurface {
+      visible: root.confirmingClear && root.items.length > 0
       width: parent.width
-      implicitHeight: Math.max(Style.space(44), previewText.implicitHeight + Style.space(16))
-      color: root.alpha(root.foreground, 0.05)
-      borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+      implicitHeight: clearConfirmCol.implicitHeight + Style.space(14)
+      color: root.alpha(root.urgent, 0.10)
+      borderSpec: Border.controlSpec("normal", root.urgent, root.urgent)
       radius: Style.cornerRadius
 
-      Text {
-        id: previewText
+      Column {
+        id: clearConfirmCol
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Style.space(8)
-        textFormat: Text.PlainText
-        text: root.latestItem ? Helpers.truncateText(root.latestItem.text, 240) : root.t("main.nothingYet")
-        color: root.latestItem ? root.foreground : root.dim
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.body
-        maximumLineCount: 3
-        wrapMode: Text.WrapAnywhere
-        elide: Text.ElideRight
-      }
-    }
+        anchors.margins: Style.space(7)
+        spacing: Style.space(6)
 
-    RowLayout {
-      width: parent.width
-      spacing: Style.space(8)
-
-      Button {
-        Layout.fillWidth: true
-        text: "↑ " + root.t("action.push")
-        bordered: true
-        selected: true
-        foreground: root.foreground
-        accent: root.accent
-        fontFamily: root.fontFamily
-        onClicked: if (daemon) daemon.pushClipboard()
-      }
-
-      Button {
-        Layout.fillWidth: true
-        text: "↓ " + root.t("action.pull")
-        bordered: true
-        foreground: root.foreground
-        accent: root.accent
-        fontFamily: root.fontFamily
-        onClicked: if (daemon) daemon.pullClipboard()
-      }
-    }
-
-    Text {
-      visible: daemon !== null && daemon.actionError !== ""
-      width: parent.width
-      textFormat: Text.PlainText
-      text: daemon ? daemon.actionError : ""
-      color: root.urgent
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      wrapMode: Text.WordWrap
-    }
-  }
-
-  // ---------- Recent payloads ----------
-  Column {
-    visible: daemon !== null && daemon.recent && daemon.recent.length > 0
-    width: parent.width
-    spacing: Style.space(4)
-
-    PanelSectionHeader {
-      width: parent.width
-      text: root.t("section.recentPayloads")
-      foreground: root.foreground
-      fontFamily: root.fontFamily
-    }
-
-    Repeater {
-      model: daemon && daemon.recent ? Math.min(daemon.recent.length, 6) : 0
-
-      BorderSurface {
-        id: recentRow
-        required property int index
-        readonly property var item: daemon.recent[index]
-        width: parent.width
-        implicitHeight: recentInner.implicitHeight + Style.space(10)
-        color: recentMouse.containsMouse ? Style.hoverFillFor(root.foreground, root.accent) : "transparent"
-        radius: Style.cornerRadius
-
-        RowLayout {
-          id: recentInner
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.leftMargin: Style.space(8)
-          anchors.rightMargin: Style.space(8)
-          spacing: Style.space(8)
-
-          Text {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: item ? Helpers.singleLinePreview(item.text, 80) : ""
-            color: root.foreground
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            elide: Text.ElideRight
-          }
-
-          Text {
-            textFormat: Text.PlainText
-            text: item ? String(item.sender || "") : ""
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-          }
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: root.t("main.clearConfirmBody")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
-        MouseArea {
-          id: recentMouse
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onClicked: if (daemon && item && item.id) daemon.writeRecent(item.id)
+        RowLayout {
+          width: parent.width
+          spacing: Style.space(6)
+
+          Button {
+            Layout.fillWidth: true
+            text: root.t("action.cancel")
+            bordered: true
+            foreground: root.foreground
+            accent: root.accent
+            fontFamily: root.fontFamily
+            fontSize: Style.font.caption
+            onClicked: root.confirmingClear = false
+          }
+
+          Button {
+            Layout.fillWidth: true
+            text: root.t("main.clearConfirmAction")
+            bordered: true
+            foreground: root.urgent
+            accent: root.urgent
+            fontFamily: root.fontFamily
+            fontSize: Style.font.caption
+            onClicked: {
+              root.confirmingClear = false
+              if (daemon) daemon.clearHistory()
+            }
+          }
+        }
+      }
+    }
+
+    // Empty state
+    BorderSurface {
+      visible: root.items.length === 0
+      width: parent.width
+      implicitHeight: emptyCol.implicitHeight + Style.space(24)
+      color: root.alpha(root.foreground, 0.04)
+      borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+      radius: Style.cornerRadius
+
+      Column {
+        id: emptyCol
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.margins: Style.space(10)
+        spacing: Style.space(4)
+
+        Text {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: root.t("main.emptyTitle")
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+        }
+
+        Text {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: root.t("main.emptyHint")
+          color: root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+          opacity: 0.8
+        }
+      }
+    }
+
+    // Scrollable history list
+    Flickable {
+      visible: root.items.length > 0
+      width: parent.width
+      height: Math.min(historyListCol.implicitHeight, Style.space(240))
+      contentWidth: width
+      contentHeight: historyListCol.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+      Column {
+        id: historyListCol
+        width: parent.width
+        spacing: Style.space(5)
+
+        Repeater {
+          model: root.items
+
+          BorderSurface {
+            id: recentRow
+            required property var modelData
+            readonly property bool isSent: String(modelData.direction || "") === "sent"
+            width: historyListCol.width
+            implicitHeight: recentInner.implicitHeight + Style.space(12)
+            color: recentMouse.containsMouse
+              ? Style.hoverFillFor(root.foreground, root.accent)
+              : root.alpha(root.foreground, 0.05)
+            borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
+            radius: Style.cornerRadius
+
+            RowLayout {
+              id: recentInner
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.leftMargin: Style.space(8)
+              anchors.rightMargin: Style.space(6)
+              spacing: Style.space(6)
+
+              Column {
+                Layout.fillWidth: true
+                spacing: Style.space(3)
+
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: Helpers.singleLinePreview(modelData.text, 100)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  elide: Text.ElideRight
+                }
+
+                RowLayout {
+                  width: parent.width
+                  spacing: Style.space(5)
+
+                  Rectangle {
+                    implicitWidth: senderLbl.implicitWidth + Style.space(8)
+                    implicitHeight: senderLbl.implicitHeight + Style.space(3)
+                    radius: Style.cornerRadius > 0 ? implicitHeight / 2 : 0
+                    color: root.alpha(recentRow.isSent ? root.dim : root.accent, 0.18)
+
+                    Text {
+                      id: senderLbl
+                      anchors.centerIn: parent
+                      textFormat: Text.PlainText
+                      text: String(modelData.sender || "") || root.t("main.deviceFallback")
+                      color: recentRow.isSent ? root.dim : root.accent
+                      font.family: root.fontFamily
+                      font.pixelSize: Math.max(10, Style.font.caption - 1)
+                      font.bold: true
+                    }
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    text: "·"
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+
+                  Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: daemon
+                      ? Helpers.formatRelativeSeconds(modelData.ts, daemon.nowSec, strings || { t: function(k) { return k } })
+                      : ""
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
+                }
+              }
+
+              Button {
+                text: "×"
+                foreground: root.dim
+                accent: root.urgent
+                fontFamily: root.fontFamily
+                fontSize: Style.font.caption
+                horizontalPadding: Style.space(6)
+                verticalPadding: Style.space(3)
+                z: 2
+                onClicked: if (daemon && modelData.id) daemon.deleteRecent(modelData.id)
+              }
+            }
+
+            MouseArea {
+              id: recentMouse
+              anchors.fill: parent
+              anchors.rightMargin: Style.space(28)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: if (daemon && modelData.id) daemon.writeRecent(modelData.id)
+            }
+          }
         }
       }
     }
@@ -374,14 +507,14 @@ Column {
     foreground: root.foreground
   }
 
-  // ---------- Bottom actions: Pair & Guest ----------
+  // ---------- Bottom actions: Invite QR & Guest ----------
   RowLayout {
     width: parent.width
     spacing: Style.space(8)
 
     Button {
       Layout.fillWidth: true
-      text: root.t("action.pair")
+      text: root.t("action.inviteQr")
       bordered: true
       foreground: root.foreground
       accent: root.accent

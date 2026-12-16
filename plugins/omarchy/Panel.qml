@@ -18,8 +18,10 @@ Panel {
   property var daemon: null
   property var strings: null
 
-  // Active sub-screen when paired: "main" | "pair" | "guest"
+  // Active sub-screen: "main" | "pair" | "guest" | "settings"
   property string screen: "main"
+  property string settingsTab: "general"
+  property bool groupMenuOpen: false
 
   readonly property var barIdentity: hostWidget || root
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -49,6 +51,18 @@ Panel {
     else root.open()
   }
 
+  function openSettings(tab) {
+    root.groupMenuOpen = false
+    root.settingsTab = tab || "general"
+    root.screen = "settings"
+    if (daemon) {
+      daemon.configError = ""
+      daemon.configSavedNotice = ""
+      daemon.refreshSystemdStatus()
+      daemon.refresh()
+    }
+  }
+
   function switchPanel(direction) {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
       return root.bar.switchPanelFrom(root.barIdentity, direction)
@@ -61,15 +75,18 @@ Panel {
         daemon.refresh()
         if (root.screen === "pair" && daemon.paired) daemon.loadPairingURI()
         if (root.screen === "guest" && daemon.paired) daemon.refreshGuests()
+        if (root.screen === "settings") daemon.refreshSystemdStatus()
       }
     } else {
       root.screen = "main"
+      root.groupMenuOpen = false
     }
   }
 
   Connections {
     target: root.daemon
     function onChannelCreated() {
+      root.groupMenuOpen = false
       root.screen = "pair"
     }
   }
@@ -84,11 +101,16 @@ Panel {
     return Helpers.statusBadgeInfo(daemon.status, strings || { t: function(k) { return k } })
   }
 
-  readonly property string heroMeta: {
-    if (!daemon || !daemon.daemonConnected) return root.t("hero.daemonStopped")
-    if (!daemon.paired) return root.t("hero.notPaired")
-    var name = daemon.status && daemon.status.device_name ? String(daemon.status.device_name) : ""
-    return name || root.badgeInfo.label
+  readonly property color badgeColor: {
+    if (badgeInfo.tone === "urgent") return root.urgent
+    if (badgeInfo.tone === "accent") return root.accent
+    return root.dim
+  }
+
+  readonly property bool isOnlineDot: {
+    if (!daemon || !daemon.daemonConnected || !daemon.paired || daemon.paused) return false
+    var st = daemon.status
+    return st !== null && (Helpers.isDirectReady(st) || st.connected === true)
   }
 
   KeyboardPanel {
@@ -98,14 +120,16 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(360))
+    contentWidth: panel.fittedContentWidth(Style.space(368))
     contentHeight: panel.fittedContentHeight(contentCol.implicitHeight, Style.space(620))
 
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
       onCloseRequested: {
-        if (root.screen !== "main") {
+        if (root.groupMenuOpen) {
+          root.groupMenuOpen = false
+        } else if (root.screen !== "main") {
           root.screen = "main"
         } else {
           root.close()
@@ -125,40 +149,157 @@ Panel {
         Column {
           id: contentCol
           width: flickable.width
-          spacing: Style.space(12)
+          spacing: Style.space(10)
 
-          // ---------- Hero header ----------
-          PanelHero {
+          // ---------- Compact single-row header (macOS-aligned) ----------
+          RowLayout {
             width: parent.width
-            title: "AirClipboard"
-            meta: root.heroMeta
-            detail: root.badgeInfo.label
-            foreground: root.foreground
-            fontFamily: root.fontFamily
-            iconComponent: Component {
-              AirClipboardIcon {
-                iconSize: Style.font.display
-                color: (daemon && daemon.hasDirectError) ? root.urgent : ((daemon && daemon.guestActive) ? root.accent : root.foreground)
-                active: daemon ? (daemon.daemonConnected && daemon.paired) : false
-                paused: daemon ? daemon.paused : false
-                guestActive: daemon ? daemon.guestActive : false
-                hasError: daemon ? daemon.hasDirectError : false
+            spacing: Style.space(6)
+
+            // Icon + Group switcher (or app title when unpaired/offline)
+            BorderSurface {
+              id: groupBtn
+              Layout.maximumWidth: Style.space(180)
+              implicitWidth: groupBtnRow.implicitWidth + Style.space(10)
+              implicitHeight: Style.space(28)
+              color: (daemon && daemon.daemonConnected && daemon.paired && (groupMouse.containsMouse || root.groupMenuOpen))
+                ? Style.hoverFillFor(root.foreground, root.accent)
+                : "transparent"
+              borderSpec: root.groupMenuOpen
+                ? Border.controlSpec("focus", root.foreground, root.accent)
+                : Border.controlSpec("none", root.foreground, root.accent)
+              radius: Style.cornerRadius
+
+              RowLayout {
+                id: groupBtnRow
+                anchors.centerIn: parent
+                spacing: Style.space(6)
+
+                AirClipboardIcon {
+                  iconSize: Style.space(17)
+                  color: (daemon && daemon.hasDirectError) ? root.urgent : ((daemon && daemon.guestActive) ? root.accent : root.foreground)
+                  active: daemon ? (daemon.daemonConnected && daemon.paired) : false
+                  paused: daemon ? daemon.paused : false
+                  guestActive: daemon ? daemon.guestActive : false
+                  hasError: daemon ? daemon.hasDirectError : false
+                }
+
+                Rectangle {
+                  visible: daemon !== null && daemon.daemonConnected && daemon.paired
+                  width: Style.space(6)
+                  height: Style.space(6)
+                  radius: width / 2
+                  color: root.isOnlineDot ? root.accent : root.dim
+                }
+
+                Text {
+                  textFormat: Text.PlainText
+                  text: (daemon && daemon.daemonConnected && daemon.paired)
+                    ? daemon.activeGroupName
+                    : "AirClipboard"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                  font.bold: true
+                  elide: Text.ElideRight
+                  Layout.maximumWidth: Style.space(110)
+                }
+
+                Text {
+                  visible: daemon !== null && daemon.daemonConnected && daemon.paired
+                  textFormat: Text.PlainText
+                  text: root.groupMenuOpen ? "▴" : "▾"
+                  color: root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+
+              MouseArea {
+                id: groupMouse
+                anchors.fill: parent
+                enabled: daemon !== null && daemon.daemonConnected && daemon.paired
+                hoverEnabled: true
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: {
+                  root.groupMenuOpen = !root.groupMenuOpen
+                }
               }
             }
-            trailingControl: Component {
-              Button {
-                visible: daemon !== null && daemon.daemonConnected && daemon.paired
-                text: (daemon && daemon.paused) ? root.t("action.resume") : root.t("action.pause")
-                bordered: true
-                active: daemon !== null && daemon.paused
-                foreground: root.foreground
-                accent: root.accent
-                fontFamily: root.fontFamily
-                fontSize: Style.font.caption
-                horizontalPadding: Style.space(10)
-                verticalPadding: Style.space(5)
-                onClicked: if (daemon) daemon.togglePause()
+
+            // Status pill badge
+            Rectangle {
+              implicitWidth: badgeText.implicitWidth + Style.space(12)
+              implicitHeight: Style.space(20)
+              radius: Style.cornerRadius > 0 ? implicitHeight / 2 : 0
+              color: root.alpha(root.badgeColor, 0.16)
+              border.width: 1
+              border.color: root.alpha(root.badgeColor, 0.32)
+
+              Text {
+                id: badgeText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.badgeInfo.label
+                color: root.badgeColor
+                font.family: root.fontFamily
+                font.pixelSize: Math.max(10, Style.font.caption - 1)
+                font.bold: true
               }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            // Pause / Resume compact button
+            Button {
+              visible: daemon !== null && daemon.daemonConnected && daemon.paired
+              text: (daemon && daemon.paused) ? "▶" : "⏸"
+              bordered: true
+              active: daemon !== null && daemon.paused
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.caption
+              horizontalPadding: Style.space(7)
+              verticalPadding: Style.space(4)
+              onClicked: if (daemon) daemon.togglePause()
+            }
+
+            // Settings button (gear)
+            Button {
+              text: "⚙"
+              bordered: true
+              active: root.screen === "settings"
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.caption
+              horizontalPadding: Style.space(7)
+              verticalPadding: Style.space(4)
+              onClicked: {
+                if (root.screen === "settings") {
+                  root.screen = "main"
+                } else {
+                  root.openSettings("general")
+                }
+              }
+            }
+          }
+
+          // ---------- Inline collapsible Group Switcher drawer (see GroupSwitcher.qml) ----------
+          GroupSwitcher {
+            visible: root.groupMenuOpen && daemon !== null && daemon.daemonConnected && daemon.paired
+            width: parent.width
+            daemon: root.daemon
+            strings: root.strings
+            foreground: root.foreground
+            accent: root.accent
+            dim: root.dim
+            fontFamily: root.fontFamily
+            onClosed: root.groupMenuOpen = false
+            onOpenPairRequested: {
+              root.screen = "pair"
+              if (daemon) daemon.loadPairingURI()
             }
           }
 
@@ -168,9 +309,25 @@ Panel {
           }
 
           // ---------- Body router ----------
+          // 0. Settings sub-screen (accessible in any state)
+          SettingsView {
+            visible: root.screen === "settings"
+            width: parent.width
+            daemon: root.daemon
+            strings: root.strings
+            activeTab: root.settingsTab
+            foreground: root.foreground
+            accent: root.accent
+            urgent: root.urgent
+            dim: root.dim
+            fontFamily: root.fontFamily
+            onTabSelected: function(tab) { root.settingsTab = tab }
+            onBackRequested: root.screen = "main"
+          }
+
           // 1. Daemon not running
           Column {
-            visible: !daemon || !daemon.daemonConnected
+            visible: root.screen !== "settings" && (!daemon || !daemon.daemonConnected)
             width: parent.width
             spacing: Style.space(10)
 
@@ -198,7 +355,7 @@ Panel {
 
           // 2. Daemon connected, but device not paired yet
           UnpairedView {
-            visible: daemon !== null && daemon.daemonConnected && !daemon.paired
+            visible: root.screen !== "settings" && daemon !== null && daemon.daemonConnected && !daemon.paired
             width: parent.width
             daemon: root.daemon
             strings: root.strings
@@ -221,12 +378,17 @@ Panel {
             dim: root.dim
             fontFamily: root.fontFamily
             onOpenPair: {
+              root.groupMenuOpen = false
               root.screen = "pair"
               if (daemon) daemon.loadPairingURI()
             }
             onOpenGuest: {
+              root.groupMenuOpen = false
               root.screen = "guest"
               if (daemon) daemon.refreshGuests()
+            }
+            onOpenSettings: function(tab) {
+              root.openSettings(tab)
             }
           }
 
