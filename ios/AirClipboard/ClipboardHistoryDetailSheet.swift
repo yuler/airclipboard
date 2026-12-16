@@ -1,5 +1,6 @@
 import AirClipboardKit
 import SwiftUI
+import UIKit
 
 struct ClipboardHistoryDetailSheet: View {
     let item: ClipboardHistoryItem
@@ -15,7 +16,35 @@ struct ClipboardHistoryDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var byteSummary: String {
-        ByteCountFormatter.string(fromByteCount: Int64(item.text.utf8.count), countStyle: .binary)
+        let count: Int = switch item.kind {
+        case .text: item.text.utf8.count
+        case .image, .file: item.byteSize ?? 0
+        }
+        return ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .binary)
+    }
+
+    private var kindLabel: String {
+        switch item.kind {
+        case .text: String(localized: "Text")
+        case .image:
+            if let w = item.width, let h = item.height, w > 0, h > 0 {
+                "\(w)×\(h)"
+            } else {
+                String(localized: "Image")
+            }
+        case .file: String(localized: "File")
+        }
+    }
+
+    private var mediaURL: URL? {
+        AirClipboardService.history.mediaURL(for: item)
+    }
+
+    private var mediaImage: UIImage? {
+        guard item.kind == .image,
+              let data = AirClipboardService.history.mediaData(for: item)
+        else { return nil }
+        return UIImage(data: data)
     }
 
     private var isCodeLike: Bool {
@@ -41,6 +70,14 @@ struct ClipboardHistoryDetailSheet: View {
             .navigationTitle("Clipboard Item")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let url = mediaURL {
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: url) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share")
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .fontWeight(.semibold)
@@ -75,7 +112,7 @@ struct ClipboardHistoryDetailSheet: View {
                 Text(item.source.directionVerb)
                 Text(item.timestamp, format: .relative(presentation: .numeric))
                 Text("·")
-                Text("Text")
+                Text(kindLabel)
                 Text("·")
                 Text(byteSummary)
                 if item.isStarred {
@@ -91,25 +128,91 @@ struct ClipboardHistoryDetailSheet: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
     }
 
+    @ViewBuilder
     private var contentCard: some View {
-        Text(item.text)
-            .font(isCodeLike ? .system(.footnote, design: .monospaced) : .body)
-            .foregroundStyle(.primary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        switch item.kind {
+        case .text:
+            Text(item.text)
+                .font(isCodeLike ? .system(.footnote, design: .monospaced) : .body)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+        case .image:
+            VStack(spacing: 10) {
+                if let uiImage = mediaImage {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 360)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    ContentUnavailableView("Image Unavailable", systemImage: "photo")
+                        .frame(height: 160)
+                }
+                if let name = item.filename, !name.isEmpty {
+                    Text(name)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity)
             .padding(14)
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+        case .file:
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.indigo.opacity(0.14))
+                        .frame(width: 52, height: 52)
+                    Image(systemName: "doc.fill")
+                        .font(.title2)
+                        .foregroundStyle(.indigo)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.filename ?? String(localized: "File"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Text("\(item.mime ?? "application/octet-stream") · \(byteSummary)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+        }
     }
 
     private var actionDock: some View {
         HStack(spacing: 6) {
-            dockButton(
-                title: "Copy",
-                systemImage: "doc.on.doc",
-                tint: .accentColor,
-                prominent: true
-            ) {
-                onCopy()
+            if item.kind == .file, let url = mediaURL {
+                ShareLink(item: url) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Save")
+                            .font(.caption2.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else {
+                dockButton(
+                    title: item.kind == .image ? "Copy Image" : "Copy",
+                    systemImage: "doc.on.doc",
+                    tint: .accentColor,
+                    prominent: true
+                ) {
+                    onCopy()
+                }
             }
 
             dockButton(

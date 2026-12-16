@@ -16,10 +16,12 @@ import (
 )
 
 const (
-	ProtocolVersion = 1
-	MaxTextBytes    = 65536
-	NonceBytes      = 12
-	KeyBytes        = 32
+	ProtocolVersion  = 1
+	MaxTextBytes     = 65536
+	MaxMediaBytes    = 4 * 1024 * 1024 // 4 MiB decoded media payload
+	MaxEnvelopeBytes = 8 * 1024 * 1024 // 8 MiB HTTP/WS wire envelope
+	NonceBytes       = 12
+	KeyBytes         = 32
 
 	channelIDInfo = "airclipboard-channel-v1"
 	encKeyInfo    = "airclipboard-aes256gcm-v1"
@@ -29,14 +31,51 @@ const (
 	OpPut    = "put"
 	OpDelete = "delete"
 	OpClear  = "clear"
+
+	KindText  = "text"
+	KindImage = "image"
+	KindFile  = "file"
 )
 
 type PlaintextPayload struct {
 	Op       string `json:"op,omitempty"`
+	Kind     string `json:"kind,omitempty"`
 	Text     string `json:"text,omitempty"`
+	Mime     string `json:"mime,omitempty"`
+	Filename string `json:"filename,omitempty"`
+	Data     string `json:"data,omitempty"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
 	TargetID string `json:"target_id,omitempty"`
 	Sender   string `json:"sender,omitempty"`
 	TS       int64  `json:"ts"`
+}
+
+func (p PlaintextPayload) EffectiveKind() string {
+	if p.Kind == "" {
+		return KindText
+	}
+	return p.Kind
+}
+
+func (p PlaintextPayload) DecodeMediaData() ([]byte, error) {
+	if p.Data == "" {
+		return nil, errors.New("empty media data")
+	}
+	raw, err := base64.StdEncoding.DecodeString(p.Data)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(p.Data)
+	}
+	if err != nil {
+		raw, err = base64.RawURLEncoding.DecodeString(p.Data)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid base64 media data: %w", err)
+	}
+	if len(raw) > MaxMediaBytes {
+		return nil, fmt.Errorf("media payload exceeds %d bytes limit", MaxMediaBytes)
+	}
+	return raw, nil
 }
 
 type WireEnvelope struct {
@@ -146,6 +185,28 @@ func EncryptEnvelope(key []byte, channelID, senderID, senderName, text string) (
 		Text:   text,
 		Sender: senderName,
 		TS:     time.Now().UTC().Unix(),
+	})
+}
+
+func EncryptMediaEnvelope(key []byte, channelID, senderID, senderName, kind, mime, filename string, data []byte, width, height int) (WireEnvelope, error) {
+	if len(data) == 0 {
+		return WireEnvelope{}, errors.New("media payload is empty")
+	}
+	if len(data) > MaxMediaBytes {
+		return WireEnvelope{}, fmt.Errorf("media payload exceeds %d bytes limit", MaxMediaBytes)
+	}
+	if kind != KindImage && kind != KindFile {
+		return WireEnvelope{}, fmt.Errorf("unsupported media kind: %s", kind)
+	}
+	return EncryptPayload(key, channelID, senderID, PlaintextPayload{
+		Kind:     kind,
+		Mime:     mime,
+		Filename: filename,
+		Data:     base64.StdEncoding.EncodeToString(data),
+		Width:    width,
+		Height:   height,
+		Sender:   senderName,
+		TS:       time.Now().UTC().Unix(),
 	})
 }
 

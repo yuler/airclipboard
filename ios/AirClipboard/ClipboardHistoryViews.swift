@@ -223,6 +223,7 @@ struct ClipboardHistoryListView: View {
         guard !trimmed.isEmpty else { return base }
         return base.filter {
             $0.text.localizedCaseInsensitiveContains(trimmed)
+                || ($0.filename?.localizedCaseInsensitiveContains(trimmed) ?? false)
                 || ($0.deviceName?.localizedCaseInsensitiveContains(trimmed) ?? false)
         }
     }

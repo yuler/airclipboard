@@ -3,32 +3,6 @@ import Observation
 import UIKit
 import UserNotifications
 
-struct ClipboardSnapshot: Equatable, Sendable {
-    var text: String?
-    var hasImage: Bool
-    var hasURL: Bool
-
-    var trimmedText: String {
-        (text ?? "")
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var isEmpty: Bool {
-        trimmedText.isEmpty && !hasImage
-    }
-
-    var charCount: Int { text?.count ?? 0 }
-    var byteCount: Int { text?.utf8.count ?? 0 }
-    var isOversized: Bool { byteCount > ClipClient.maxTextBytes }
-
-    var kindLabel: String {
-        if hasImage && trimmedText.isEmpty { return String(localized: "Image") }
-        if hasURL { return String(localized: "URL") }
-        return String(localized: "Text")
-    }
-}
-
 struct LiveToast: Equatable, Identifiable, Sendable {
     let id = UUID()
     let message: String
@@ -58,9 +32,9 @@ final class AppModel {
     private(set) var highlightedItemID: UUID?
     private(set) var liveRouteState: LiveRouteState = .disconnected
 
-    private let store = AirClipboardService.store
-    private let cache = AirClipboardService.cache
-    private let historyStore = AirClipboardService.history
+    let store = AirClipboardService.store
+    let cache = AirClipboardService.cache
+    let historyStore = AirClipboardService.history
 
     @ObservationIgnored private var liveWSTask: Task<Void, Never>?
     @ObservationIgnored private var livePollTask: Task<Void, Never>?
@@ -327,10 +301,30 @@ final class AppModel {
             return
         }
         let pb = UIPasteboard.general
+        let text = pb.string
+        let hasImage = pb.hasImages
+        let hasURL = pb.hasURLs
+        var imageData: Data?
+        var imageMime: String?
+        var imageWidth: Int?
+        var imageHeight: Int?
+        if (text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true),
+           hasImage,
+           let img = pb.image,
+           let prepared = MediaEncoding.prepareImage(img) {
+            imageData = prepared.data
+            imageMime = prepared.mime
+            imageWidth = prepared.width
+            imageHeight = prepared.height
+        }
         let snapshot = ClipboardSnapshot(
-            text: pb.string,
-            hasImage: pb.hasImages,
-            hasURL: pb.hasURLs
+            text: text,
+            imageData: imageData,
+            imageMime: imageMime,
+            imageWidth: imageWidth,
+            imageHeight: imageHeight,
+            hasImage: hasImage,
+            hasURL: hasURL
         )
         clipboardSnapshot = snapshot.isEmpty ? nil : snapshot
     }
@@ -357,14 +351,32 @@ final class AppModel {
         let sender = item.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let message: String
         if autoCopyIncoming {
-            UIPasteboard.general.string = item.text
-            if canAutoReadClipboard {
+            var copied = false
+            switch item.kind {
+            case .text:
+                UIPasteboard.general.string = item.text
+                copied = true
+            case .image:
+                if let data = historyStore.mediaData(for: item), let img = UIImage(data: data) {
+                    UIPasteboard.general.image = img
+                    copied = true
+                }
+            case .file:
+                copied = false
+            }
+            if copied && canAutoReadClipboard {
                 refreshClipboardPreview()
             }
-            if let sender, !sender.isEmpty {
-                message = String(localized: "Received from \(sender) · Copied to iPhone")
+            if copied {
+                if let sender, !sender.isEmpty {
+                    message = String(localized: "Received from \(sender) · Copied to iPhone")
+                } else {
+                    message = String(localized: "Received · Copied to iPhone")
+                }
+            } else if let sender, !sender.isEmpty {
+                message = String(localized: "Received from \(sender)")
             } else {
-                message = String(localized: "Received · Copied to iPhone")
+                message = String(localized: "Received new clipboard")
             }
         } else {
             if let sender, !sender.isEmpty {
@@ -421,20 +433,7 @@ final class AppModel {
         }
     }
 
-    func pushHistoryItem(_ item: ClipboardHistoryItem) async {
-        await run {
-            let msg = try await AirClipboardService.push(item.text)
-            history = historyStore.load(groupID: pairing?.id)
-            return msg
-        }
-    }
-
-    func copyHistoryItem(_ item: ClipboardHistoryItem) {
-        UIPasteboard.general.string = item.text
-        lastResult = String(localized: "Copied to iPhone")
-        showLiveToast(String(localized: "Copied to iPhone"))
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-    }
+    // Rich-media push/copy helpers live in MediaHelpers.swift.
 
     func toggleStar(id: UUID) {
         history = historyStore.toggleStar(id: id, groupID: pairing?.id)
@@ -533,7 +532,15 @@ final class AppModel {
         shortcutsCardDismissed = true
     }
 
-    private func run(_ op: () async throws -> String) async {
+    func setLastResult(_ value: String?) {
+        lastResult = value
+    }
+
+    func reloadHistory() {
+        history = historyStore.load(groupID: pairing?.id)
+    }
+
+    func run(_ op: () async throws -> String) async {
         busy = true
         defer { busy = false }
         do {

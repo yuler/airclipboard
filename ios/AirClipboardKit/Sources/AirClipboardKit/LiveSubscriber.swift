@@ -182,6 +182,7 @@ public struct LiveSubscriber: Sendable {
                     for endpoint in endpoints {
                         if Task.isCancelled { break }
                         let task = session.webSocketTask(with: endpoint.makeURLRequest())
+                        task.maximumMessageSize = 8 * 1024 * 1024
                         task.resume()
 
                         let handshakeTimeout: Duration = endpoint.kind == .relay ? .seconds(5) : .milliseconds(1500)

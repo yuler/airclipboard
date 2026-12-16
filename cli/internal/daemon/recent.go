@@ -9,14 +9,24 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
 
-const maxRecentPayloads = 50
+const (
+	maxRecentPayloads       = 50
+	maxHistoryEnvelopeBytes = 16 * 1024 * 1024 // 16 MiB cap on cached wire envelopes
+)
 
 var ErrRecentNotFound = errors.New("recent payload not found")
 
 // RecentPayload is a decrypted shared group clipboard item kept in memory (max 50).
 type RecentPayload struct {
 	ID        string `json:"id"`
-	Text      string `json:"text"`
+	Kind      string `json:"kind,omitempty"`
+	Text      string `json:"text,omitempty"`
+	Mime      string `json:"mime,omitempty"`
+	Filename  string `json:"filename,omitempty"`
+	ByteSize  int    `json:"byte_size,omitempty"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+	SavedPath string `json:"saved_path,omitempty"`
 	Sender    string `json:"sender"`
 	Direction string `json:"direction"` // "sent" | "received"
 	Route     string `json:"route"`
@@ -40,7 +50,10 @@ func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope
 	next := make([]RecentPayload, 0, maxRecentPayloads)
 	next = append(next, item)
 	for _, existing := range d.recent {
-		if existing.ID == item.ID || existing.Text == item.Text {
+		sameText := item.Text != "" && existing.Text == item.Text &&
+			(item.Kind == "" || item.Kind == crypto.KindText) &&
+			(existing.Kind == "" || existing.Kind == crypto.KindText)
+		if existing.ID == item.ID || sameText {
 			if existing.ID != item.ID {
 				replacedIDs = append(replacedIDs, existing.ID)
 			}
@@ -66,6 +79,7 @@ func (d *Daemon) recordEnvelopeLocked(env crypto.WireEnvelope, dropIDs []string)
 	}
 	next := make([]crypto.WireEnvelope, 0, maxRecentPayloads)
 	next = append(next, env)
+	totalBytes := len(env.Ciphertext)
 	for _, existing := range d.historyEnvelopes {
 		if _, skip := drop[existing.ID]; skip {
 			continue
@@ -73,6 +87,10 @@ func (d *Daemon) recordEnvelopeLocked(env crypto.WireEnvelope, dropIDs []string)
 		if len(next) >= maxRecentPayloads {
 			break
 		}
+		if len(next) >= 1 && totalBytes+len(existing.Ciphertext) > maxHistoryEnvelopeBytes {
+			break
+		}
+		totalBytes += len(existing.Ciphertext)
 		next = append(next, existing)
 	}
 	d.historyEnvelopes = next
@@ -271,7 +289,12 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 				deleted[p.TargetID] = struct{}{}
 			}
 		default:
-			if p.Text != "" && len(p.Text) <= crypto.MaxTextBytes {
+			kind := p.EffectiveKind()
+			if kind == crypto.KindImage || kind == crypto.KindFile {
+				if raw, err := p.DecodeMediaData(); err == nil && len(raw) > 0 {
+					decoded = append(decoded, decodedItem{env: env, payload: p})
+				}
+			} else if p.Text != "" && len(p.Text) <= crypto.MaxTextBytes {
 				decoded = append(decoded, decodedItem{env: env, payload: p})
 			}
 		}
@@ -293,14 +316,25 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 			dir = "sent"
 		}
 		envCopy := it.env
-		d.recordRecentLocked(RecentPayload{
+		rp := RecentPayload{
 			ID:        it.env.ID,
+			Kind:      it.payload.Kind,
 			Text:      it.payload.Text,
+			Mime:      it.payload.Mime,
+			Filename:  it.payload.Filename,
+			Width:     it.payload.Width,
+			Height:    it.payload.Height,
 			Sender:    it.payload.Sender,
 			Direction: dir,
 			Route:     route,
 			TS:        it.payload.TS,
-		}, &envCopy)
+		}
+		if it.payload.Data != "" {
+			if raw, err := it.payload.DecodeMediaData(); err == nil {
+				rp.ByteSize = len(raw)
+			}
+		}
+		d.recordRecentLocked(rp, &envCopy)
 		merged++
 	}
 	d.mu.Unlock()

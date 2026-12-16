@@ -108,10 +108,7 @@ pub async fn push_channel(
         }
     }
     if body.len() > MAX_BODY_BYTES {
-        return json_error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload exceeds 96 KiB limit",
-        );
+        return json_error(StatusCode::PAYLOAD_TOO_LARGE, "payload exceeds 8 MiB limit");
     }
 
     let envelope: WireEnvelope = match serde_json::from_slice(&body) {
@@ -269,10 +266,7 @@ pub async fn create_guest(
         return resp;
     }
     if body.len() > MAX_BODY_BYTES {
-        return json_error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload exceeds 96 KiB limit",
-        );
+        return json_error(StatusCode::PAYLOAD_TOO_LARGE, "payload exceeds 8 MiB limit");
     }
 
     let req: GuestCreateRequest = match serde_json::from_slice(&body) {

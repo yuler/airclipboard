@@ -11,8 +11,10 @@ All terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
 | Parameter                  | Value                                             |
 | -------------------------- | ------------------------------------------------- |
 | Binary encoding            | Base64url without padding (`RFC 4648 §5`)         |
-| Plaintext size cap         | 65,536 bytes (64 KiB) UTF-8                       |
-| Relay HTTP body cap        | 98,304 bytes (96 KiB)                             |
+| Plaintext text cap         | 65,536 bytes (64 KiB) UTF-8                       |
+| Media decoded payload cap  | 4,194,304 bytes (4 MiB) for `image` / `file`      |
+| Relay / Direct body cap    | 8,388,608 bytes (8 MiB) HTTP & WebSocket envelope |
+| Relay channel history cap  | 16,777,216 bytes (16 MiB) per channel             |
 | Channel ID grammar         | `^[A-Za-z0-9_-]{16,64}$`                          |
 | Default Relay slot TTL     | 300 seconds (5 minutes)                           |
 | Guest Channel TTL bounds   | 30–3,600 seconds (default 600 seconds)            |
@@ -52,11 +54,17 @@ Before encryption, the clipboard entry is serialized as UTF-8 JSON:
 }
 ```
 
-| Field    | Type    | Required | Description                                                |
-| -------- | ------- | -------- | ---------------------------------------------------------- |
-| `text`   | string  | yes      | Plain-text clipboard content (≤ 64 KiB UTF-8)              |
-| `sender` | string  | no       | Human-readable device name (defaults to `""`)              |
-| `ts`     | integer | yes      | Unix timestamp in seconds (UTC)                            |
+| Field      | Type    | Required | Description                                                                 |
+| ---------- | ------- | -------- | --------------------------------------------------------------------------- |
+| `text`     | string  | no*      | Plain-text clipboard content (≤ 64 KiB UTF-8); required when `kind` is text |
+| `sender`   | string  | no       | Human-readable device name (defaults to `""`)                               |
+| `ts`       | integer | yes      | Unix timestamp in seconds (UTC)                                             |
+| `kind`     | string  | no       | `"text"` (default when omitted/empty), `"image"`, or `"file"`               |
+| `mime`     | string  | no       | MIME type, e.g. `"image/png"`, `"image/jpeg"`, `"application/pdf"`          |
+| `filename` | string  | no       | Original filename, e.g. `"Screenshot.png"`, `"report.pdf"`                  |
+| `data`     | string  | no       | Standard base64 binary payload for `"image"` / `"file"` (≤ 4 MiB decoded)   |
+| `width`    | integer | no       | Image pixel width                                                           |
+| `height`   | integer | no       | Image pixel height                                                          |
 
 ### 2.4 AES-256-GCM & Wire Envelope
 
@@ -136,7 +144,7 @@ When `AIRCLIPBOARD_RELAY_TOKEN` is configured on the relay:
 | Method & Path                      | Description                                                                                                                                                                        |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /healthz`                     | Health check. Returns `200 OK` `{"status":"ok"}`.                                                                                                                                  |
-| `POST /v1/channels/{channel_id}`   | Store latest Wire Envelope (≤ 96 KiB, 5-min TTL) and broadcast to WS subscribers. Returns `200 OK` `{"ok":true,"id":"..."}`.                                                       |
+| `POST /v1/channels/{channel_id}`   | Store latest Wire Envelope (≤ 8 MiB, TTL) and broadcast to WS subscribers. Returns `200 OK` `{"ok":true,"id":"..."}`.                                                              |
 | `GET /v1/channels/{channel_id}`    | Return latest Wire Envelope (`200 OK`) or `204 No Content`. Optional `?burn=1` deletes slot on read.                                                                               |
 | `GET /v1/channels/{channel_id}/ws` | Upgrade to WebSocket. Immediately sends cached envelope if present, then pushes new envelopes as text frames.                                                                      |
 | `POST /v1/guest`                   | Register an ephemeral Guest Channel with `mode` (`write-only` / `read-once`), `ttl_seconds`, and optional initial `envelope`. Returns `201 Created` with a one-time `owner_token`. |
@@ -171,7 +179,7 @@ Desktop daemons listen on a local HTTP port and advertise `_airclipboard._tcp` v
 | Method & Path | Description                                                                                 |
 | ------------- | ------------------------------------------------------------------------------------------- |
 | `GET /healthz` | Returns `200 OK` `{"status":"ok","v":1,"sender_id":"..."}`.                                 |
-| `POST /push`   | Accepts a Wire Envelope JSON (≤ 96 KiB), decrypts, deduplicates, writes system clipboard.   |
+| `POST /push`   | Accepts a Wire Envelope JSON (≤ 8 MiB), decrypts, deduplicates, writes system clipboard.    |
 | `GET /latest`  | Returns the desktop's latest encrypted Wire Envelope (`200 OK`) or `204 No Content`.        |
 
 ---

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -135,9 +136,10 @@ func main() {
 	root.AddCommand(pairCmd)
 
 	// push
+	var pushFile string
 	pushCmd := &cobra.Command{
 		Use:   "push [text]",
-		Short: "Encrypt and push text (arg, stdin, or system clipboard)",
+		Short: "Encrypt and push text (arg, stdin, clipboard) or a file (--file)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := resolveConfig()
 			if err != nil {
@@ -147,28 +149,55 @@ func main() {
 			if err != nil {
 				return err
 			}
-			var text string
-			if len(args) > 0 {
-				text = strings.Join(args, " ")
-			} else if stat, _ := os.Stdin.Stat(); stat != nil && (stat.Mode()&os.ModeCharDevice) == 0 {
-				b, err := io.ReadAll(io.LimitReader(os.Stdin, crypto.MaxTextBytes+1))
-				if err != nil {
-					return err
-				}
-				text = string(b)
-			} else {
-				text, err = clipboard.NewSystemProvider().Read()
-				if err != nil {
-					return err
-				}
-			}
 			chID, encKey, err := cfg.DerivedKeys()
 			if err != nil {
 				return err
 			}
-			env, err := crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
-			if err != nil {
-				return err
+			var env crypto.WireEnvelope
+			if pushFile != "" {
+				info, err := os.Stat(pushFile)
+				if err != nil {
+					return err
+				}
+				if info.IsDir() {
+					return errors.New("cannot push a directory")
+				}
+				if info.Size() > crypto.MaxMediaBytes {
+					return fmt.Errorf("file exceeds %d bytes limit", crypto.MaxMediaBytes)
+				}
+				data, err := os.ReadFile(pushFile)
+				if err != nil {
+					return err
+				}
+				mime := http.DetectContentType(data)
+				kind := crypto.KindFile
+				if strings.HasPrefix(mime, "image/") {
+					kind = crypto.KindImage
+				}
+				env, err = crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, kind, mime, filepath.Base(pushFile), data, 0, 0)
+				if err != nil {
+					return err
+				}
+			} else {
+				var text string
+				if len(args) > 0 {
+					text = strings.Join(args, " ")
+				} else if stat, _ := os.Stdin.Stat(); stat != nil && (stat.Mode()&os.ModeCharDevice) == 0 {
+					b, err := io.ReadAll(io.LimitReader(os.Stdin, crypto.MaxTextBytes+1))
+					if err != nil {
+						return err
+					}
+					text = string(b)
+				} else {
+					text, err = clipboard.NewSystemProvider().Read()
+					if err != nil {
+						return err
+					}
+				}
+				env, err = crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
+				if err != nil {
+					return err
+				}
 			}
 			client := transport.NewClient(cfg.RelayURL, cfg.RelayToken, cfg.DirectEndpoints)
 			res, err := client.Push(context.Background(), chID, env)
@@ -179,6 +208,7 @@ func main() {
 			return nil
 		},
 	}
+	pushCmd.Flags().StringVar(&pushFile, "file", "", "encrypt and push an image or file (up to 4 MiB)")
 	root.AddCommand(pushCmd)
 
 	// pull

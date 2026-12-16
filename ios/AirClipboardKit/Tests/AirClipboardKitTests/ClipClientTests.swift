@@ -141,4 +141,46 @@ struct ClipClientTests {
         #expect(out.map(\.target) == [.direct(lan, .lan), .direct(ts, .tailscale), .relay(pairing.relayURL)])
         #expect(out.map { $0.millis != nil } == [true, false, true])
     }
+
+    @Test func pushImageAndFileEncryptRichMediaMetadataAndEnforceLimit() async throws {
+        let t = FakeTransport()
+        t.on("POST", "\(lan)/push", .init(code: 200))
+        t.on("POST", relayChannel, .init(code: 200))
+        let client = try ClipClient(pairing: pairing, candidates: [lan], transport: t)
+
+        let imgBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xAA, 0xBB])
+        let imgOut = try await client.pushImage(imgBytes, mime: "image/png", filename: "clip.png", width: 320, height: 240)
+        #expect(imgOut.relayOK)
+        #expect(imgOut.direct.count == 1)
+
+        let imgReq = t.requests.first { $0.url?.absoluteString == relayChannel }!
+        let imgEnv = try JSONDecoder().decode(WireEnvelope.self, from: imgReq.httpBody!)
+        let imgPayload = try imgEnv.open(keys: keys)
+        #expect(imgPayload.effectiveKind == .image)
+        #expect(imgPayload.mime == "image/png")
+        #expect(imgPayload.filename == "clip.png")
+        #expect(imgPayload.width == 320)
+        #expect(imgPayload.height == 240)
+        #expect(imgPayload.decodedMediaData() == imgBytes)
+
+        let fileBytes = Data("hello pdf".utf8)
+        let fileOut = try await client.pushFile(fileBytes, mime: "application/pdf", filename: "doc.pdf")
+        #expect(fileOut.relayOK)
+
+        let fileReq = t.requests.last { $0.url?.absoluteString == relayChannel }!
+        let fileEnv = try JSONDecoder().decode(WireEnvelope.self, from: fileReq.httpBody!)
+        let filePayload = try fileEnv.open(keys: keys)
+        #expect(filePayload.effectiveKind == .file)
+        #expect(filePayload.mime == "application/pdf")
+        #expect(filePayload.filename == "doc.pdf")
+        #expect(filePayload.decodedMediaData() == fileBytes)
+
+        let oversized = Data(repeating: 0x01, count: ClipClient.maxMediaBytes + 1)
+        await #expect(throws: ClipError.tooLarge(bytes: ClipClient.maxMediaBytes + 1)) {
+            try await client.pushImage(oversized)
+        }
+        await #expect(throws: ClipError.tooLarge(bytes: ClipClient.maxMediaBytes + 1)) {
+            try await client.pushFile(oversized, mime: "application/octet-stream", filename: "big.bin")
+        }
+    }
 }

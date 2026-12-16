@@ -68,6 +68,7 @@ public struct ProbeResult: Equatable, Sendable {
 /// Push, Pull, and probe over the three-tier routes (Direct Endpoints in parallel with the Relay).
 public struct ClipClient: Sendable {
     public static let maxTextBytes = 65_536
+    public static let maxMediaBytes = 4 * 1024 * 1024
 
     let pairing: Pairing
     let keys: ChannelKeys
@@ -99,8 +100,56 @@ public struct ClipClient: Sendable {
         return try await broadcastEnvelope(env)
     }
 
-    private func broadcastEnvelope(_ env: WireEnvelope) async throws -> PushOutcome {
+    public func pushImage(
+        _ data: Data,
+        mime: String = "image/png",
+        filename: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        now: Date = .now
+    ) async throws -> PushOutcome {
+        guard !data.isEmpty else { throw ClipError.emptyText }
+        guard data.count <= Self.maxMediaBytes else { throw ClipError.tooLarge(bytes: data.count) }
+        let payload = ClipboardPayload(
+            kind: ClipboardPayloadKind.image.rawValue,
+            text: "",
+            mime: mime,
+            filename: filename,
+            data: data.base64EncodedString(),
+            width: width,
+            height: height,
+            sender: pairing.deviceName,
+            ts: Int64(now.timeIntervalSince1970)
+        )
+        let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+        return try await broadcastEnvelope(env, isMedia: true)
+    }
+
+    public func pushFile(
+        _ data: Data,
+        mime: String,
+        filename: String,
+        now: Date = .now
+    ) async throws -> PushOutcome {
+        guard !data.isEmpty else { throw ClipError.emptyText }
+        guard data.count <= Self.maxMediaBytes else { throw ClipError.tooLarge(bytes: data.count) }
+        let payload = ClipboardPayload(
+            kind: ClipboardPayloadKind.file.rawValue,
+            text: "",
+            mime: mime,
+            filename: filename,
+            data: data.base64EncodedString(),
+            sender: pairing.deviceName,
+            ts: Int64(now.timeIntervalSince1970)
+        )
+        let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+        return try await broadcastEnvelope(env, isMedia: true)
+    }
+
+    private func broadcastEnvelope(_ env: WireEnvelope, isMedia: Bool = false) async throws -> PushOutcome {
         let body = try JSONEncoder().encode(env)
+        let dTimeout = isMedia ? max(directTimeout, 3.0) : directTimeout
+        let rTimeout = isMedia ? max(relayTimeout, 15.0) : relayTimeout
 
         enum Result: Sendable { case direct(DirectHit), relay(ClipError?), none }
         var hits: [DirectHit] = []
@@ -113,7 +162,7 @@ public struct ClipClient: Sendable {
                     req.httpMethod = "POST"
                     req.httpBody = body
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    guard let (_, code) = try? await send(req, timeout: directTimeout), (200..<300).contains(code)
+                    guard let (_, code) = try? await send(req, timeout: dTimeout), (200..<300).contains(code)
                     else { return .none }
                     return .direct(DirectHit(url: url, kind: DirectKind(url), millis: start.millisSince))
                 }
@@ -124,7 +173,7 @@ public struct ClipClient: Sendable {
                 req.httpBody = body
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 do {
-                    let (_, code) = try await send(req, timeout: relayTimeout)
+                    let (_, code) = try await send(req, timeout: rTimeout)
                     return .relay(Self.relayError(code))
                 } catch {
                     return .relay(Self.mapError(error))

@@ -158,9 +158,115 @@ struct ClipboardHistoryTests {
         #expect(decoded.count == 1)
         #expect(decoded[0].id == id)
         #expect(decoded[0].remoteID == "env-legacy")
+        #expect(decoded[0].kind == .text)
+        #expect(decoded[0].mediaFileName == nil)
         #expect(decoded[0].text == "legacy item")
         #expect(decoded[0].isStarred == false)
         #expect(decoded[0].isArchived == false)
+    }
+
+    @Test func recordsMediaOnDiskAndCleansUpOnRemoveAndClear() {
+        let suite = "airclipboardkit-media-tests-\(UUID().uuidString)"
+        let mediaDir = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboardkit-media-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let store = ClipboardHistoryStore(suite: suite, mediaDirectory: mediaDir)
+        defer {
+            cleanup(suite)
+            try? FileManager.default.removeItem(at: mediaDir)
+        }
+
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02])
+        let pdf = Data("%PDF-1.7 test".utf8)
+
+        store.recordMedia(
+            kind: .image,
+            data: png,
+            mime: "image/png",
+            filename: "shot.png",
+            width: 640,
+            height: 480,
+            source: .pushed,
+            deviceName: "iPhone",
+            remoteID: "img-1"
+        )
+        store.recordMedia(
+            kind: .file,
+            data: pdf,
+            mime: "application/pdf",
+            filename: "report.pdf",
+            source: .pulled,
+            deviceName: "Mac",
+            remoteID: "file-1"
+        )
+
+        let items = store.load()
+        #expect(items.count == 2)
+        let fileItem = items[0]
+        let imgItem = items[1]
+        #expect(fileItem.kind == .file)
+        #expect(fileItem.filename == "report.pdf")
+        #expect(fileItem.byteSize == pdf.count)
+        #expect(store.mediaData(for: fileItem) == pdf)
+
+        #expect(imgItem.kind == .image)
+        #expect(imgItem.width == 640)
+        #expect(imgItem.height == 480)
+        #expect(store.mediaData(for: imgItem) == png)
+
+        let imgURL = store.mediaURL(for: imgItem)
+        let fileURL = store.mediaURL(for: fileItem)
+        #expect(imgURL != nil)
+        #expect(fileURL != nil)
+        if let imgURL {
+            #expect(FileManager.default.fileExists(atPath: imgURL.path))
+        }
+
+        store.remove(id: imgItem.id)
+        if let imgURL {
+            #expect(!FileManager.default.fileExists(atPath: imgURL.path))
+        }
+        if let fileURL {
+            #expect(FileManager.default.fileExists(atPath: fileURL.path))
+        }
+
+        store.clear()
+        #expect(store.load().isEmpty)
+        if let fileURL {
+            #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+        }
+    }
+
+    @Test func mergesRemoteMediaEnvelopes() {
+        let suite = "airclipboardkit-merge-media-\(UUID().uuidString)"
+        let mediaDir = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboardkit-merge-media-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let store = ClipboardHistoryStore(suite: suite, mediaDirectory: mediaDir)
+        defer {
+            cleanup(suite)
+            try? FileManager.default.removeItem(at: mediaDir)
+        }
+
+        let raw = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22])
+        let env = WireEnvelope(id: "m-img-1", senderID: "mac", nonce: "n", ciphertext: "c")
+        let payload = ClipboardPayload(
+            kind: "image",
+            text: "",
+            mime: "image/jpeg",
+            filename: "photo.jpg",
+            data: raw.base64EncodedString(),
+            width: 1024,
+            height: 768,
+            sender: "MacBook",
+            ts: 1_700_000_500
+        )
+
+        let merged = store.mergeRemoteEnvelopes([(env, payload)], groupID: "g-media", localSenderID: "iphone")
+        #expect(merged.count == 1)
+        #expect(merged[0].kind == .image)
+        #expect(merged[0].mime == "image/jpeg")
+        #expect(merged[0].width == 1024)
+        #expect(merged[0].height == 768)
+        #expect(store.mediaData(for: merged[0]) == raw)
     }
 
     @Test func preferencesDefaultsAndPersistence() {
