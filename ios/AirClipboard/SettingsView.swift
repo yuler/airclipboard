@@ -392,7 +392,7 @@ struct SettingsView: View {
             let wsConnected = isLiveWSConnected(for: r.target)
             switch r.target {
             case .direct(let url, .lan):
-                RouteRow(
+                return RouteRow(
                     id: "lan-\(idx)-\(url.absoluteString)",
                     title: String(localized: "LAN"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
@@ -401,7 +401,7 @@ struct SettingsView: View {
                     isWSConnected: wsConnected
                 )
             case .direct(let url, .tailscale):
-                RouteRow(
+                return RouteRow(
                     id: "ts-\(idx)-\(url.absoluteString)",
                     title: String(localized: "Tailscale"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
@@ -410,7 +410,7 @@ struct SettingsView: View {
                     isWSConnected: wsConnected
                 )
             case .relay(let url):
-                RouteRow(
+                return RouteRow(
                     id: "relay-\(idx)-\(url.absoluteString)",
                     title: String(localized: "Relay"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
