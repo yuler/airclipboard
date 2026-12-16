@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          install_args: xcodegen github:rudrankriyam/App-Store-Connect-CLI
+          install_args: xcodegen github:rorkai/App-Store-Connect-CLI
       - name: Archive, sign, upload
         shell: bash # -eo pipefail: a failed upload must fail the step, not be masked by `tail`
         env:
