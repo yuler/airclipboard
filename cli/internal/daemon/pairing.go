@@ -152,6 +152,8 @@ func (d *Daemon) UpdateConfig(req ConfigUpdateRequest) (Status, error) {
 		return Status{}, ErrNotPaired
 	}
 	next := *cfg
+	next.Groups = append([]config.Group(nil), cfg.Groups...)
+	next.EnsureGroups()
 	listenChanged := false
 
 	if req.DeviceName != nil {
@@ -188,7 +190,6 @@ func (d *Daemon) UpdateConfig(req ConfigUpdateRequest) (Status, error) {
 		next.AutoWriteClipboard = &v
 	}
 	// Sync updated fields back to the active group entry.
-	next.EnsureGroups()
 	for i := range next.Groups {
 		if next.Groups[i].ID == next.ActiveGroupID {
 			next.Groups[i].Name = next.GroupName

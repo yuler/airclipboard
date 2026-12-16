@@ -47,29 +47,30 @@ type GroupSummary struct {
 }
 
 type Status struct {
-	APIVersion         int            `json:"api_version"`
-	DaemonVersion      string         `json:"daemon_version"`
-	Paired             bool           `json:"paired"`
-	Connected          bool           `json:"connected"`
-	Paused             bool           `json:"paused"`
-	Route              string         `json:"route"`
-	ChannelPrefix      string         `json:"channel_prefix"`
-	RelayURL           string         `json:"relay_url"`
-	RelayTokenSet      bool           `json:"relay_token_set,omitempty"`
-	ListenAddr         string         `json:"listen_addr,omitempty"`
-	DirectAddr         string         `json:"direct_addr"`
-	DirectReady        bool           `json:"direct_ready"`
-	DirectError        string         `json:"direct_error,omitempty"`
-	LANIP              string         `json:"lan_ip,omitempty"`
-	DeviceName         string         `json:"device_name"`
-	GroupName          string         `json:"group_name,omitempty"`
-	ActiveGroupID      string         `json:"active_group_id,omitempty"`
-	Groups             []GroupSummary `json:"groups,omitempty"`
-	AutoBroadcast      bool           `json:"auto_broadcast"`
-	AutoWriteClipboard bool           `json:"auto_write_clipboard"`
-	LastSyncUnix       int64          `json:"last_sync_unix,omitempty"`
-	LastSyncSender     string         `json:"last_sync_sender,omitempty"`
-	Peers              []PeerInfo     `json:"peers,omitempty"`
+	APIVersion            int            `json:"api_version"`
+	DaemonVersion         string         `json:"daemon_version"`
+	Paired                bool           `json:"paired"`
+	Connected             bool           `json:"connected"`
+	Paused                bool           `json:"paused"`
+	Route                 string         `json:"route"`
+	ChannelPrefix         string         `json:"channel_prefix"`
+	RelayURL              string         `json:"relay_url"`
+	RelayTokenSet         bool           `json:"relay_token_set,omitempty"`
+	ListenAddr            string         `json:"listen_addr,omitempty"`
+	DirectAddr            string         `json:"direct_addr"`
+	DirectReady           bool           `json:"direct_ready"`
+	DirectError           string         `json:"direct_error,omitempty"`
+	DirectFirewallWarning string         `json:"direct_firewall_warning,omitempty"`
+	LANIP                 string         `json:"lan_ip,omitempty"`
+	DeviceName            string         `json:"device_name"`
+	GroupName             string         `json:"group_name,omitempty"`
+	ActiveGroupID         string         `json:"active_group_id,omitempty"`
+	Groups                []GroupSummary `json:"groups,omitempty"`
+	AutoBroadcast         bool           `json:"auto_broadcast"`
+	AutoWriteClipboard    bool           `json:"auto_write_clipboard"`
+	LastSyncUnix          int64          `json:"last_sync_unix,omitempty"`
+	LastSyncSender        string         `json:"last_sync_sender,omitempty"`
+	Peers                 []PeerInfo     `json:"peers,omitempty"`
 }
 
 type Event struct {
@@ -207,18 +208,19 @@ func (d *Daemon) Status() Status {
 		return peers[i].LastSeenUnix > peers[j].LastSeenUnix
 	})
 	st := Status{
-		APIVersion:     APIVersion,
-		DaemonVersion:  Version,
-		Paired:         d.cfg != nil,
-		Connected:      d.connected.Load(),
-		Paused:         d.paused.Load(),
-		DirectAddr:     d.directAddr,
-		DirectReady:    d.directAddr != "" && d.directError == "",
-		DirectError:    d.directError,
-		LANIP:          config.PrimaryLANIP(),
-		LastSyncUnix:   d.lastSyncUnix,
-		LastSyncSender: d.lastSyncSender,
-		Peers:          peers,
+		APIVersion:            APIVersion,
+		DaemonVersion:         Version,
+		Paired:                d.cfg != nil,
+		Connected:             d.connected.Load(),
+		Paused:                d.paused.Load(),
+		DirectAddr:            d.directAddr,
+		DirectReady:           d.directAddr != "" && d.directError == "",
+		DirectError:           d.directError,
+		DirectFirewallWarning: "",
+		LANIP:                 config.PrimaryLANIP(),
+		LastSyncUnix:          d.lastSyncUnix,
+		LastSyncSender:        d.lastSyncSender,
+		Peers:                 peers,
 	}
 	if d.cfg != nil {
 		prefix := d.channelID
@@ -255,6 +257,13 @@ func (d *Daemon) Status() Status {
 					Active:        g.ID == d.cfg.ActiveGroupID,
 				})
 			}
+		}
+		if st.DirectReady {
+			addr := st.DirectAddr
+			if addr == "" {
+				addr = st.ListenAddr
+			}
+			st.DirectFirewallWarning = checkDirectFirewallWarning(addr)
 		}
 		if d.lastRoute != "" {
 			st.Route = d.lastRoute
@@ -431,7 +440,15 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 
 	res, err := client.Push(ctx, chID, env)
 	if err != nil {
-		return res, err
+		// In LAN-only mode (Relay disabled), if our local Direct HTTP server is up,
+		// the encrypted payload is already stored in d.latestEnvelope for LAN/mobile
+		// peers (e.g. iOS) to pull even when no direct desktop push targets exist.
+		if cfg.RelayURL == "" && d.DirectAddr() != "" {
+			res = transport.PushResult{Route: "direct"}
+			err = nil
+		} else {
+			return res, err
+		}
 	}
 	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
@@ -702,6 +719,9 @@ func (d *Daemon) startSyncLoopsLocked() error {
 		directSrv := &http.Server{Handler: d.directMux()}
 		d.directSrv = directSrv
 		go func() { _ = directSrv.Serve(directLn) }()
+		if warn := checkDirectFirewallWarning(boundAddr.String()); warn != "" {
+			fmt.Fprintf(os.Stderr, "[warn] %s\n", warn)
+		}
 	}
 
 	syncCtx, syncCancel := context.WithCancel(d.runCtx)
@@ -742,31 +762,47 @@ func (d *Daemon) restartSyncLoops() error {
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
+	var (
+		sockLock *os.File
+		sockLn   net.Listener
+		sockSrv  *http.Server
+	)
+	if d.socketPath != "" {
+		if err := os.MkdirAll(filepath.Dir(d.socketPath), 0o700); err != nil {
+			return err
+		}
+		var err error
+		sockLock, err = acquireSocketLock(d.socketPath)
+		if err != nil {
+			return err
+		}
+		defer releaseSocketLock(sockLock)
+
+		if probe, err := net.DialTimeout("unix", d.socketPath, 300*time.Millisecond); err == nil {
+			_ = probe.Close()
+			return fmt.Errorf("another airclipboard daemon is already running at %s", d.socketPath)
+		}
+		_ = os.Remove(d.socketPath)
+		sockLn, err = net.Listen("unix", d.socketPath)
+		if err != nil {
+			return fmt.Errorf("unix socket failed at %s: %w", d.socketPath, err)
+		}
+		_ = os.Chmod(d.socketPath, 0o600)
+	}
+
 	d.syncMu.Lock()
 	d.runCtx = ctx
 	err := d.startSyncLoopsLocked()
 	d.syncMu.Unlock()
 	if err != nil {
+		if sockLn != nil {
+			_ = sockLn.Close()
+			_ = os.Remove(d.socketPath)
+		}
 		return err
 	}
 
-	var sockSrv *http.Server
-	if d.socketPath != "" {
-		if err := os.MkdirAll(filepath.Dir(d.socketPath), 0o700); err != nil {
-			d.syncMu.Lock()
-			d.stopSyncLoopsLocked()
-			d.syncMu.Unlock()
-			return err
-		}
-		_ = os.Remove(d.socketPath)
-		sockLn, err := net.Listen("unix", d.socketPath)
-		if err != nil {
-			d.syncMu.Lock()
-			d.stopSyncLoopsLocked()
-			d.syncMu.Unlock()
-			return fmt.Errorf("unix socket failed at %s: %w", d.socketPath, err)
-		}
-		_ = os.Chmod(d.socketPath, 0o600)
+	if sockLn != nil {
 		sockSrv = &http.Server{Handler: d.socketMux(ctx)}
 		go func() { _ = sockSrv.Serve(sockLn) }()
 	}

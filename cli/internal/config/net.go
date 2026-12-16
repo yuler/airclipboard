@@ -14,19 +14,24 @@ const (
 )
 
 // LocalLANIPs returns active non-loopback IPv4 addresses on this machine,
-// ordered with private LAN (RFC1918) first, then Tailscale CGNAT (100.64.0.0/10),
-// then any other non-loopback IPv4 addresses.
+// ordered with private LAN (RFC1918) first, then Tailscale CGNAT (100.64.0.0/10).
+// Container bridges, virtual/veth adapters, carrier-down interfaces, and
+// non-LAN proxy TUN interfaces (e.g. Mihomo/Clash) are filtered out.
 func LocalLANIPs() []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	var privateIPs, tailscaleIPs, otherIPs []string
+	var privateIPs, tailscaleIPs []string
 	seen := make(map[string]struct{})
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		if isIgnoredInterfaceName(iface.Name) {
+			continue
+		}
+		isRunning := iface.Flags&net.FlagRunning != 0
 		addrs, err := iface.Addrs()
 		if err != nil {
 			continue
@@ -50,22 +55,55 @@ func LocalLANIPs() []string {
 			if _, ok := seen[s]; ok {
 				continue
 			}
-			seen[s] = struct{}{}
 			switch {
-			case isRFC1918(ip4):
-				privateIPs = append(privateIPs, s)
 			case isTailscaleCGNAT(ip4):
+				seen[s] = struct{}{}
 				tailscaleIPs = append(tailscaleIPs, s)
-			default:
-				otherIPs = append(otherIPs, s)
+			case isRFC1918(ip4) && isRunning:
+				seen[s] = struct{}{}
+				privateIPs = append(privateIPs, s)
 			}
 		}
 	}
-	out := make([]string, 0, len(privateIPs)+len(tailscaleIPs)+len(otherIPs))
+	out := make([]string, 0, len(privateIPs)+len(tailscaleIPs))
 	out = append(out, privateIPs...)
 	out = append(out, tailscaleIPs...)
-	out = append(out, otherIPs...)
 	return out
+}
+
+func isIgnoredInterfaceName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" {
+		return false
+	}
+	ignoredPrefixes := []string{
+		"docker",
+		"br-",
+		"veth",
+		"virbr",
+		"cni",
+		"podman",
+		"flannel",
+		"kube",
+		"vmnet",
+		"vboxnet",
+		"lxcbr",
+		"lxdbr",
+		"incusbr",
+		"cali",
+		"weave",
+		"cilium",
+		"mihomo",
+		"clash",
+		"sing-box",
+		"meta",
+	}
+	for _, p := range ignoredPrefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // PrimaryLANIP returns the preferred local LAN IPv4 address, or "" if none found.
