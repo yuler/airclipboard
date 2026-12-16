@@ -444,7 +444,7 @@ struct HomeView: View {
     }
 
     private var statusDotColor: Color {
-        if model.hasReachableRoute { return .green }
+        if model.hasReachableRoute || model.isLiveWSConnected { return .green }
         if model.probing { return .orange }
         return .secondary
     }

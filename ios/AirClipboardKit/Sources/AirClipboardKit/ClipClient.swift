@@ -83,6 +83,11 @@ public struct ClipClient: Sendable {
         self.transport = transport
     }
 
+    /// Creates a foreground WebSocket subscriber using this client's pairing, keys, and Direct Endpoint candidates.
+    public func liveSubscriber() -> LiveSubscriber {
+        LiveSubscriber(pairing: pairing, keys: keys, candidates: candidates)
+    }
+
     // MARK: Push
 
     public func push(_ text: String, now: Date = .now) async throws -> PushOutcome {

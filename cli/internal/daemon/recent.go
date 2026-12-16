@@ -200,6 +200,7 @@ func (d *Daemon) DeleteRecent(ctx context.Context, id string) error {
 	if err == nil {
 		d.markSeen(env.ID)
 		_, _ = client.Push(ctx, chID, env)
+		d.wsHub.BroadcastEnvelope(env)
 	}
 	d.emit(Event{Type: "history_changed", Sender: cfg.DeviceName})
 	return nil
@@ -227,6 +228,7 @@ func (d *Daemon) ClearRecent(ctx context.Context) error {
 	if err == nil {
 		d.markSeen(env.ID)
 		_, _ = client.Push(ctx, chID, env)
+		d.wsHub.BroadcastEnvelope(env)
 	}
 	d.emit(Event{Type: "history_changed", Sender: cfg.DeviceName})
 	return nil

@@ -19,6 +19,10 @@ enum AirClipboardService {
         return try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
     }
 
+    static func liveSubscriber() throws -> LiveSubscriber {
+        try client().liveSubscriber()
+    }
+
     /// Broadcasts `text` to the active group and returns e.g. "Broadcast · LAN 14ms".
     static func push(_ text: String, source: ClipboardHistorySource = .pushed) async throws -> String {
         let pairing = try activePairing()

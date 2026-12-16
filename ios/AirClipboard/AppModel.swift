@@ -56,12 +56,14 @@ final class AppModel {
     private(set) var clipboardSnapshot: ClipboardSnapshot?
     private(set) var liveToast: LiveToast?
     private(set) var highlightedItemID: UUID?
+    private(set) var liveRouteState: LiveRouteState = .disconnected
 
     private let store = AirClipboardService.store
     private let cache = AirClipboardService.cache
     private let historyStore = AirClipboardService.history
 
-    @ObservationIgnored private var liveSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var liveWSTask: Task<Void, Never>?
+    @ObservationIgnored private var livePollTask: Task<Void, Never>?
     @ObservationIgnored private var toastClearTask: Task<Void, Never>?
 
     var pairing: Pairing? { registry.active }
@@ -69,6 +71,10 @@ final class AppModel {
 
     var hasReachableRoute: Bool {
         probes.contains { $0.millis != nil }
+    }
+
+    var isLiveWSConnected: Bool {
+        liveRouteState.isConnected
     }
 
     var bestRouteSummary: String? {
@@ -212,7 +218,16 @@ final class AppModel {
         refreshClipboardPreview()
         guard pairing != nil else { return }
         let found = await BonjourBrowser.browse()
-        if !found.isEmpty { cache.save(found) }
+        if !found.isEmpty {
+            cache.save(found)
+            if liveSyncEnabled {
+                if case .connected(.lan, _) = liveRouteState {
+                    // Already live on LAN WebSocket.
+                } else {
+                    startLiveSync()
+                }
+            }
+        }
         async let syncTask: Void = syncHistory(detectIncoming: false)
         async let probeTask: Void = probe()
         _ = await (syncTask, probeTask)
@@ -221,18 +236,80 @@ final class AppModel {
     func startLiveSync() {
         stopLiveSync()
         guard liveSyncEnabled, pairing != nil else { return }
-        liveSyncTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2.5))
+        startFallbackPolling()
+
+        guard let subscriber = try? AirClipboardService.liveSubscriber() else { return }
+        liveWSTask = Task { [weak self] in
+            for await event in subscriber.events() {
                 guard !Task.isCancelled, let self, self.liveSyncEnabled, self.pairing != nil else { break }
-                await self.syncHistory(detectIncoming: true)
+                switch event {
+                case .state(let state):
+                    self.liveRouteState = state
+                    if state.isConnected {
+                        self.stopFallbackPolling()
+                    } else {
+                        self.startFallbackPolling()
+                    }
+                case .envelope(let env, let payload):
+                    self.handleLiveEnvelope(env, payload: payload)
+                }
+            }
+            if let self, !Task.isCancelled {
+                self.liveRouteState = .disconnected
+                if self.liveSyncEnabled, self.pairing != nil {
+                    self.startFallbackPolling()
+                }
             }
         }
     }
 
     func stopLiveSync() {
-        liveSyncTask?.cancel()
-        liveSyncTask = nil
+        liveWSTask?.cancel()
+        liveWSTask = nil
+        stopFallbackPolling()
+        liveRouteState = .disconnected
+    }
+
+    private func startFallbackPolling() {
+        guard livePollTask == nil, liveSyncEnabled, pairing != nil else { return }
+        livePollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled, let self, self.liveSyncEnabled, self.pairing != nil else { break }
+                if self.isLiveWSConnected { break }
+                await self.syncHistory(detectIncoming: true)
+            }
+        }
+    }
+
+    private func stopFallbackPolling() {
+        livePollTask?.cancel()
+        livePollTask = nil
+    }
+
+    private func handleLiveEnvelope(_ env: WireEnvelope, payload: ClipboardPayload) {
+        guard let pairing else { return }
+        if env.senderID == pairing.senderID { return }
+
+        let previousKeys = Set(history.map { $0.remoteID ?? $0.text })
+        let merged = historyStore.mergeRemoteEnvelopes(
+            [(env, payload)],
+            groupID: pairing.id,
+            localSenderID: pairing.senderID
+        )
+        history = merged
+
+        if payload.op == "delete" || payload.op == "clear" {
+            return
+        }
+        if let incoming = merged.first(where: { $0.remoteID == env.id }) ?? merged.first,
+           incoming.source == .pulled,
+           !incoming.isArchived {
+            let key = incoming.remoteID ?? incoming.text
+            if !previousKeys.contains(key) {
+                handleIncomingItem(incoming)
+            }
+        }
     }
 
     func reloadPreferencesAndHistory() {
