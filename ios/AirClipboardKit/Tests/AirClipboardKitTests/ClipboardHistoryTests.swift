@@ -28,6 +28,8 @@ struct ClipboardHistoryTests {
         #expect(reloaded[0].source == .pushed)
         #expect(reloaded[0].deviceName == "MacBook Pro")
         #expect(reloaded[0].timestamp == t2)
+        #expect(reloaded[0].isStarred == false)
+        #expect(reloaded[0].isArchived == false)
         #expect(reloaded[1].text == "first")
         #expect(reloaded[1].source == .clipboard)
         #expect(reloaded[1].deviceName == nil)
@@ -100,15 +102,88 @@ struct ClipboardHistoryTests {
         #expect(store.load().isEmpty)
     }
 
-    @Test func autoCapturePreferenceDefaultsFalseAndPersists() {
+    @Test func toggleAndBatchStarArchiveAndRemove() {
+        let (store, suite) = makeStore()
+        defer { cleanup(suite) }
+
+        store.record(text: "one", source: .pulled, deviceName: "Mac", groupID: "g1")
+        store.record(text: "two", source: .pulled, deviceName: "Mac", groupID: "g1")
+        store.record(text: "three", source: .pushed, deviceName: "iPhone", groupID: "g1")
+
+        let initial = store.load(groupID: "g1")
+        let id3 = initial[0].id
+        let id2 = initial[1].id
+        let id1 = initial[2].id
+
+        let starredOne = store.toggleStar(id: id2, groupID: "g1")
+        #expect(starredOne.first { $0.id == id2 }?.isStarred == true)
+        #expect(starredOne.first { $0.id == id3 }?.isStarred == false)
+
+        let unstarred = store.toggleStar(id: id2, groupID: "g1")
+        #expect(unstarred.first { $0.id == id2 }?.isStarred == false)
+
+        let batchStarred = store.setStarred(ids: [id1, id3], starred: true, groupID: "g1")
+        #expect(batchStarred.first { $0.id == id1 }?.isStarred == true)
+        #expect(batchStarred.first { $0.id == id2 }?.isStarred == false)
+        #expect(batchStarred.first { $0.id == id3 }?.isStarred == true)
+
+        let archivedOne = store.toggleArchive(id: id1, groupID: "g1")
+        #expect(archivedOne.first { $0.id == id1 }?.isArchived == true)
+
+        let batchArchived = store.setArchived(ids: [id2, id3], archived: true, groupID: "g1")
+        #expect(batchArchived.allSatisfy(\.isArchived))
+
+        let afterBatchDelete = store.remove(ids: [id1, id3], groupID: "g1")
+        #expect(afterBatchDelete.map(\.id) == [id2])
+        #expect(store.load(groupID: "g1").map(\.text) == ["two"])
+    }
+
+    @Test func decodesLegacyJSONWithoutStarOrArchiveFlags() throws {
+        let id = UUID()
+        let json = """
+        [
+          {
+            "id": "\(id.uuidString)",
+            "remoteID": "env-legacy",
+            "text": "legacy item",
+            "source": "pulled",
+            "deviceName": "Linux",
+            "timestamp": 1700000000
+          }
+        ]
+        """
+        let data = Data(json.utf8)
+        let decoded = try JSONDecoder().decode([ClipboardHistoryItem].self, from: data)
+        #expect(decoded.count == 1)
+        #expect(decoded[0].id == id)
+        #expect(decoded[0].remoteID == "env-legacy")
+        #expect(decoded[0].text == "legacy item")
+        #expect(decoded[0].isStarred == false)
+        #expect(decoded[0].isArchived == false)
+    }
+
+    @Test func preferencesDefaultsAndPersistence() {
         let (store, suite) = makeStore()
         defer { cleanup(suite) }
 
         #expect(store.autoCaptureClipboard == false)
+        #expect(store.liveSyncEnabled == true)
+        #expect(store.autoCopyIncoming == true)
+        #expect(store.pastePermissionVerified == false)
+        #expect(store.shortcutsCardDismissed == false)
+
         store.autoCaptureClipboard = true
-        #expect(ClipboardHistoryStore(suite: suite).autoCaptureClipboard == true)
-        store.autoCaptureClipboard = false
-        #expect(ClipboardHistoryStore(suite: suite).autoCaptureClipboard == false)
+        store.liveSyncEnabled = false
+        store.autoCopyIncoming = false
+        store.pastePermissionVerified = true
+        store.shortcutsCardDismissed = true
+
+        let reloaded = ClipboardHistoryStore(suite: suite)
+        #expect(reloaded.autoCaptureClipboard == true)
+        #expect(reloaded.liveSyncEnabled == false)
+        #expect(reloaded.autoCopyIncoming == false)
+        #expect(reloaded.pastePermissionVerified == true)
+        #expect(reloaded.shortcutsCardDismissed == true)
     }
 
     @Test func mergesRemoteEnvelopesWithDeleteAndClearTombstones() {
@@ -133,5 +208,17 @@ struct ClipboardHistoryTests {
         )
         #expect(merged.map(\.text) == ["keep"])
         #expect(merged.first?.remoteID == "e2")
+
+        // Preserves local star/archive flags on subsequent merges.
+        if let keepID = merged.first?.id {
+            store.toggleStar(id: keepID, groupID: "grp-1")
+            let remerged = store.mergeRemoteEnvelopes(
+                [(env2, p2)],
+                groupID: "grp-1",
+                localSenderID: "iphone"
+            )
+            #expect(remerged.first?.isStarred == true)
+            #expect(remerged.first?.id == keepID)
+        }
     }
 }
