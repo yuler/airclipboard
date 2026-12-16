@@ -104,6 +104,8 @@
   "settings.sectionLanDirect": "LAN Direct Listener",
   "settings.listeningOn": "Listening on %1",
   "settings.sectionRelay": "Blind Relay",
+  "settings.enableRelay": "Enable Blind Relay",
+  "settings.relayDisabledLanOnly": "LAN-only mode (Blind Relay disabled)",
   "settings.relayTokenConfigured": "Configured (leave blank to keep)",
   "settings.relayTokenOptional": "Relay Token (optional)",
   "settings.relayConnected": "Relay connected",

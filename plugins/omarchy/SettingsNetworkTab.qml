@@ -16,6 +16,7 @@ Column {
   property color urgent: Commons.Color.urgent
   property color dim: Qt.darker(foreground, 1.45)
   property string fontFamily: Style.font.family
+  property bool relayEnabled: false
 
   spacing: Style.space(10)
 
@@ -51,7 +52,11 @@ Column {
     if (!daemon || !daemon.status) return
     var st = daemon.status
     directPortField.text = extractPortDisplay(st.listen_addr || st.direct_addr || ":47890")
-    relayUrlField.text = String(st.relay_url || "")
+    var rUrl = String(st.relay_url || "").trim()
+    root.relayEnabled = rUrl !== ""
+    if (rUrl !== "") {
+      relayUrlField.text = rUrl
+    }
     relayTokenField.text = ""
   }
 
@@ -178,8 +183,48 @@ Column {
         fontFamily: root.fontFamily
       }
 
+      RowLayout {
+        width: parent.width
+        spacing: Style.space(8)
+
+        Text {
+          Layout.fillWidth: true
+          textFormat: Text.PlainText
+          text: root.t("settings.enableRelay")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+        }
+
+        ToggleSwitch {
+          checked: root.relayEnabled
+          busy: daemon !== null && daemon.busy
+          foreground: root.foreground
+          accent: root.accent
+          onToggled: {
+            var next = !root.relayEnabled
+            root.relayEnabled = next
+            if (!next && daemon && !daemon.busy) {
+              daemon.updateConfig({ relay_url: "" })
+            }
+          }
+        }
+      }
+
+      Text {
+        visible: !root.relayEnabled
+        width: parent.width
+        textFormat: Text.PlainText
+        text: root.t("settings.relayDisabledLanOnly")
+        color: root.dim
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+
       TextField {
         id: relayUrlField
+        visible: root.relayEnabled
         width: parent.width
         placeholderText: "http://192.168.1.10:47891"
         foreground: root.foreground
@@ -188,6 +233,7 @@ Column {
 
       TextField {
         id: relayTokenField
+        visible: root.relayEnabled
         width: parent.width
         password: true
         placeholderText: (daemon && daemon.status && daemon.status.relay_token_set === true)
@@ -198,6 +244,7 @@ Column {
       }
 
       RowLayout {
+        visible: root.relayEnabled
         width: parent.width
         spacing: Style.space(6)
 
@@ -235,9 +282,9 @@ Column {
         if (!daemon || daemon.busy) return
         var patch = {
           listen_addr: root.normalizeListenAddr(directPortField.text),
-          relay_url: relayUrlField.text.trim()
+          relay_url: root.relayEnabled ? relayUrlField.text.trim() : ""
         }
-        if (relayTokenField.text.length > 0) {
+        if (root.relayEnabled && relayTokenField.text.length > 0) {
           patch.relay_token = relayTokenField.text
         }
         daemon.updateConfig(patch, function(ok) {

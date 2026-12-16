@@ -29,19 +29,27 @@ Item {
   property string broadcastNotice: ""
   property string configError: ""
   property string configSavedNotice: ""
-  property bool systemdEnabled: false
-  property bool systemdBusy: false
-  property string systemdError: ""
-  property int firewallBlockedPort: 0
-  property bool firewallDismissed: false
-  property bool firewallBusy: false
-  property string firewallError: ""
+  // Systemd & UFW firewall helpers (see SystemServiceHelper.qml)
+  readonly property bool systemdEnabled: sysHelper.systemdEnabled
+  readonly property bool systemdBusy: sysHelper.systemdBusy
+  readonly property string systemdError: sysHelper.systemdError
+  readonly property int firewallBlockedPort: sysHelper.firewallBlockedPort
+  readonly property bool firewallDismissed: sysHelper.firewallDismissed
+  readonly property bool firewallBusy: sysHelper.firewallBusy
+  readonly property string firewallError: sysHelper.firewallError
+  readonly property string firewallCommand: sysHelper.firewallCommand
   property bool busy: false
   property int nowSec: Math.floor(Date.now() / 1000)
 
-  readonly property string firewallCommand: firewallBlockedPort > 0
-    ? ("sudo ufw allow " + firewallBlockedPort + "/tcp comment 'AirClipboard'")
-    : ""
+  SystemServiceHelper {
+    id: sysHelper
+    pluginDir: root.pluginDir
+    strings: root.strings
+    onFirewallUpdated: {
+      root.checkFirewall()
+      root.refresh()
+    }
+  }
 
   readonly property bool paired: status !== null && status.paired === true
   readonly property bool paused: status !== null && status.paused === true
@@ -106,20 +114,14 @@ Item {
               root.status = msg.status || null
               root.recent = Array.isArray(msg.recent) ? msg.recent : []
               root.guests = Array.isArray(msg.guests) ? msg.guests : []
-              var blocked = Number(msg.ufw_blocked_port || 0)
-              if (blocked !== root.firewallBlockedPort) {
-                root.firewallBlockedPort = blocked
-                root.firewallDismissed = false
-                if (blocked === 0) root.firewallError = ""
-              }
+              sysHelper.applyBlockedPort(Number(msg.ufw_blocked_port || 0))
               root.nowSec = Math.floor(Date.now() / 1000)
             } else {
               root.status = null
               root.recent = []
               root.guests = []
               root.pairingURI = ""
-              root.firewallBlockedPort = 0
-              root.firewallDismissed = false
+              sysHelper.resetFirewall()
             }
             root.stateUpdated()
           } else if (msg.kind === "event" && msg.event) {
@@ -269,147 +271,32 @@ Item {
     onTriggered: root.configSavedNotice = ""
   }
 
-  Process {
-    id: systemdCheckProc
-    command: ["systemctl", "--user", "is-enabled", "airclipboard.service"]
-    running: false
-    onExited: function(exitCode, exitStatus) {
-      root.systemdEnabled = (exitCode === 0)
-      root.systemdBusy = false
-    }
-  }
-
-  Process {
-    id: systemdActionProc
-    running: false
-    stderr: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var msg = String(text || "").trim()
-        if (msg) root._lastSystemdStderr = msg
-      }
-    }
-    onExited: function(exitCode, exitStatus) {
-      if (exitCode !== 0) {
-        root.systemdError = root._lastSystemdStderr || "systemctl failed"
-      } else {
-        root.systemdError = ""
-      }
-      root._lastSystemdStderr = ""
-      root.refreshSystemdStatus()
-    }
-  }
-  property string _lastSystemdStderr: ""
-
-  Process {
-    id: firewallCheckProc
-    running: false
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var trimmed = String(text || "").trim()
-        if (!trimmed) return
-        try {
-          var res = JSON.parse(trimmed)
-          var blocked = Number(res.blocked_port || 0)
-          if (blocked !== root.firewallBlockedPort) {
-            root.firewallBlockedPort = blocked
-            root.firewallDismissed = false
-          }
-          if (blocked === 0) root.firewallError = ""
-        } catch (e) {}
-      }
-    }
-  }
-
-  Process {
-    id: firewallAllowProc
-    running: false
-    stderr: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var msg = String(text || "").trim()
-        if (msg) root._lastFirewallStderr = msg
-      }
-    }
-    onExited: function(exitCode, exitStatus) {
-      root.firewallBusy = false
-      if (exitCode !== 0) {
-        root.firewallError = root._lastFirewallStderr || (root.strings ? root.strings.t("firewall.allowFailed") : "Authorization cancelled or failed")
-      } else {
-        root.firewallError = ""
-      }
-      root._lastFirewallStderr = ""
-      root.checkFirewall()
-      root.refresh()
-    }
-  }
-  property string _lastFirewallStderr: ""
-
   function checkFirewall() {
-    if (!root.pluginDir || firewallCheckProc.running) return
     var addr = (root.status && (root.status.direct_addr || root.status.listen_addr)) ? String(root.status.direct_addr || root.status.listen_addr) : ""
-    if (!addr || !root.status || !root.status.direct_ready) {
-      root.firewallBlockedPort = 0
-      return
-    }
-    firewallCheckProc.command = ["python3", "-u", root.pluginDir + "/daemon_bridge.py", "ufw-check", addr]
-    firewallCheckProc.running = true
+    sysHelper.checkFirewall(addr, root.status !== null && root.status.direct_ready === true)
   }
 
-  function allowFirewallPort() {
-    if (root.firewallBusy || firewallAllowProc.running || root.firewallBlockedPort <= 0) return
-    root.firewallBusy = true
-    root.firewallError = ""
-    root._lastFirewallStderr = ""
-    firewallAllowProc.command = [
-      "pkexec", "ufw", "allow",
-      String(root.firewallBlockedPort) + "/tcp",
-      "comment", "AirClipboard"
-    ]
-    firewallAllowProc.running = true
-  }
-
-  function dismissFirewallWarning() {
-    root.firewallDismissed = true
-  }
-
-  function refreshSystemdStatus() {
-    if (systemdCheckProc.running) return
-    systemdCheckProc.running = true
-  }
-
-  function setSystemdEnabled(enabled) {
-    if (root.systemdBusy || systemdActionProc.running) return
-    root.systemdBusy = true
-    root.systemdError = ""
-    root._lastSystemdStderr = ""
-    if (enabled) {
-      var unitSrc = root.pluginDir + "/systemd/airclipboard.service"
-      systemdActionProc.command = [
-        "sh", "-c",
-        "mkdir -p \"$HOME/.config/systemd/user\" && " +
-        "if [ ! -f \"$HOME/.config/systemd/user/airclipboard.service\" ] && [ -f \"$1\" ]; then cp \"$1\" \"$HOME/.config/systemd/user/airclipboard.service\"; fi && " +
-        "systemctl --user daemon-reload && systemctl --user enable --now airclipboard.service",
-        "sh", unitSrc
-      ]
-    } else {
-      systemdActionProc.command = ["systemctl", "--user", "disable", "airclipboard.service"]
-    }
-    systemdActionProc.running = true
-  }
+  function allowFirewallPort() { sysHelper.allowFirewallPort() }
+  function dismissFirewallWarning() { sysHelper.dismissFirewallWarning() }
+  function refreshSystemdStatus() { sysHelper.refreshSystemdStatus() }
+  function setSystemdEnabled(enabled) { sysHelper.setSystemdEnabled(enabled) }
 
   function startDaemon() {
     root.actionError = ""
-    Quickshell.execDetached(["sh", "-c", "exec airclipboard daemon >/dev/null 2>&1"])
+    Quickshell.execDetached([
+      "sh", "-c",
+      "if systemctl --user is-enabled --quiet airclipboard.service 2>/dev/null; then " +
+      "pkill -x airclipboard 2>/dev/null || true; sleep 0.2; systemctl --user start airclipboard.service; " +
+      "else exec airclipboard daemon >/dev/null 2>&1; fi"
+    ])
   }
 
   function restartDaemon() {
     root.actionError = ""
     Quickshell.execDetached([
       "sh", "-c",
-      "if systemctl --user is-active --quiet airclipboard.service 2>/dev/null; then " +
-      "systemctl --user restart airclipboard.service; " +
+      "if systemctl --user is-active --quiet airclipboard.service 2>/dev/null || systemctl --user is-enabled --quiet airclipboard.service 2>/dev/null; then " +
+      "systemctl --user stop airclipboard.service 2>/dev/null || true; pkill -x airclipboard 2>/dev/null || true; sleep 0.2; systemctl --user start airclipboard.service; " +
       "else pkill -x airclipboard 2>/dev/null || true; sleep 0.2; exec airclipboard daemon >/dev/null 2>&1; fi"
     ])
   }

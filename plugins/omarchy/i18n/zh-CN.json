@@ -104,6 +104,8 @@
   "settings.sectionLanDirect": "局域网直连监听",
   "settings.listeningOn": "正在监听 %1",
   "settings.sectionRelay": "盲中继（Relay）",
+  "settings.enableRelay": "启用盲中继（Relay）",
+  "settings.relayDisabledLanOnly": "当前为纯局域网模式（已关闭中继）",
   "settings.relayTokenConfigured": "已配置（留空保持不变）",
   "settings.relayTokenOptional": "中继令牌（可选）",
   "settings.relayConnected": "中继已连接",
