@@ -116,6 +116,7 @@ def fetch_snapshot(socket_path: str):
         "status": status_data,
         "recent": recent_data,
         "guests": guest_data,
+        "ufw_blocked_port": check_ufw_blocked_port(status_data),
     }
 
 
@@ -225,6 +226,113 @@ def cmd_call(args):
         return 0
 
 
+def _parse_listen_port(addr: str) -> int:
+    s = str(addr or "").strip()
+    if not s:
+        return 0
+    if ":" in s:
+        s = s.rsplit(":", 1)[1]
+    try:
+        p = int(s)
+        return p if 1 <= p <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _port_spec_matches(spec: str, port: int) -> bool:
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part:
+            lo_s, hi_s = part.split(":", 1)
+            try:
+                if int(lo_s) <= port <= int(hi_s):
+                    return True
+            except ValueError:
+                pass
+        else:
+            try:
+                if int(part) == port:
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
+def _ufw_rules_allow_tcp_port(path: str, port: int) -> bool:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+    except OSError:
+        return False
+    for line in content.splitlines():
+        fields = line.strip().split()
+        if len(fields) < 4 or fields[0] != "-A" or not fields[1].endswith("user-input"):
+            continue
+        proto = ""
+        target = ""
+        matched = False
+        i = 2
+        while i < len(fields):
+            tok = fields[i]
+            if tok == "-p" and i + 1 < len(fields):
+                proto = fields[i + 1]
+                i += 2
+            elif tok == "-j" and i + 1 < len(fields):
+                target = fields[i + 1]
+                i += 2
+            elif tok in ("--dport", "--dports") and i + 1 < len(fields):
+                if _port_spec_matches(fields[i + 1], port):
+                    matched = True
+                i += 2
+            else:
+                i += 1
+        if target == "ACCEPT" and matched and proto in ("tcp", "", "all"):
+            return True
+    return False
+
+
+def check_ufw_port(port: int) -> bool:
+    """Return True if UFW is enabled and TCP port is NOT allowed."""
+    if port <= 0:
+        return False
+    try:
+        with open("/etc/ufw/ufw.conf", "r", encoding="utf-8", errors="replace") as f:
+            enabled = any(
+                line.strip() in ("ENABLED=yes", 'ENABLED="yes"')
+                for line in f
+            )
+    except OSError:
+        return False
+    if not enabled:
+        return False
+    if not os.path.isfile("/etc/ufw/user.rules"):
+        return False
+    if _ufw_rules_allow_tcp_port("/etc/ufw/user.rules", port):
+        return False
+    if _ufw_rules_allow_tcp_port("/etc/ufw/user6.rules", port):
+        return False
+    return True
+
+
+def check_ufw_blocked_port(status_data) -> int:
+    if not isinstance(status_data, dict):
+        return 0
+    if not status_data.get("paired") or not status_data.get("direct_ready"):
+        return 0
+    addr = status_data.get("direct_addr") or status_data.get("listen_addr") or ""
+    port = _parse_listen_port(addr)
+    return port if check_ufw_port(port) else 0
+
+
+def cmd_ufw_check(args):
+    port = _parse_listen_port(args[0]) if args else 47890
+    blocked = port if check_ufw_port(port) else 0
+    emit({"blocked_port": blocked})
+    return 0
+
+
 def cmd_copy():
     line = sys.stdin.buffer.readline(MAX_RESPONSE_BYTES).strip()
     if not line:
@@ -247,7 +355,7 @@ def main():
     signal.signal(signal.SIGINT, _handle_signal)
 
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy>\n")
+        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy|ufw-check>\n")
         return 2
     sub = sys.argv[1]
     if sub == "watch":
@@ -257,6 +365,8 @@ def main():
         return cmd_call(sys.argv[2:])
     if sub == "copy":
         return cmd_copy()
+    if sub == "ufw-check":
+        return cmd_ufw_check(sys.argv[2:])
     sys.stderr.write(f"unknown subcommand: {sub}\n")
     return 2
 

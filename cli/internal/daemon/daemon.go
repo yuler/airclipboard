@@ -47,29 +47,30 @@ type GroupSummary struct {
 }
 
 type Status struct {
-	APIVersion         int            `json:"api_version"`
-	DaemonVersion      string         `json:"daemon_version"`
-	Paired             bool           `json:"paired"`
-	Connected          bool           `json:"connected"`
-	Paused             bool           `json:"paused"`
-	Route              string         `json:"route"`
-	ChannelPrefix      string         `json:"channel_prefix"`
-	RelayURL           string         `json:"relay_url"`
-	RelayTokenSet      bool           `json:"relay_token_set,omitempty"`
-	ListenAddr         string         `json:"listen_addr,omitempty"`
-	DirectAddr         string         `json:"direct_addr"`
-	DirectReady        bool           `json:"direct_ready"`
-	DirectError        string         `json:"direct_error,omitempty"`
-	LANIP              string         `json:"lan_ip,omitempty"`
-	DeviceName         string         `json:"device_name"`
-	GroupName          string         `json:"group_name,omitempty"`
-	ActiveGroupID      string         `json:"active_group_id,omitempty"`
-	Groups             []GroupSummary `json:"groups,omitempty"`
-	AutoBroadcast      bool           `json:"auto_broadcast"`
-	AutoWriteClipboard bool           `json:"auto_write_clipboard"`
-	LastSyncUnix       int64          `json:"last_sync_unix,omitempty"`
-	LastSyncSender     string         `json:"last_sync_sender,omitempty"`
-	Peers              []PeerInfo     `json:"peers,omitempty"`
+	APIVersion            int            `json:"api_version"`
+	DaemonVersion         string         `json:"daemon_version"`
+	Paired                bool           `json:"paired"`
+	Connected             bool           `json:"connected"`
+	Paused                bool           `json:"paused"`
+	Route                 string         `json:"route"`
+	ChannelPrefix         string         `json:"channel_prefix"`
+	RelayURL              string         `json:"relay_url"`
+	RelayTokenSet         bool           `json:"relay_token_set,omitempty"`
+	ListenAddr            string         `json:"listen_addr,omitempty"`
+	DirectAddr            string         `json:"direct_addr"`
+	DirectReady           bool           `json:"direct_ready"`
+	DirectError           string         `json:"direct_error,omitempty"`
+	DirectFirewallWarning string         `json:"direct_firewall_warning,omitempty"`
+	LANIP                 string         `json:"lan_ip,omitempty"`
+	DeviceName            string         `json:"device_name"`
+	GroupName             string         `json:"group_name,omitempty"`
+	ActiveGroupID         string         `json:"active_group_id,omitempty"`
+	Groups                []GroupSummary `json:"groups,omitempty"`
+	AutoBroadcast         bool           `json:"auto_broadcast"`
+	AutoWriteClipboard    bool           `json:"auto_write_clipboard"`
+	LastSyncUnix          int64          `json:"last_sync_unix,omitempty"`
+	LastSyncSender        string         `json:"last_sync_sender,omitempty"`
+	Peers                 []PeerInfo     `json:"peers,omitempty"`
 }
 
 type Event struct {
@@ -207,18 +208,19 @@ func (d *Daemon) Status() Status {
 		return peers[i].LastSeenUnix > peers[j].LastSeenUnix
 	})
 	st := Status{
-		APIVersion:     APIVersion,
-		DaemonVersion:  Version,
-		Paired:         d.cfg != nil,
-		Connected:      d.connected.Load(),
-		Paused:         d.paused.Load(),
-		DirectAddr:     d.directAddr,
-		DirectReady:    d.directAddr != "" && d.directError == "",
-		DirectError:    d.directError,
-		LANIP:          config.PrimaryLANIP(),
-		LastSyncUnix:   d.lastSyncUnix,
-		LastSyncSender: d.lastSyncSender,
-		Peers:          peers,
+		APIVersion:            APIVersion,
+		DaemonVersion:         Version,
+		Paired:                d.cfg != nil,
+		Connected:             d.connected.Load(),
+		Paused:                d.paused.Load(),
+		DirectAddr:            d.directAddr,
+		DirectReady:           d.directAddr != "" && d.directError == "",
+		DirectError:           d.directError,
+		DirectFirewallWarning: "",
+		LANIP:                 config.PrimaryLANIP(),
+		LastSyncUnix:          d.lastSyncUnix,
+		LastSyncSender:        d.lastSyncSender,
+		Peers:                 peers,
 	}
 	if d.cfg != nil {
 		prefix := d.channelID
@@ -255,6 +257,13 @@ func (d *Daemon) Status() Status {
 					Active:        g.ID == d.cfg.ActiveGroupID,
 				})
 			}
+		}
+		if st.DirectReady {
+			addr := st.DirectAddr
+			if addr == "" {
+				addr = st.ListenAddr
+			}
+			st.DirectFirewallWarning = checkDirectFirewallWarning(addr)
 		}
 		if d.lastRoute != "" {
 			st.Route = d.lastRoute
@@ -702,6 +711,9 @@ func (d *Daemon) startSyncLoopsLocked() error {
 		directSrv := &http.Server{Handler: d.directMux()}
 		d.directSrv = directSrv
 		go func() { _ = directSrv.Serve(directLn) }()
+		if warn := checkDirectFirewallWarning(boundAddr.String()); warn != "" {
+			fmt.Fprintf(os.Stderr, "[warn] %s\n", warn)
+		}
 	}
 
 	syncCtx, syncCancel := context.WithCancel(d.runCtx)

@@ -87,6 +87,20 @@ Column {
     }
   }
 
+  // ---------- UFW firewall warning card (see FirewallWarningCard.qml) ----------
+  FirewallWarningCard {
+    visible: daemon !== null && !daemon.hasDirectError && daemon.firewallBlockedPort > 0 && !daemon.firewallDismissed
+    width: parent.width
+    daemon: root.daemon
+    strings: root.strings
+    dismissible: true
+    foreground: root.foreground
+    accent: root.accent
+    urgent: root.urgent
+    dim: root.dim
+    fontFamily: root.fontFamily
+  }
+
   // ---------- Skip warning card ----------
   BorderSurface {
     visible: daemon !== null && daemon.latestSkipWarning !== null

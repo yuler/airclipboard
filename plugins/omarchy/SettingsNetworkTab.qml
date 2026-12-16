@@ -152,6 +152,19 @@ Column {
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
       }
+
+      FirewallWarningCard {
+        visible: daemon !== null && !daemon.hasDirectError && daemon.firewallBlockedPort > 0
+        width: parent.width
+        daemon: root.daemon
+        strings: root.strings
+        dismissible: false
+        foreground: root.foreground
+        accent: root.accent
+        urgent: root.urgent
+        dim: root.dim
+        fontFamily: root.fontFamily
+      }
     }
 
     Column {

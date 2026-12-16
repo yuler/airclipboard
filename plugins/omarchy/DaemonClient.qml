@@ -32,8 +32,16 @@ Item {
   property bool systemdEnabled: false
   property bool systemdBusy: false
   property string systemdError: ""
+  property int firewallBlockedPort: 0
+  property bool firewallDismissed: false
+  property bool firewallBusy: false
+  property string firewallError: ""
   property bool busy: false
   property int nowSec: Math.floor(Date.now() / 1000)
+
+  readonly property string firewallCommand: firewallBlockedPort > 0
+    ? ("sudo ufw allow " + firewallBlockedPort + "/tcp comment 'AirClipboard'")
+    : ""
 
   readonly property bool paired: status !== null && status.paired === true
   readonly property bool paused: status !== null && status.paused === true
@@ -98,12 +106,20 @@ Item {
               root.status = msg.status || null
               root.recent = Array.isArray(msg.recent) ? msg.recent : []
               root.guests = Array.isArray(msg.guests) ? msg.guests : []
+              var blocked = Number(msg.ufw_blocked_port || 0)
+              if (blocked !== root.firewallBlockedPort) {
+                root.firewallBlockedPort = blocked
+                root.firewallDismissed = false
+                if (blocked === 0) root.firewallError = ""
+              }
               root.nowSec = Math.floor(Date.now() / 1000)
             } else {
               root.status = null
               root.recent = []
               root.guests = []
               root.pairingURI = ""
+              root.firewallBlockedPort = 0
+              root.firewallDismissed = false
             }
             root.stateUpdated()
           } else if (msg.kind === "event" && msg.event) {
@@ -228,6 +244,7 @@ Item {
         root.daemonConnected = true
         root.connectionError = ""
         root.status = r.body
+        root.checkFirewall()
       }
     })
     rpc("GET", "/recent", null, function(r) {
@@ -283,6 +300,79 @@ Item {
     }
   }
   property string _lastSystemdStderr: ""
+
+  Process {
+    id: firewallCheckProc
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var trimmed = String(text || "").trim()
+        if (!trimmed) return
+        try {
+          var res = JSON.parse(trimmed)
+          var blocked = Number(res.blocked_port || 0)
+          if (blocked !== root.firewallBlockedPort) {
+            root.firewallBlockedPort = blocked
+            root.firewallDismissed = false
+          }
+          if (blocked === 0) root.firewallError = ""
+        } catch (e) {}
+      }
+    }
+  }
+
+  Process {
+    id: firewallAllowProc
+    running: false
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var msg = String(text || "").trim()
+        if (msg) root._lastFirewallStderr = msg
+      }
+    }
+    onExited: function(exitCode, exitStatus) {
+      root.firewallBusy = false
+      if (exitCode !== 0) {
+        root.firewallError = root._lastFirewallStderr || (root.strings ? root.strings.t("firewall.allowFailed") : "Authorization cancelled or failed")
+      } else {
+        root.firewallError = ""
+      }
+      root._lastFirewallStderr = ""
+      root.checkFirewall()
+      root.refresh()
+    }
+  }
+  property string _lastFirewallStderr: ""
+
+  function checkFirewall() {
+    if (!root.pluginDir || firewallCheckProc.running) return
+    var addr = (root.status && (root.status.direct_addr || root.status.listen_addr)) ? String(root.status.direct_addr || root.status.listen_addr) : ""
+    if (!addr || !root.status || !root.status.direct_ready) {
+      root.firewallBlockedPort = 0
+      return
+    }
+    firewallCheckProc.command = ["python3", "-u", root.pluginDir + "/daemon_bridge.py", "ufw-check", addr]
+    firewallCheckProc.running = true
+  }
+
+  function allowFirewallPort() {
+    if (root.firewallBusy || firewallAllowProc.running || root.firewallBlockedPort <= 0) return
+    root.firewallBusy = true
+    root.firewallError = ""
+    root._lastFirewallStderr = ""
+    firewallAllowProc.command = [
+      "pkexec", "ufw", "allow",
+      String(root.firewallBlockedPort) + "/tcp",
+      "comment", "AirClipboard"
+    ]
+    firewallAllowProc.running = true
+  }
+
+  function dismissFirewallWarning() {
+    root.firewallDismissed = true
+  }
 
   function refreshSystemdStatus() {
     if (systemdCheckProc.running) return
@@ -419,6 +509,7 @@ Item {
     rpc("POST", "/config", patch, function(r) {
       if (r.ok && r.body) {
         root.status = r.body
+        root.checkFirewall()
         root.configSavedNotice = root.strings ? root.strings.t("settings.saved") : "Saved"
         configNoticeTimer.restart()
         if (typeof onDone === "function") onDone(true)

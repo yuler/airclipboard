@@ -131,6 +131,14 @@ cmd_dev() {
   else
     ui_ok "Daemon socket detected at $sock"
   fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    local blocked_port=""
+    blocked_port="$(python3 "$PLUGIN_SRC/daemon_bridge.py" ufw-check 47890 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("blocked_port",0))' 2>/dev/null || echo 0)"
+    if [[ "${blocked_port:-0}" != "0" ]]; then
+      ui_warn "UFW is enabled and TCP port $blocked_port is not allowed. Run: sudo ufw allow ${blocked_port}/tcp comment 'AirClipboard'"
+    fi
+  fi
 }
 
 cmd_check() {

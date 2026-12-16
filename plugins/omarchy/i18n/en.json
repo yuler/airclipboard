@@ -47,6 +47,13 @@
   "error.directPortTitle": "Direct Port Unavailable",
   "error.changePortInSettings": "Change Port in Settings…",
 
+  "firewall.title": "LAN Port Blocked by UFW",
+  "firewall.body": "UFW is enabled and TCP port %1 is not allowed, so other devices on your LAN cannot reach this PC.",
+  "firewall.allowPort": "Allow Port",
+  "firewall.allowing": "Authorizing…",
+  "firewall.copyCommand": "Copy Command",
+  "firewall.allowFailed": "Authorization cancelled or failed. Copy and run the command in a terminal.",
+
   "warning.skippedTitle": "Clipboard item skipped",
   "warning.skippedWithSize": "%1 (%2 bytes)",
 

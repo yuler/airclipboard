@@ -47,6 +47,13 @@
   "error.directPortTitle": "局域网直连端口不可用",
   "error.changePortInSettings": "前往设置修改端口…",
 
+  "firewall.title": "局域网端口被 UFW 防火墙拦截",
+  "firewall.body": "UFW 防火墙已开启且未放行 TCP 端口 %1，局域网内其他设备将无法直连此电脑。",
+  "firewall.allowPort": "一键放行端口",
+  "firewall.allowing": "正在授权…",
+  "firewall.copyCommand": "复制命令",
+  "firewall.allowFailed": "授权已取消或失败，可复制上方命令在终端中执行。",
+
   "warning.skippedTitle": "已跳过剪贴板条目",
   "warning.skippedWithSize": "%1（%2 字节）",
 
