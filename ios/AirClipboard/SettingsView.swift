@@ -14,10 +14,10 @@ struct SettingsView: View {
             AppearanceSettings()
                 .listRowInsets(EdgeInsets(top: 8, leading: 15, bottom: 8, trailing: 15))
             Section("Clipboard") {
-                Toggle(isOn: Binding(get: { model.liveSyncEnabled }, set: model.setLiveSyncEnabled)) {
+                Toggle(isOn: Binding(get: { model.liveSyncEnabled }, set: { model.setLiveSyncEnabled($0) })) {
                     SettingsLabel("Real-time Sync", "arrow.left.arrow.right", .teal)
                 }
-                Toggle(isOn: Binding(get: { model.autoCopyIncoming }, set: model.setAutoCopyIncoming)) {
+                Toggle(isOn: Binding(get: { model.autoCopyIncoming }, set: { model.setAutoCopyIncoming($0) })) {
                     SettingsLabel("Auto-copy Incoming", "doc.on.doc")
                 }
                 Toggle(isOn: Binding(get: { model.autoCaptureClipboard }, set: { enabled in
