@@ -224,6 +224,24 @@ Column {
           elide: Text.ElideRight
         }
       }
+
+      Rectangle {
+        implicitWidth: modeBadgeText.implicitWidth + Style.space(10)
+        implicitHeight: Style.space(19)
+        radius: Style.cornerRadius > 0 ? implicitHeight / 2 : 0
+        color: root.alpha((daemon && daemon.autoBroadcast) ? root.accent : root.foreground, 0.16)
+
+        Text {
+          id: modeBadgeText
+          anchors.centerIn: parent
+          textFormat: Text.PlainText
+          text: (daemon && daemon.autoBroadcast) ? root.t("main.modeAuto") : root.t("main.modeManual")
+          color: (daemon && daemon.autoBroadcast) ? root.accent : root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Math.max(10, Style.font.caption - 1)
+          font.bold: true
+        }
+      }
     }
 
     MouseArea {
@@ -244,6 +262,18 @@ Column {
     font.family: root.fontFamily
     font.pixelSize: Style.font.caption
     wrapMode: Text.WordWrap
+  }
+
+  // ---------- Connected devices (see ConnectedDevicesCard.qml) ----------
+  ConnectedDevicesCard {
+    width: parent.width
+    daemon: root.daemon
+    strings: root.strings
+    peers: root.peers
+    foreground: root.foreground
+    accent: root.accent
+    dim: root.dim
+    fontFamily: root.fontFamily
   }
 
   // ---------- Shared History (macOS-aligned) ----------

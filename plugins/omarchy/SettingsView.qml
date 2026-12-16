@@ -18,6 +18,14 @@ Column {
 
   property bool fieldsLoaded: false
   property bool confirmingClear: false
+  property bool shortcutCopied: false
+
+  Timer {
+    id: shortcutCopiedTimer
+    interval: 1500
+    repeat: false
+    onTriggered: root.shortcutCopied = false
+  }
 
   signal tabSelected(string tab)
   signal backRequested()
@@ -316,6 +324,55 @@ Column {
               foreground: root.foreground
               accent: root.accent
               onToggled: if (daemon) daemon.updateConfig({ auto_broadcast: !daemon.autoBroadcast })
+            }
+          }
+
+          RowLayout {
+            width: parent.width
+            spacing: Style.space(6)
+
+            Column {
+              Layout.fillWidth: true
+              spacing: Style.space(2)
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: root.t("settings.hyprlandBindHint")
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: Math.max(10, Style.font.caption - 1)
+                wrapMode: Text.WordWrap
+              }
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: "bind = SUPER SHIFT, B, exec, airclipboard push"
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Math.max(10, Style.font.caption - 1)
+                elide: Text.ElideRight
+              }
+            }
+
+            Button {
+              text: root.shortcutCopied ? root.t("action.copied") : root.t("action.copy")
+              bordered: true
+              selected: root.shortcutCopied
+              foreground: root.foreground
+              accent: root.accent
+              fontFamily: root.fontFamily
+              fontSize: Style.font.caption
+              horizontalPadding: Style.space(8)
+              verticalPadding: Style.space(4)
+              onClicked: {
+                if (daemon) {
+                  daemon.copyText("bind = SUPER SHIFT, B, exec, airclipboard push")
+                  root.shortcutCopied = true
+                  shortcutCopiedTimer.restart()
+                }
+              }
             }
           }
 

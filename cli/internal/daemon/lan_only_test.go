@@ -59,6 +59,38 @@ func TestPushTextLANOnlySucceedsWithoutRelay(t *testing.T) {
 	<-done
 }
 
+func TestUpdateConfigCanDisableRelayURL(t *testing.T) {
+	ms, err := crypto.GenerateMasterSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		MasterSecret: ms,
+		RelayURL:     "http://192.168.1.10:47891",
+		ListenAddr:   "127.0.0.1:0",
+		DeviceName:   "test-linux",
+		SenderID:     "sender-1",
+	}
+	cfg.EnsureGroups()
+	d, err := New(cfg, clipboard.NewMemoryProvider(""), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.SetConfigPath(filepath.Join(t.TempDir(), "config.json"))
+
+	empty := ""
+	st, err := d.UpdateConfig(ConfigUpdateRequest{RelayURL: &empty})
+	if err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if st.RelayURL != "" {
+		t.Fatalf("expected RelayURL to be cleared, got %q", st.RelayURL)
+	}
+	if len(st.Groups) > 0 && st.Groups[0].RelayURL != "" {
+		t.Fatalf("expected active group RelayURL to be cleared, got %q", st.Groups[0].RelayURL)
+	}
+}
+
 func TestSingleInstanceSocketLockRejectsDuplicateDaemon(t *testing.T) {
 	sockPath := filepath.Join(t.TempDir(), "daemon.sock")
 	d1, err := New(nil, clipboard.NewMemoryProvider(""), sockPath)
