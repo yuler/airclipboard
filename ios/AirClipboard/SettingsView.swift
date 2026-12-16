@@ -213,6 +213,10 @@ struct SettingsView: View {
                         Text("\(ms) ms")
                             .font(.subheadline.monospacedDigit().weight(.medium))
                             .foregroundStyle(.green)
+                    } else if row.isWSConnected {
+                        Text("Live")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.green)
                     } else if model.probing {
                         ProgressView()
                     } else {
@@ -300,7 +304,7 @@ struct SettingsView: View {
             } label: {
                 HStack(spacing: 10) {
                     Circle()
-                        .fill(isActive ? (model.hasReachableRoute ? Color.green : Color.orange) : Color.secondary.opacity(0.35))
+                        .fill(isActive ? ((model.hasReachableRoute || model.isLiveWSConnected) ? Color.green : Color.orange) : Color.secondary.opacity(0.35))
                         .frame(width: 8, height: 8)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -356,6 +360,27 @@ struct SettingsView: View {
         var detail: String
         var symbol: String
         var millis: Int?
+        var isWSConnected: Bool
+    }
+
+    private func isLiveWSConnected(for target: ProbeResult.Target) -> Bool {
+        guard case .connected(let kind, let host) = model.liveRouteState else { return false }
+        switch (target, kind) {
+        case (.direct(let url, .lan), .lan):
+            return (url.host() ?? "") == host
+        case (.direct(let url, .tailscale), .tailscale):
+            return (url.host() ?? "") == host
+        case (.relay(let url), .relay):
+            return (url.host() ?? "") == host
+        default:
+            return false
+        }
+    }
+
+    private func routeDetail(host: String, isWSConnected: Bool) -> String {
+        guard isWSConnected else { return host }
+        let status = String(localized: "WS Connected")
+        return host.isEmpty ? status : "\(host) · \(status)"
     }
 
     private var routeRows: [RouteRow] {
@@ -364,13 +389,35 @@ struct SettingsView: View {
                 + [ProbeResult(target: .relay(pairing.relayURL), millis: nil)]
             : model.probes
         return results.enumerated().map { idx, r in
+            let wsConnected = isLiveWSConnected(for: r.target)
             switch r.target {
             case .direct(let url, .lan):
-                RouteRow(id: "lan-\(idx)-\(url.absoluteString)", title: String(localized: "LAN"), detail: url.host() ?? "", symbol: "wifi", millis: r.millis)
+                RouteRow(
+                    id: "lan-\(idx)-\(url.absoluteString)",
+                    title: String(localized: "LAN"),
+                    detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
+                    symbol: "wifi",
+                    millis: r.millis,
+                    isWSConnected: wsConnected
+                )
             case .direct(let url, .tailscale):
-                RouteRow(id: "ts-\(idx)-\(url.absoluteString)", title: String(localized: "Tailscale"), detail: url.host() ?? "", symbol: "point.3.connected.trianglepath.dotted", millis: r.millis)
+                RouteRow(
+                    id: "ts-\(idx)-\(url.absoluteString)",
+                    title: String(localized: "Tailscale"),
+                    detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
+                    symbol: "point.3.connected.trianglepath.dotted",
+                    millis: r.millis,
+                    isWSConnected: wsConnected
+                )
             case .relay(let url):
-                RouteRow(id: "relay-\(idx)-\(url.absoluteString)", title: String(localized: "Relay"), detail: url.host() ?? "", symbol: "cloud", millis: r.millis)
+                RouteRow(
+                    id: "relay-\(idx)-\(url.absoluteString)",
+                    title: String(localized: "Relay"),
+                    detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
+                    symbol: "cloud",
+                    millis: r.millis,
+                    isWSConnected: wsConnected
+                )
             }
         }
     }

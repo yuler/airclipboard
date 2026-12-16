@@ -122,6 +122,7 @@ type Daemon struct {
 
 	sseMu   sync.Mutex
 	sseSubs map[chan Event]struct{}
+	wsHub   *wsHub
 }
 
 // New creates a Headless Daemon. If cfg is nil, the daemon starts in unpaired mode
@@ -137,6 +138,7 @@ func New(cfg *config.Config, clip clipboard.Provider, socketPath string) (*Daemo
 		peers:      make(map[string]PeerInfo),
 		guests:     make(map[string]*activeGuest),
 		sseSubs:    make(map[chan Event]struct{}),
+		wsHub:      newWSHub(),
 	}
 	if cfg != nil {
 		if err := d.applyConfigLocked(cfg); err != nil {
@@ -353,6 +355,9 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		d.mu.Lock()
 		d.applyDeleteLocked(payload.TargetID)
 		d.mu.Unlock()
+		if route != "guest" {
+			d.wsHub.BroadcastEnvelope(env)
+		}
 		d.emit(Event{Type: "history_changed", Sender: payload.Sender, Route: route})
 		return nil
 	case crypto.OpClear:
@@ -363,6 +368,9 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		d.mu.Lock()
 		d.applyClearLocked(ts)
 		d.mu.Unlock()
+		if route != "guest" {
+			d.wsHub.BroadcastEnvelope(env)
+		}
 		d.emit(Event{Type: "history_changed", Sender: payload.Sender, Route: route})
 		return nil
 	}
@@ -402,6 +410,9 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		if err := d.clip.Write(payload.Text); err != nil {
 			return err
 		}
+	}
+	if route != "guest" {
+		d.wsHub.BroadcastEnvelope(env)
 	}
 	evType := "clipboard_received"
 	if route == "guest" {
@@ -465,6 +476,7 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 		TS:        nowUnix,
 	}, &envForHist)
 	d.mu.Unlock()
+	d.wsHub.BroadcastEnvelope(env)
 	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
 	return res, nil
 }
@@ -602,6 +614,7 @@ func (d *Daemon) directMux() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 	})
+	mux.HandleFunc("GET /ws", d.handleDirectWS)
 	return mux
 }
 
@@ -672,6 +685,9 @@ func (d *Daemon) stopSyncLoopsLocked() {
 	if d.mdnsDone != nil {
 		<-d.mdnsDone
 		d.mdnsDone = nil
+	}
+	if d.wsHub != nil {
+		d.wsHub.CloseAll()
 	}
 	if d.directSrv != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
