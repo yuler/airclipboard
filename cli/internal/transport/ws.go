@@ -106,6 +106,7 @@ func subscribeLoop(
 		}
 
 		backoff = time.Second
+		conn.SetReadLimit(crypto.MaxEnvelopeBytes)
 		if onConnected != nil {
 			onConnected(true)
 		}

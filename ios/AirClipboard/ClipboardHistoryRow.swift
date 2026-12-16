@@ -1,5 +1,6 @@
 import AirClipboardKit
 import SwiftUI
+import UIKit
 
 struct HistorySelectionBatchBar: View {
     let selectedCount: Int
@@ -85,6 +86,8 @@ struct ClipboardHistoryRow: View {
                     .transition(.scale.combined(with: .opacity))
             }
 
+            mediaLeadingBadge
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.previewText)
                     .font(.subheadline)
@@ -155,6 +158,45 @@ struct ClipboardHistoryRow: View {
         }
     }
 
+    @ViewBuilder
+    private var mediaLeadingBadge: some View {
+        switch item.kind {
+        case .text:
+            EmptyView()
+        case .image:
+            if let data = AirClipboardService.history.mediaData(for: item),
+               let uiImage = UIImage(data: data) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    )
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.14))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "photo")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+        case .file:
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.indigo.opacity(0.14))
+                    .frame(width: 38, height: 38)
+                Image(systemName: "doc.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.indigo)
+            }
+        }
+    }
+
     private var rowBackground: Color {
         if isSelecting && isSelected {
             return Color.accentColor.opacity(0.12)
@@ -168,9 +210,27 @@ struct ClipboardHistoryRow: View {
 
 extension ClipboardHistoryItem {
     var previewText: String {
-        text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        switch kind {
+        case .text:
+            return text
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        case .image:
+            var parts: [String] = [filename ?? String(localized: "Image")]
+            if let w = width, let h = height, w > 0, h > 0 {
+                parts.append("\(w)×\(h)")
+            }
+            if let bytes = byteSize, bytes > 0 {
+                parts.append(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary))
+            }
+            return parts.joined(separator: " · ")
+        case .file:
+            var parts: [String] = [filename ?? String(localized: "File")]
+            if let bytes = byteSize, bytes > 0 {
+                parts.append(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary))
+            }
+            return parts.joined(separator: " · ")
+        }
     }
 }
 

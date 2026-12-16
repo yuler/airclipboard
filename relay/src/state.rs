@@ -63,6 +63,10 @@ impl ChannelSlot {
         self.history.retain(|item| now < item.expires_at);
     }
 
+    fn history_bytes(&self) -> usize {
+        self.history.iter().map(|item| item.json.len()).sum()
+    }
+
     fn is_expired(&self, now: Instant) -> bool {
         if let Some(ref g) = self.guest {
             if now >= g.expires_at {
@@ -253,6 +257,9 @@ impl AppState {
                 expires_at: item_exp,
             });
             while entry.history.len() > self.config.max_history {
+                entry.history.pop_back();
+            }
+            while entry.history.len() > 1 && entry.history_bytes() > self.config.max_channel_bytes {
                 entry.history.pop_back();
             }
         }

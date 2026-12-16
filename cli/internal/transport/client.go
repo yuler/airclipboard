@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	DirectTimeout = 150 * time.Millisecond
-	RelayTimeout  = 5 * time.Second
+	DirectTimeout      = 150 * time.Millisecond
+	DirectMediaTimeout = 3 * time.Second
+	RelayTimeout       = 15 * time.Second
 )
 
 type Client struct {
@@ -59,7 +60,11 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 		relayErr error
 	)
 
-	// Push to all Direct Endpoints in parallel (150ms timeout each).
+	// Push to all Direct Endpoints in parallel (150ms timeout for text, 3s for media).
+	directTO := DirectTimeout
+	if len(body) > crypto.MaxTextBytes {
+		directTO = DirectMediaTimeout
+	}
 	for _, ep := range c.DirectEndpoints {
 		ep = strings.TrimRight(strings.TrimSpace(ep), "/")
 		if ep == "" {
@@ -68,14 +73,18 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 		wg.Add(1)
 		go func(endpoint string) {
 			defer wg.Done()
-			dCtx, cancel := context.WithTimeout(ctx, DirectTimeout)
+			dCtx, cancel := context.WithTimeout(ctx, directTO)
 			defer cancel()
 			req, err := http.NewRequestWithContext(dCtx, http.MethodPost, endpoint+"/push", bytes.NewReader(body))
 			if err != nil {
 				return
 			}
 			req.Header.Set("Content-Type", "application/json")
-			resp, err := c.DirectClient.Do(req)
+			client := c.DirectClient
+			if directTO > DirectTimeout {
+				client = &http.Client{Timeout: directTO}
+			}
+			resp, err := client.Do(req)
 			if err != nil {
 				return
 			}

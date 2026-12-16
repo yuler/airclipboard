@@ -468,3 +468,56 @@ async fn history_queue_delete_and_clear_work() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn rich_media_envelope_and_per_channel_byte_eviction() {
+    let cfg = RelayConfig {
+        max_history: 50,
+        max_channel_bytes: 2 * 1024 * 1024, // 2 MiB cap for test
+        ..Default::default()
+    };
+    let app = build_router(AppState::new(cfg));
+    let ch = "iaC-_wt6iLwkVnF1W4JAfP05QRvn4do6X41GOYlTLGo";
+
+    // Push three ~900 KiB envelopes; total ~2.7 MiB exceeds 2 MiB cap so oldest is evicted.
+    let big_ct = "A".repeat(900 * 1024);
+    for id in ["img-1", "img-2", "img-3"] {
+        let env = WireEnvelope {
+            v: 1,
+            id: id.to_string(),
+            sender_id: "device-ios".to_string(),
+            nonce: "oKGio6Slpqeoqaqr".to_string(),
+            ciphertext: big_ct.clone(),
+        };
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/v1/channels/{ch}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&env).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    let resp = app
+        .oneshot(
+            Request::get(format!("/v1/channels/{ch}/history"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let ids: Vec<&str> = parsed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["img-3", "img-2"]);
+}

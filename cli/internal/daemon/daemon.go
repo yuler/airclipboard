@@ -23,7 +23,7 @@ import (
 
 const (
 	APIVersion   = 2
-	maxBodyBytes = 98304
+	maxBodyBytes = crypto.MaxEnvelopeBytes
 )
 
 // Version is reported as daemon_version in GET /status; override at build time via -ldflags.
@@ -86,6 +86,7 @@ type Daemon struct {
 	clip       clipboard.Provider
 	socketPath string
 	configPath string
+	inboxDir   string
 
 	connected atomic.Bool
 	paused    atomic.Bool
@@ -374,12 +375,58 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		d.emit(Event{Type: "history_changed", Sender: payload.Sender, Route: route})
 		return nil
 	}
+	kind := payload.EffectiveKind()
+	autoWrite := cfg.ShouldAutoWriteClipboard()
+
+	if kind == crypto.KindImage || kind == crypto.KindFile {
+		savedPath, byteSize, err := d.applyIncomingMedia(payload, env.ID, autoWrite)
+		if err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.lastSyncUnix = nowUnix
+		d.lastSyncSender = payload.Sender
+		d.lastRoute = route
+		if route != "guest" {
+			d.recordPeerLocked(env.SenderID, payload.Sender, route, nowUnix)
+		}
+		envCopy := env
+		d.latestEnvelope = &envCopy
+		itemTS := payload.TS
+		if itemTS == 0 {
+			itemTS = nowUnix
+		}
+		d.recordRecentLocked(RecentPayload{
+			ID:        env.ID,
+			Kind:      kind,
+			Mime:      payload.Mime,
+			Filename:  payload.Filename,
+			ByteSize:  byteSize,
+			Width:     payload.Width,
+			Height:    payload.Height,
+			SavedPath: savedPath,
+			Sender:    payload.Sender,
+			Direction: "received",
+			Route:     route,
+			TS:        itemTS,
+		}, &envCopy)
+		d.mu.Unlock()
+		if route != "guest" {
+			d.wsHub.BroadcastEnvelope(env)
+		}
+		evType := "clipboard_received"
+		if route == "guest" {
+			evType = "guest_received"
+		}
+		d.emit(Event{Type: evType, Sender: payload.Sender, Route: route})
+		return nil
+	}
+
 	if len(payload.Text) > crypto.MaxTextBytes {
 		return errors.New("decrypted text exceeds 64 KiB cap")
 	}
 
 	hash := clipboard.HashText(payload.Text)
-	autoWrite := cfg.ShouldAutoWriteClipboard()
 	d.mu.Lock()
 	if autoWrite {
 		d.lastClipHash = hash
@@ -495,6 +542,34 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 		return nil, route, err
 	}
 	nowUnix := time.Now().UTC().Unix()
+	kind := payload.EffectiveKind()
+	if kind == crypto.KindImage || kind == crypto.KindFile {
+		savedPath, byteSize, err := d.applyIncomingMedia(payload, env.ID, true)
+		if err != nil {
+			return nil, route, err
+		}
+		d.mu.Lock()
+		d.lastSyncUnix = nowUnix
+		d.lastSyncSender = payload.Sender
+		d.lastRoute = route
+		d.recordRecentLocked(RecentPayload{
+			ID:        env.ID,
+			Kind:      kind,
+			Mime:      payload.Mime,
+			Filename:  payload.Filename,
+			ByteSize:  byteSize,
+			Width:     payload.Width,
+			Height:    payload.Height,
+			SavedPath: savedPath,
+			Sender:    payload.Sender,
+			Direction: "received",
+			Route:     route,
+			TS:        nowUnix,
+		}, env)
+		d.mu.Unlock()
+		d.emit(Event{Type: "clipboard_received", Sender: payload.Sender, Route: route})
+		return &payload, route, nil
+	}
 	d.mu.Lock()
 	d.lastClipHash = clipboard.HashText(payload.Text)
 	d.lastSyncUnix = nowUnix

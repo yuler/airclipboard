@@ -129,3 +129,37 @@ func TestCrossLanguageCryptoVectors(t *testing.T) {
 		})
 	}
 }
+
+func TestRichMediaPayloadRoundTripAndLimits(t *testing.T) {
+	ms, _ := RandomBytes(KeyBytes)
+	chID, encKey, err := DeriveKeys(ms)
+	if err != nil {
+		t.Fatalf("derive keys: %v", err)
+	}
+
+	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03}
+	env, err := EncryptMediaEnvelope(encKey, chID, "ios-1", "iPhone", KindImage, "image/png", "shot.png", pngBytes, 1280, 720)
+	if err != nil {
+		t.Fatalf("encrypt media: %v", err)
+	}
+	got, err := DecryptEnvelope(encKey, chID, env)
+	if err != nil {
+		t.Fatalf("decrypt media: %v", err)
+	}
+	if got.EffectiveKind() != KindImage || got.Mime != "image/png" || got.Filename != "shot.png" || got.Width != 1280 || got.Height != 720 {
+		t.Fatalf("unexpected media metadata: %+v", got)
+	}
+	decoded, err := got.DecodeMediaData()
+	if err != nil {
+		t.Fatalf("decode media data: %v", err)
+	}
+	if string(decoded) != string(pngBytes) {
+		t.Fatalf("decoded bytes mismatch")
+	}
+
+	// Oversized media (> 4 MiB) must be rejected.
+	tooBig := make([]byte, MaxMediaBytes+1)
+	if _, err := EncryptMediaEnvelope(encKey, chID, "ios-1", "iPhone", KindFile, "application/octet-stream", "big.bin", tooBig, 0, 0); err == nil {
+		t.Fatal("expected error for >4 MiB media payload")
+	}
+}

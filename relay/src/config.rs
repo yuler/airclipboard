@@ -1,7 +1,8 @@
 use std::env;
 use std::time::Duration;
 
-pub const MAX_BODY_BYTES: usize = 98_304; // 96 KiB
+pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 MiB
+pub const DEFAULT_MAX_CHANNEL_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 
 #[derive(Debug, Clone)]
 pub struct RelayConfig {
@@ -9,6 +10,7 @@ pub struct RelayConfig {
     pub default_ttl: Duration,
     pub max_channels: usize,
     pub max_history: usize,
+    pub max_channel_bytes: usize,
     pub rate_limit_max: u32,
     pub rate_limit_window: Duration,
     pub auth_token: Option<String>,
@@ -21,6 +23,7 @@ impl Default for RelayConfig {
             default_ttl: Duration::from_secs(86_400),
             max_channels: 10_000,
             max_history: 50,
+            max_channel_bytes: DEFAULT_MAX_CHANNEL_BYTES,
             rate_limit_max: 60,
             rate_limit_window: Duration::from_secs(10),
             auth_token: None,
@@ -60,6 +63,13 @@ impl RelayConfig {
             if let Ok(n) = v.parse::<usize>() {
                 if n > 0 {
                     cfg.max_history = n;
+                }
+            }
+        }
+        if let Ok(v) = env::var("AIRCLIPBOARD_MAX_CHANNEL_BYTES") {
+            if let Ok(n) = v.parse::<usize>() {
+                if n > 0 {
+                    cfg.max_channel_bytes = n;
                 }
             }
         }

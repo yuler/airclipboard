@@ -23,7 +23,7 @@ enum AirClipboardService {
         try client().liveSubscriber()
     }
 
-    /// Broadcasts `text` to the active group and returns e.g. "Broadcast · LAN 14ms".
+    /// Broadcasts `text` to the active group and returns e.g. "Pushed · LAN 14ms".
     static func push(_ text: String, source: ClipboardHistorySource = .pushed) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
@@ -38,10 +38,95 @@ enum AirClipboardService {
         return Feedback.pushed(outcome)
     }
 
-    /// Broadcasts the current clipboard. Requires "Paste from Other Apps: Allow" when not in the foreground.
+    /// Broadcasts an image to the active group and stores its blob in the App Group media store.
+    static func pushImage(
+        _ data: Data,
+        mime: String = "image/png",
+        filename: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        source: ClipboardHistorySource = .pushed
+    ) async throws -> String {
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let outcome = try await client.pushImage(data, mime: mime, filename: filename, width: width, height: height)
+        history.recordMedia(
+            kind: .image,
+            data: data,
+            mime: mime,
+            filename: filename,
+            width: width,
+            height: height,
+            source: source,
+            deviceName: pairing.deviceName,
+            remoteID: outcome.envelopeID,
+            groupID: pairing.id
+        )
+        return Feedback.pushed(outcome)
+    }
+
+    /// Broadcasts a file to the active group and stores its blob in the App Group media store.
+    static func pushFile(
+        _ data: Data,
+        mime: String,
+        filename: String,
+        source: ClipboardHistorySource = .pushed
+    ) async throws -> String {
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let outcome = try await client.pushFile(data, mime: mime, filename: filename)
+        history.recordMedia(
+            kind: .file,
+            data: data,
+            mime: mime,
+            filename: filename,
+            source: source,
+            deviceName: pairing.deviceName,
+            remoteID: outcome.envelopeID,
+            groupID: pairing.id
+        )
+        return Feedback.pushed(outcome)
+    }
+
+    /// Broadcasts the current clipboard (text or image). Requires "Paste from Other Apps: Allow" when not in foreground.
     static func pushClipboard() async throws -> String {
-        let text = await MainActor.run { UIPasteboard.general.string } ?? ""
-        return try await push(text)
+        let (text, imageData, width, height): (String?, Data?, Int?, Int?) = await MainActor.run {
+            if let str = UIPasteboard.general.string, !str.isEmpty {
+                return (str, nil, nil, nil)
+            }
+            if let img = UIPasteboard.general.image {
+                let encoded = encodeUIImageForSync(img)
+                return (nil, encoded?.data, encoded?.width, encoded?.height)
+            }
+            return (nil, nil, nil, nil)
+        }
+        if let text, !text.isEmpty {
+            return try await push(text)
+        }
+        if let imageData {
+            let mime = imageData.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
+            let ext = mime == "image/png" ? "png" : "jpg"
+            return try await pushImage(imageData, mime: mime, filename: "Clipboard.\(ext)", width: width, height: height)
+        }
+        throw ClipError.emptyText
+    }
+
+    private static func encodeUIImageForSync(_ image: UIImage) -> (data: Data, width: Int, height: Int)? {
+        let w = Int((image.size.width * image.scale).rounded())
+        let h = Int((image.size.height * image.scale).rounded())
+        let targetBytes = 3 * 1024 * 1024
+        if let png = image.pngData(), png.count <= targetBytes {
+            return (png, w, h)
+        }
+        for quality in [0.85, 0.7, 0.5] as [CGFloat] {
+            if let jpg = image.jpegData(compressionQuality: quality), jpg.count <= targetBytes {
+                return (jpg, w, h)
+            }
+        }
+        if let jpg = image.jpegData(compressionQuality: 0.35), jpg.count <= ClipClient.maxMediaBytes {
+            return (jpg, w, h)
+        }
+        return nil
     }
 
     /// Fetches and merges the active group's encrypted history queue from Direct Endpoints and Relay.
@@ -80,9 +165,27 @@ enum AirClipboardService {
         guard let outcome = try await client.pull() else {
             return (String(localized: "Nothing in group yet"), nil)
         }
+        let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
+        let kind = outcome.payload.effectiveKind
+        if (kind == .image || kind == .file), let raw = outcome.payload.decodedMediaData() {
+            if kind == .image, let img = UIImage(data: raw) {
+                await MainActor.run { UIPasteboard.general.image = img }
+            }
+            history.recordMedia(
+                kind: kind,
+                data: raw,
+                mime: outcome.payload.mime ?? (kind == .image ? "image/png" : "application/octet-stream"),
+                filename: outcome.payload.filename,
+                width: outcome.payload.width,
+                height: outcome.payload.height,
+                source: .pulled,
+                deviceName: sender,
+                groupID: pairing.id
+            )
+            return (Feedback.pulled(outcome), outcome.payload.filename ?? String(localized: "Image"))
+        }
         let text = outcome.payload.text
         await MainActor.run { UIPasteboard.general.string = text }
-        let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
         history.record(text: text, source: .pulled, deviceName: sender, groupID: pairing.id)
         return (Feedback.pulled(outcome), text)
     }
@@ -120,8 +223,8 @@ enum Feedback {
         guard let e = error as? ClipError else { return error.localizedDescription }
         return switch e {
         case .notPaired: String(localized: "AirClipboard is not paired. Open the app to pair.")
-        case .emptyText: String(localized: "No text to push. Images and files are not synced.")
-        case .tooLarge: String(localized: "Text is over 64 KB. Only short plain text syncs.")
+        case .emptyText: String(localized: "Clipboard is empty.")
+        case .tooLarge: String(localized: "Content exceeds the broadcast size limit.")
         case .invalidPairingURI: String(localized: "This is not an AirClipboard Pairing URI.")
         case .invalidMasterSecret: String(localized: "The Pairing URI has an invalid Master Secret.")
         case .unsupportedVersion: String(localized: "This Pairing URI needs a newer AirClipboard.")

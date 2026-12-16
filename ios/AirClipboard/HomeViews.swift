@@ -30,9 +30,13 @@ struct HomeView: View {
                     }
 
                     Section {
-                        liveBroadcastCard
-                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                            .listRowBackground(Color.clear)
+                        LiveBroadcastCardView(
+                            pairing: pairing,
+                            pendingBroadcast: $pendingBroadcast,
+                            showingAllowPaste: $showingAllowPaste
+                        )
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        .listRowBackground(Color.clear)
                     } footer: {
                         if let result = model.lastResult {
                             Text(result)
@@ -129,14 +133,23 @@ struct HomeView: View {
             }
             .sheet(item: $pendingBroadcast) { draft in
                 BroadcastConfirmSheet(
-                    text: draft.text,
+                    draft: draft,
                     targetName: pairing.displayName,
                     routeSummary: model.bestRouteSummary,
                     isBusy: model.busy,
                     onConfirm: {
-                        let text = draft.text
+                        let content = draft.content
                         pendingBroadcast = nil
-                        Task { @MainActor in await model.push(text) }
+                        Task { @MainActor in
+                            switch content {
+                            case .text(let text):
+                                await model.push(text)
+                            case .image(let data, let mime, let filename, let w, let h):
+                                await model.pushImage(data, mime: mime, filename: filename, width: w, height: h)
+                            case .file(let data, let mime, let filename):
+                                await model.pushFile(data, mime: mime, filename: filename)
+                            }
+                        }
                     },
                     onCancel: {
                         pendingBroadcast = nil
@@ -192,160 +205,7 @@ struct HomeView: View {
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    // MARK: Live Broadcast Card
-
-    @ViewBuilder
-    private var liveBroadcastCard: some View {
-        if model.canAutoReadClipboard {
-            autoReadBroadcastCard
-        } else {
-            pasteGuardBroadcastCard
-        }
-    }
-
-    private var autoReadBroadcastCard: some View {
-        let snapshot = model.clipboardSnapshot
-        let text = snapshot?.trimmedText ?? ""
-        let canSend = !text.isEmpty && !(snapshot?.isOversized ?? false) && !model.busy
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("NEW · From Clipboard", systemImage: "bolt.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-
-                Spacer()
-
-                if let snapshot, !snapshot.isEmpty {
-                    Text("\(snapshot.kindLabel) · \(snapshot.charCount) chars")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(snapshot.isOversized ? .red : .secondary)
-                } else {
-                    Text("Empty")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let snapshot, !snapshot.trimmedText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(snapshot.trimmedText)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if snapshot.isOversized {
-                        Text("Exceeds 64 KiB broadcast limit.")
-                            .font(.caption2)
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("Auto-read on open · Ready to send to \(pairing.displayName)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            } else if snapshot?.hasImage == true {
-                Text("Image detected in clipboard. Plain text broadcasts directly.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Copy text on this iPhone to preview and broadcast in one tap.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack {
-                Button {
-                    model.refreshClipboardPreview()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button {
-                    guard !text.isEmpty else {
-                        model.reportEmptyClipboard()
-                        return
-                    }
-                    Task { await model.push(text) }
-                } label: {
-                    Label("Broadcast", systemImage: "paperplane.fill")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .airGlassProminentButton()
-                .controlSize(.small)
-                .disabled(!canSend)
-            }
-        }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
-    }
-
-    private var pasteGuardBroadcastCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Paste Prompt Guard", systemImage: "doc.on.clipboard")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.14), in: Capsule())
-
-                Spacer()
-
-                Button {
-                    showingAllowPaste = true
-                } label: {
-                    HStack(spacing: 2) {
-                        Text("Configure")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-            }
-
-            Text("Allow Paste is not verified yet. Tap Paste below to read your clipboard without system prompts.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack {
-                if let route = model.bestRouteSummary {
-                    Label("E2EE · \(route)", systemImage: "lock.shield")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                PasteButton(payloadType: String.self) { strings in
-                    let text = strings.first ?? ""
-                    Task { @MainActor in
-                        if text.isEmpty {
-                            model.reportEmptyClipboard()
-                        } else {
-                            pendingBroadcast = PendingBroadcast(text: text)
-                        }
-                    }
-                }
-                .buttonBorderShape(.capsule)
-                .disabled(model.busy)
-            }
-        }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
-    }
+    // Live Broadcast Card lives in BroadcastCardView.swift.
 
     // MARK: Shortcuts Compact Card
 

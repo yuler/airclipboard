@@ -110,7 +110,7 @@ pub async fn push_channel(
     if body.len() > MAX_BODY_BYTES {
         return json_error(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "payload exceeds 96 KiB limit",
+            "payload exceeds 8 MiB limit",
         );
     }
 
@@ -271,7 +271,7 @@ pub async fn create_guest(
     if body.len() > MAX_BODY_BYTES {
         return json_error(
             StatusCode::PAYLOAD_TOO_LARGE,
-            "payload exceeds 96 KiB limit",
+            "payload exceeds 8 MiB limit",
         );
     }
 

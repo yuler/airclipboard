@@ -50,22 +50,64 @@ public struct ChannelKeys: Sendable {
     var aad: Data { Data("v1:\(channelID)".utf8) }
 }
 
+/// Payload kind inside a decrypted `ClipboardPayload`.
+public enum ClipboardPayloadKind: String, Codable, Sendable, Equatable {
+    case text
+    case image
+    case file
+}
+
 /// The decrypted body of a Wire Envelope (PROTOCOL.md §2.3).
 public struct ClipboardPayload: Codable, Sendable, Equatable {
     public var op: String?
+    public var kind: String?
     public var text: String
+    public var mime: String?
+    public var filename: String?
+    public var data: String?
+    public var width: Int?
+    public var height: Int?
     public var targetID: String?
     public var sender: String
     public var ts: Int64
 
     enum CodingKeys: String, CodingKey {
-        case op, text, sender, ts
+        case op, kind, text, mime, filename, data, width, height, sender, ts
         case targetID = "target_id"
     }
 
-    public init(op: String? = nil, text: String = "", targetID: String? = nil, sender: String, ts: Int64) {
+    public var effectiveKind: ClipboardPayloadKind {
+        ClipboardPayloadKind(rawValue: kind ?? "") ?? .text
+    }
+
+    public func decodedMediaData() -> Data? {
+        guard let data, !data.isEmpty else { return nil }
+        let raw = Data(base64Encoded: data) ?? Base64URL.decode(data)
+        guard let raw, !raw.isEmpty, raw.count <= ClipClient.maxMediaBytes else { return nil }
+        return raw
+    }
+
+    public init(
+        op: String? = nil,
+        kind: String? = nil,
+        text: String = "",
+        mime: String? = nil,
+        filename: String? = nil,
+        data: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        targetID: String? = nil,
+        sender: String,
+        ts: Int64
+    ) {
         self.op = op
+        self.kind = kind
         self.text = text
+        self.mime = mime
+        self.filename = filename
+        self.data = data
+        self.width = width
+        self.height = height
         self.targetID = targetID
         self.sender = sender
         self.ts = ts
@@ -74,7 +116,13 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         op = try c.decodeIfPresent(String.self, forKey: .op)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        mime = try c.decodeIfPresent(String.self, forKey: .mime)
+        filename = try c.decodeIfPresent(String.self, forKey: .filename)
+        data = try c.decodeIfPresent(String.self, forKey: .data)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
         targetID = try c.decodeIfPresent(String.self, forKey: .targetID)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
