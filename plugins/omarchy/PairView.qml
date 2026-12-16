@@ -87,7 +87,7 @@ Column {
         id: qr
         anchors.horizontalCenter: parent.horizontalCenter
         value: daemon ? daemon.pairingURI : ""
-        qrSize: Style.space(184)
+        qrSize: Style.space(216)
       }
     }
 

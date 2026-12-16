@@ -42,20 +42,22 @@ Rectangle {
 
       var quiet = 3
       var total = data.size + quiet * 2
-      var cell = Math.floor(Math.min(width, height) / total)
-      if (cell < 1) cell = 1
-
-      var drawSize = cell * total
-      var ox = Math.floor((width - drawSize) / 2)
-      var oy = Math.floor((height - drawSize) / 2)
+      var minDim = Math.min(width, height)
+      var cell = minDim / total
+      var ox = (width - minDim) / 2
+      var oy = (height - minDim) / 2
 
       ctx.fillStyle = "#111111"
       var mods = data.modules
       var n = data.size
       for (var r = 0; r < n; r++) {
+        var y0 = Math.floor(oy + (r + quiet) * cell)
+        var y1 = Math.ceil(oy + (r + quiet + 1) * cell)
         for (var c = 0; c < n; c++) {
           if (mods[r * n + c] === 1) {
-            ctx.fillRect(ox + (c + quiet) * cell, oy + (r + quiet) * cell, cell, cell)
+            var x0 = Math.floor(ox + (c + quiet) * cell)
+            var x1 = Math.ceil(ox + (c + quiet + 1) * cell)
+            ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
           }
         }
       }
