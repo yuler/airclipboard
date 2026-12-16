@@ -2,70 +2,9 @@ import AirClipboardKit
 import SwiftUI
 import UIKit
 
-struct HistorySelectionBatchBar: View {
-    let selectedCount: Int
-    let onStar: () -> Void
-    let onArchive: () -> Void
-    let onDelete: () -> Void
-    var isArchiveFilter: Bool = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            batchButton(
-                title: String(localized: "Star (\(selectedCount))"),
-                systemImage: "star.fill",
-                tint: .orange,
-                action: onStar
-            )
-
-            batchButton(
-                title: isArchiveFilter
-                    ? String(localized: "Unarchive (\(selectedCount))")
-                    : String(localized: "Archive (\(selectedCount))"),
-                systemImage: isArchiveFilter ? "tray.and.arrow.up" : "archivebox",
-                tint: .indigo,
-                action: onArchive
-            )
-
-            batchButton(
-                title: String(localized: "Delete (\(selectedCount))"),
-                systemImage: "trash",
-                tint: .red,
-                action: onDelete
-            )
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .airGlassSurface(in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .disabled(selectedCount == 0)
-        .opacity(selectedCount == 0 ? 0.55 : 1)
-    }
-
-    private func batchButton(
-        title: String,
-        systemImage: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 struct ClipboardHistoryRow: View {
     let item: ClipboardHistoryItem
+    var showTextBadge = false
     let isHighlighted: Bool
     let isSelecting: Bool
     let isSelected: Bool
@@ -90,7 +29,7 @@ struct ClipboardHistoryRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.previewText)
-                    .font(.subheadline)
+                    .font(.callout)
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -119,7 +58,8 @@ struct ClipboardHistoryRow: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
+        .frame(minHeight: 46)
+        .listRowInsets(EdgeInsets(top: 12, leading: 15, bottom: 12, trailing: 15))
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .onLongPressGesture(minimumDuration: 0.45, perform: onLongPress)
@@ -162,7 +102,12 @@ struct ClipboardHistoryRow: View {
     private var mediaLeadingBadge: some View {
         switch item.kind {
         case .text:
-            EmptyView()
+            if showTextBadge {
+                Image(systemName: item.text.hasPrefix("http") || item.text.hasPrefix("www.") ? "link" : "doc.on.clipboard")
+                    .foregroundStyle(.tint)
+                    .frame(width: 36, height: 36)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            }
         case .image:
             if let data = AirClipboardService.history.mediaData(for: item),
                let uiImage = UIImage(data: data) {
@@ -216,7 +161,7 @@ extension ClipboardHistoryItem {
                 .replacingOccurrences(of: "\r\n", with: "\n")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         case .image:
-            var parts: [String] = [filename ?? String(localized: "Image")]
+            var parts: [String] = [filename ?? AppLanguage.text("Image")]
             if let w = width, let h = height, w > 0, h > 0 {
                 parts.append("\(w)×\(h)")
             }
@@ -225,7 +170,7 @@ extension ClipboardHistoryItem {
             }
             return parts.joined(separator: " · ")
         case .file:
-            var parts: [String] = [filename ?? String(localized: "File")]
+            var parts: [String] = [filename ?? AppLanguage.text("File")]
             if let bytes = byteSize, bytes > 0 {
                 parts.append(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary))
             }
@@ -246,19 +191,19 @@ extension ClipboardHistorySource {
 
     var localizedLabel: String {
         switch self {
-        case .clipboard: String(localized: "Clipboard")
-        case .pushed: String(localized: "Pushed")
-        case .pulled: String(localized: "Pulled")
-        case .shared: String(localized: "Shared")
+        case .clipboard: AppLanguage.text("Clipboard")
+        case .pushed: AppLanguage.text("Pushed")
+        case .pulled: AppLanguage.text("Pulled")
+        case .shared: AppLanguage.text("Shared")
         }
     }
 
     var directionVerb: String {
         switch self {
-        case .clipboard: String(localized: "Copied")
-        case .pushed: String(localized: "Sent")
-        case .pulled: String(localized: "Received")
-        case .shared: String(localized: "Shared")
+        case .clipboard: AppLanguage.text("Copied")
+        case .pushed: AppLanguage.text("Sent")
+        case .pulled: AppLanguage.text("Received")
+        case .shared: AppLanguage.text("Shared")
         }
     }
 }

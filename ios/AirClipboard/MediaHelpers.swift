@@ -9,8 +9,6 @@ struct ClipboardSnapshot: Equatable, Sendable {
     var imageMime: String?
     var imageWidth: Int?
     var imageHeight: Int?
-    var hasImage: Bool
-    var hasURL: Bool
 
     var trimmedText: String {
         (text ?? "")
@@ -22,22 +20,9 @@ struct ClipboardSnapshot: Equatable, Sendable {
         trimmedText.isEmpty && imageData != nil
     }
 
-    var isEmpty: Bool {
-        trimmedText.isEmpty && !hasImage && imageData == nil
-    }
-
-    var charCount: Int { text?.count ?? 0 }
-
-    var byteCount: Int {
-        if !trimmedText.isEmpty {
-            return text?.utf8.count ?? 0
-        }
-        return imageData?.count ?? 0
-    }
-
     var isOversized: Bool {
         if !trimmedText.isEmpty {
-            return byteCount > ClipClient.maxTextBytes
+            return (text?.utf8.count ?? 0) > ClipClient.maxTextBytes
         }
         if let data = imageData {
             return data.count > ClipClient.maxMediaBytes
@@ -45,21 +30,12 @@ struct ClipboardSnapshot: Equatable, Sendable {
         return false
     }
 
-    var kindLabel: String {
-        if isImageOnly || (hasImage && trimmedText.isEmpty) { return String(localized: "Image") }
-        if hasURL { return String(localized: "URL") }
-        return String(localized: "Text")
-    }
-
-    var metaSummary: String {
-        if isImageOnly {
-            let formatted = ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .binary)
-            if let w = imageWidth, let h = imageHeight, w > 0, h > 0 {
-                return "\(w)×\(h) · \(formatted)"
-            }
-            return formatted
+    var imageSummary: String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(imageData?.count ?? 0), countStyle: .binary)
+        if let imageWidth, let imageHeight {
+            return "\(imageWidth)×\(imageHeight) · \(size)"
         }
-        return "\(kindLabel) · \(charCount) chars"
+        return size
     }
 }
 
@@ -136,22 +112,6 @@ extension AppModel {
         }
     }
 
-    func pushClipboardSnapshot() async {
-        guard let snapshot = clipboardSnapshot, !snapshot.isEmpty else {
-            reportEmptyClipboard()
-            return
-        }
-        if !snapshot.trimmedText.isEmpty {
-            await push(snapshot.trimmedText)
-        } else if let data = snapshot.imageData {
-            let mime = snapshot.imageMime ?? "image/png"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            await pushImage(data, mime: mime, filename: "Clipboard.\(ext)", width: snapshot.imageWidth, height: snapshot.imageHeight)
-        } else {
-            reportEmptyClipboard()
-        }
-    }
-
     func pushHistoryItem(_ item: ClipboardHistoryItem) async {
         await run {
             let msg: String
@@ -192,8 +152,7 @@ extension AppModel {
                 UIPasteboard.general.string = name
             }
         }
-        setLastResult(String(localized: "Copied to iPhone"))
-        showLiveToast(String(localized: "Copied to iPhone"))
+        showLiveToast(AppLanguage.text("Copied to iPhone"))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }

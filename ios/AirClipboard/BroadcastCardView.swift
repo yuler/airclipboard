@@ -5,7 +5,6 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct LiveBroadcastCardView: View {
-    let pairing: Pairing
     @Binding var pendingBroadcast: PendingBroadcast?
     @Binding var showingAllowPaste: Bool
     @Environment(AppModel.self) private var model
@@ -14,13 +13,50 @@ struct LiveBroadcastCardView: View {
     @State private var showingFileImporter = false
 
     var body: some View {
-        Group {
-            if model.canAutoReadClipboard {
-                autoReadBroadcastCard
-            } else {
-                pasteGuardBroadcastCard
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "doc.on.clipboard").foregroundStyle(.tint)
+                Text("Clipboard").font(.callout.bold())
+                Spacer()
+                if model.canAutoReadClipboard {
+                    Button { model.refreshClipboardPreview() } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
+                    }.buttonStyle(.borderless).foregroundStyle(.secondary)
+                } else {
+                    Text(model.pastePermissionVerified ? "Auto-read off" : "Not Tested")
+                        .foregroundStyle(.secondary).font(.subheadline)
+                }
             }
+            preview
+            HStack(spacing: 6) {
+                mediaPickerStrip
+                Spacer(minLength: 0)
+                if model.canAutoReadClipboard {
+                    Button(action: sendPreview) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "paperplane")
+                            Text("Broadcast")
+                        }.font(.subheadline.bold()).frame(minHeight: 26)
+                    }
+                    .airGlassProminentButton()
+                    .disabled(model.clipboardSnapshot == nil || model.clipboardSnapshot?.isOversized == true || model.busy)
+                } else {
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = strings.first ?? ""
+                        Task { @MainActor in
+                            if text.isEmpty { model.reportEmptyClipboard() }
+                            else { pendingBroadcast = PendingBroadcast(text: text) }
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .disabled(model.busy)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
+        .padding(17)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 23))
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             selectedPhotoItem = nil
@@ -37,190 +73,65 @@ struct LiveBroadcastCardView: View {
         }
     }
 
-    private var autoReadBroadcastCard: some View {
-        let snapshot = model.clipboardSnapshot
-        let canSend = (snapshot != nil && !(snapshot?.isEmpty ?? true)) && !(snapshot?.isOversized ?? false) && !model.busy
-
-        return VStack(alignment: .leading, spacing: 10) {
+    @ViewBuilder private var preview: some View {
+        if !model.pastePermissionVerified || (model.canAutoReadClipboard && model.clipboardSnapshot == nil) {
             HStack {
-                Label("NEW · From Clipboard", systemImage: "bolt.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-
+                Text("Paste from Other Apps").font(.callout)
                 Spacer()
-
-                if let snapshot, !snapshot.isEmpty {
-                    Text(snapshot.metaSummary)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(snapshot.isOversized ? .red : .secondary)
-                } else {
-                    Text("Empty")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+                Button("Quick Test") { showingAllowPaste = true }
+                    .airGlassButton().controlSize(.small)
             }
-
-            if let snapshot, !snapshot.trimmedText.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(snapshot.trimmedText)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if snapshot.isOversized {
-                        Text("Exceeds 64 KiB broadcast limit.")
-                            .font(.caption2)
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("Auto-read on open · Ready to send to \(pairing.displayName)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            } else if let snapshot, snapshot.isImageOnly, let imgData = snapshot.imageData, let uiImage = UIImage(data: imgData) {
-                HStack(spacing: 10) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 48, height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-                        )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Image from Clipboard")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if snapshot.isOversized {
-                            Text("Exceeds 4 MiB broadcast limit.")
-                                .font(.caption2)
-                                .foregroundStyle(.red)
-                        } else {
-                            Text("Ready to broadcast to \(pairing.displayName)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
+        } else if let snapshot = model.clipboardSnapshot {
+            if let data = snapshot.imageData, let image = UIImage(data: data) {
+                HStack {
+                    Image(uiImage: image).resizable().scaledToFill().frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    Text(snapshot.imageSummary).font(.subheadline)
                 }
             } else {
-                Text("Copy text or an image on this iPhone to preview and broadcast in one tap.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(snapshot.trimmedText).lineLimit(2)
             }
-
-            HStack(spacing: 12) {
-                Button {
-                    model.refreshClipboardPreview()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.caption.weight(.medium))
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Refresh")
-
-                mediaPickerStrip
-
-                Spacer()
-
-                Button {
-                    Task { await model.pushClipboardSnapshot() }
-                } label: {
-                    Label("Broadcast", systemImage: "paperplane.fill")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .airGlassProminentButton()
-                .controlSize(.small)
-                .disabled(!canSend)
+            if snapshot.isOversized {
+                Text(snapshot.isImageOnly ? "File exceeds the 4 MiB broadcast limit." : "Exceeds 64 KiB broadcast limit.")
+                    .font(.caption).foregroundStyle(.red)
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
     }
 
-    private var pasteGuardBroadcastCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Paste Prompt Guard", systemImage: "doc.on.clipboard")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.orange.opacity(0.14), in: Capsule())
-
-                Spacer()
-
-                Button {
-                    showingAllowPaste = true
-                } label: {
-                    HStack(spacing: 2) {
-                        Text("Configure")
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-            }
-
-            Text("Allow Paste is not verified yet. Tap Paste below to read your clipboard without system prompts.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 10) {
-                mediaPickerStrip
-
-                Spacer()
-
-                PasteButton(payloadType: String.self) { strings in
-                    let text = strings.first ?? ""
-                    Task { @MainActor in
-                        if text.isEmpty {
-                            model.reportEmptyClipboard()
-                        } else {
-                            pendingBroadcast = PendingBroadcast(text: text)
-                        }
-                    }
-                }
-                .buttonBorderShape(.capsule)
-                .disabled(model.busy)
-            }
+    private func sendPreview() {
+        if let snapshot = model.clipboardSnapshot, let data = snapshot.imageData {
+            let mime = snapshot.imageMime ?? "image/png"
+            pendingBroadcast = PendingBroadcast(content: .image(
+                data: data, mime: mime, filename: mime == "image/png" ? "Clipboard.png" : "Clipboard.jpg",
+                width: snapshot.imageWidth, height: snapshot.imageHeight
+            ))
+        } else {
+            guard let text = model.clipboardSnapshot?.trimmedText, !text.isEmpty else { return }
+            Task { await model.push(text) }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
     }
 
     private var mediaPickerStrip: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                Label("Photo", systemImage: "photo")
-                    .font(.caption.weight(.medium))
+                HStack(spacing: 4) {
+                    Image(systemName: "photo").foregroundStyle(.tint)
+                    Text("Photo")
+                }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .disabled(model.busy)
-
-            Button {
-                showingFileImporter = true
-            } label: {
-                Label("File", systemImage: "paperclip")
-                    .font(.caption.weight(.medium))
+            Button { showingFileImporter = true } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc").foregroundStyle(.tint)
+                    Text("File")
+                }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .disabled(model.busy)
         }
+        .buttonStyle(.plain)
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 12)
+        .frame(minHeight: 40)
+        .airGlassSurface(in: Capsule())
+        .disabled(model.busy)
     }
 
     private func handlePickedPhoto(_ item: PhotosPickerItem) async {

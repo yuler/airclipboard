@@ -2,6 +2,8 @@
 
 Decisions for the first iOS client, extending [ARCHITECTURE.md §6](./ARCHITECTURE.md#6-ultra-short-mobile-trigger-paths). Terms follow [`GLOSSARY.md`](../GLOSSARY.md).
 
+For setup instructions, see [在 iPhone 上用快捷指令收发剪贴板](./ios-shortcuts.zh-CN.md).
+
 - **Platform & distribution**: Minimum iOS 18. v1 installs from Xcode onto personal devices; TestFlight follows once stable. App Store release is tracked separately.
 - **Project layout**: `ios/` generated with XcodeGen (matching `macos/`). A local Swift Package `AirClipboardKit` owns CryptoKit encryption, the Wire Envelope, and tier routing, and runs `spec/crypto-test-vectors.json` via `swift test` in CI. Targets: host app (also hosts the AppIntents), Share Extension, Control Center widget.
 - **Pairing**: The phone only joins an existing Channel; it never generates a Master Secret. Entry points are the in-app QR scanner, pasting a Pairing URI, and the registered `airclipboard://` URL scheme (system Camera). Every path lands on a confirmation screen showing the Relay URL before saving. The user names the device at pairing (prefilled with the model name, editable later), because `UIDevice.name` returns only "iPhone".

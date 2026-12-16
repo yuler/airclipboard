@@ -1,15 +1,120 @@
 import AirClipboardKit
 import SwiftUI
-import UIKit
 
 struct SettingsView: View {
     let pairing: Pairing
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
     @State private var name = ""
+    @State private var editingName = false
+    @State private var showingPasteTest = false
+    @State private var showingGuide = false
+
+    var body: some View {
+        Form {
+            AppearanceSettings()
+                .listRowInsets(EdgeInsets(top: 8, leading: 15, bottom: 8, trailing: 15))
+            Section("Clipboard") {
+                Toggle(isOn: Binding(get: { model.liveSyncEnabled }, set: model.setLiveSyncEnabled)) {
+                    SettingsLabel("Real-time Sync", "arrow.left.arrow.right", .teal)
+                }
+                Toggle(isOn: Binding(get: { model.autoCopyIncoming }, set: model.setAutoCopyIncoming)) {
+                    SettingsLabel("Auto-copy Incoming", "doc.on.doc")
+                }
+                Toggle(isOn: Binding(get: { model.autoCaptureClipboard }, set: { enabled in
+                    if enabled && !model.pastePermissionVerified {
+                        showingPasteTest = true
+                    } else {
+                        model.setAutoCaptureClipboard(enabled)
+                    }
+                })) {
+                    SettingsLabel("Auto-read on open", "doc.on.clipboard", .indigo)
+                }
+                Button { showingPasteTest = true } label: {
+                    LabeledContent {
+                        disclosure(Text(model.pastePermissionVerified ? "Passed" : "Not Tested"))
+                    } label: {
+                        SettingsLabel("Paste Test", "checkmark.shield", .teal).foregroundStyle(Color(uiColor: .label))
+                    }
+                }
+                .tint(Color(uiColor: .label))
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 15, bottom: 6, trailing: 15))
+            Section("Devices") {
+                Button {
+                    name = pairing.deviceName
+                    editingName = true
+                } label: {
+                    LabeledContent {
+                        disclosure(Text(pairing.deviceName))
+                    } label: {
+                        SettingsLabel("This iPhone", "iphone").foregroundStyle(Color(uiColor: .label))
+                    }
+                }
+                .tint(Color(uiColor: .label))
+                NavigationLink {
+                    PairedDevicesView()
+                } label: {
+                    LabeledContent {
+                        Text(pairing.displayName).lineLimit(1)
+                    } label: {
+                        SettingsLabel("Paired Devices", "point.3.connected.trianglepath.dotted", .indigo)
+                    }
+                }
+                NavigationLink {
+                    RoutesView(pairing: pairing)
+                } label: {
+                    LabeledContent {
+                        if let route = model.bestRouteSummary {
+                            Text(route)
+                        } else if model.probing {
+                            ProgressView()
+                        } else {
+                            Text("Offline")
+                        }
+                    } label: {
+                        SettingsLabel("Routes", "wifi", .teal)
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 15, bottom: 6, trailing: 15))
+            Section("Shortcuts") {
+                Button { showingGuide = true } label: {
+                    LabeledContent {
+                        disclosure(Text("Set Up"))
+                    } label: {
+                        SettingsLabel("System Shortcuts", "bolt.fill", .indigo).foregroundStyle(Color(uiColor: .label))
+                    }
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 6, leading: 15, bottom: 6, trailing: 15))
+        }
+        .font(.callout)
+        .environment(\.defaultMinListRowHeight, 52)
+        .listSectionSpacing(8)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .modifier(SettingsTitle())
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingPasteTest) { ShortcutsGuideSheet(pasteOnly: true) }
+        .sheet(isPresented: $showingGuide) { ShortcutsGuideSheet() }
+        .alert("Rename Device", isPresented: $editingName) {
+            TextField("Device Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { model.rename(name) }
+        }
+    }
+
+    private func disclosure(_ value: Text) -> some View {
+        HStack(spacing: 5) {
+            value.lineLimit(1)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+private struct PairedDevicesView: View {
+    @Environment(AppModel.self) private var model
     @State private var scanning = false
-    @State private var showingAllowPaste = false
-    @State private var showingShortcutsGuide = false
     @State private var renamingTarget: Pairing?
     @State private var renameDraft = ""
     @State private var deletingTarget: Pairing?
@@ -17,62 +122,45 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            liveReceiveSection
-            pastePermissionSection
-            routesSection
-            shortcutsSection
-            pairedDevicesSection
-
-            Section {
-                TextField("Device Name", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .onSubmit { model.rename(name) }
-            } header: {
-                Text("This iPhone")
-            }
-
-            Section {
-                Toggle(
-                    "Auto-read on open",
-                    isOn: Binding(
-                        get: { model.autoCaptureClipboard },
-                        set: { model.setAutoCaptureClipboard($0) }
-                    )
-                )
-
-                Button("Clear History for All Devices", role: .destructive) {
-                    confirmingClearHistory = true
+            Section("Devices") {
+                ForEach(model.pairings) { item in
+                    Button { model.switchTo(id: item.id) } label: {
+                        HStack {
+                            SettingsLabel("\(item.displayName)", "iphone", .teal).foregroundStyle(Color(uiColor: .label)).lineLimit(1)
+                            Spacer()
+                            if item.id == model.pairing?.id {
+                                Label("Active", systemImage: "checkmark").font(.subheadline)
+                            }
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { deletingTarget = item } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                        Button {
+                            renameDraft = item.name ?? item.displayName
+                            renamingTarget = item
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }.tint(.indigo)
+                    }
                 }
-                .disabled(model.history.isEmpty)
-            } header: {
-                Text("Clipboard History")
-            } footer: {
-                Text("Turn off Auto-read if \"Paste from Other Apps\" is not set to Allow.")
+                Button { scanning = true } label: {
+                    SettingsLabel("Scan New Device", "qrcode.viewfinder")
+                }
             }
-
-            Section("Active Channel") {
-                LabeledContent("Target", value: pairing.displayName)
-                LabeledContent("Relay", value: pairing.relayURL.absoluteString)
-                LabeledContent("Channel", value: channelPrefix)
-                LabeledContent("Direct Endpoints", value: "\(AirClipboardService.cache.candidates(for: pairing).count)")
+            Section("Shared History") {
+                Button(role: .destructive) { confirmingClearHistory = true } label: {
+                    SettingsLabel("Clear History for All Devices", "trash", .red)
+                }.disabled(model.history.isEmpty)
             }
         }
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { name = pairing.deviceName }
-        .onChange(of: pairing.id) { _, _ in name = pairing.deviceName }
-        .onDisappear { model.rename(name) }
+        .navigationTitle("Paired Devices")
         .sheet(isPresented: $scanning) {
             ScannerSheet { raw in
                 scanning = false
                 model.submitPairing(raw)
             }
-        }
-        .sheet(isPresented: $showingAllowPaste) {
-            AllowPasteSetupSheet()
-        }
-        .sheet(isPresented: $showingShortcutsGuide) {
-            ShortcutsGuideSheet()
         }
         .alert(
             "Rename Device",
@@ -116,242 +204,45 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Sections
+}
 
-    private var liveReceiveSection: some View {
-        Section {
-            Toggle(
-                isOn: Binding(
-                    get: { model.liveSyncEnabled },
-                    set: { model.setLiveSyncEnabled($0) }
-                )
-            ) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Real-time Sync")
-                    Text("Foreground live receive on LAN & Relay")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+private struct RoutesView: View {
+    let pairing: Pairing
+    @Environment(AppModel.self) private var model
 
-            Toggle(
-                isOn: Binding(
-                    get: { model.autoCopyIncoming },
-                    set: { model.setAutoCopyIncoming($0) }
-                )
-            ) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Auto-copy Incoming")
-                    Text("Write PC pushes to iPhone clipboard")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Live Receive")
-        }
-    }
-
-    private var pastePermissionSection: some View {
-        Section {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Permission Status")
-                    Text("Avoids iOS prompt on auto-read & Shortcuts")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if model.pastePermissionVerified {
-                    Label("Configured", systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.green.opacity(0.14), in: Capsule())
-                } else {
-                    Text("Not Verified")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.orange.opacity(0.14), in: Capsule())
-                }
-            }
-
-            Button {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    openURL(url)
-                }
-            } label: {
-                LabeledContent("Open iOS Settings") {
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Button {
-                showingAllowPaste = true
-            } label: {
-                LabeledContent("Test Paste & Mark Configured") {
-                    Text("Verify")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            Text("Paste from Other Apps")
-        }
-    }
-
-    private var routesSection: some View {
-        Section {
-            ForEach(routeRows) { row in
-                LabeledContent {
-                    if let ms = row.millis {
-                        Text("\(ms) ms")
-                            .font(.subheadline.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.green)
-                    } else if row.isWSConnected {
-                        Text("Live")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.green)
-                    } else if model.probing {
-                        ProgressView()
-                    } else {
-                        Text("Unreachable")
-                            .foregroundStyle(.secondary)
-                    }
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(row.title)
-                            Text(row.detail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+    var body: some View {
+        Form {
+            Section("Routes") {
+                ForEach(routeRows) { row in
+                    LabeledContent {
+                        if let ms = row.millis {
+                            Text("\(ms) ms").foregroundStyle(.green)
+                        } else if row.isWSConnected {
+                            Text("Live").foregroundStyle(.green)
+                        } else if model.probing {
+                            ProgressView()
+                        } else {
+                            Text("Unreachable")
                         }
-                    } icon: {
-                        Image(systemName: row.symbol)
+                    } label: {
+                        SettingsLabel("\(row.title) · \(row.detail)", row.symbol)
                     }
+                    .font(.subheadline)
+                    .minimumScaleFactor(0.78)
+                    .textSelection(.enabled)
                 }
+                Button { Task { await model.probe() } } label: {
+                    SettingsLabel("Test All Routes", "arrow.clockwise")
+                }.disabled(model.probing)
             }
-        } header: {
-            HStack {
-                Text("Routes")
-                Spacer()
-                Button("Test") { Task { await model.probe() } }
-                    .font(.footnote)
-                    .disabled(model.probing)
+            Section("Active Channel") {
+                LabeledContent("Target", value: pairing.displayName)
+                LabeledContent("Relay", value: pairing.relayURL.absoluteString)
+                LabeledContent("Channel", value: channelPrefix)
+                LabeledContent("Direct Endpoints", value: "\(AirClipboardService.cache.candidates(for: pairing).count)")
             }
-        } footer: {
-            Text("Push, Pull, and Live Sync try LAN or Tailscale first and fall back to the E2EE Relay.")
         }
-    }
-
-    private var shortcutsSection: some View {
-        Section {
-            Button {
-                showingShortcutsGuide = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "bolt.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.indigo)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Setup Guide & Triggers")
-                            .foregroundStyle(.primary)
-                        Text("Control Center, Action Button, Back Tap")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-        } header: {
-            Text("Shortcuts & Triggers")
-        }
-    }
-
-    private var pairedDevicesSection: some View {
-        Section {
-            ForEach(model.pairings) { item in
-                pairedDeviceRow(item)
-            }
-
-            Button {
-                scanning = true
-            } label: {
-                Label("Add Device (Scan QR)", systemImage: "qrcode.viewfinder")
-            }
-        } header: {
-            Text("Paired Devices")
-        } footer: {
-            Text("Tap a device to switch where Push, Pull, Shortcuts, and Share Extension send your clipboard.")
-        }
-    }
-
-    // MARK: Helpers
-
-    private func pairedDeviceRow(_ item: Pairing) -> some View {
-        let isActive = (item.id == pairing.id)
-        return HStack(spacing: 10) {
-            Button {
-                model.switchTo(id: item.id)
-            } label: {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(isActive ? ((model.hasReachableRoute || model.isLiveWSConnected) ? Color.green : Color.orange) : Color.secondary.opacity(0.35))
-                        .frame(width: 8, height: 8)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(item.displayName)
-                                .font(.body.weight(isActive ? .semibold : .regular))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if isActive {
-                                Text("Active")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.green)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Color.green.opacity(0.15), in: Capsule())
-                            }
-                        }
-                        Text(item.primaryAddress)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                renameDraft = item.name ?? item.displayName
-                renamingTarget = item
-            } label: {
-                Image(systemName: "pencil")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Rename")
-
-            Button(role: .destructive) {
-                deletingTarget = item
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove")
-        }
+        .navigationTitle("Routes")
     }
 
     private struct RouteRow: Identifiable {
@@ -379,7 +270,7 @@ struct SettingsView: View {
 
     private func routeDetail(host: String, isWSConnected: Bool) -> String {
         guard isWSConnected else { return host }
-        let status = String(localized: "WS Connected")
+        let status = AppLanguage.text("WS Connected")
         return host.isEmpty ? status : "\(host) · \(status)"
     }
 
@@ -394,7 +285,7 @@ struct SettingsView: View {
             case .direct(let url, .lan):
                 return RouteRow(
                     id: "lan-\(idx)-\(url.absoluteString)",
-                    title: String(localized: "LAN"),
+                    title: AppLanguage.text("LAN"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
                     symbol: "wifi",
                     millis: r.millis,
@@ -403,7 +294,7 @@ struct SettingsView: View {
             case .direct(let url, .tailscale):
                 return RouteRow(
                     id: "ts-\(idx)-\(url.absoluteString)",
-                    title: String(localized: "Tailscale"),
+                    title: AppLanguage.text("Tailscale"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
                     symbol: "point.3.connected.trianglepath.dotted",
                     millis: r.millis,
@@ -412,7 +303,7 @@ struct SettingsView: View {
             case .relay(let url):
                 return RouteRow(
                     id: "relay-\(idx)-\(url.absoluteString)",
-                    title: String(localized: "Relay"),
+                    title: AppLanguage.text("Relay"),
                     detail: routeDetail(host: url.host() ?? "", isWSConnected: wsConnected),
                     symbol: "cloud",
                     millis: r.millis,

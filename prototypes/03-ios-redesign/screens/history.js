@@ -2,11 +2,31 @@
 (function () {
   const { ico, pin, navBar, wrapPhone } = window.IOS
 
+  function historyToolbar(multiple) {
+    const tools = multiple
+      ? [['star', 'Star'], ['archive', 'Archive']]
+      : [['send', 'Send'], ['star', 'Star'], ['archive', 'Archive']]
+    return `
+      <div class="dock history-tools">
+        ${multiple ? '' : `<div class="ios-cta">${ico('copy')} Copy</div>`}
+        <div class="ios-pill-btn">
+          ${tools.map(([icon, label]) => `
+            <span role="img" aria-label="${label}">${ico(icon)}${multiple ? label : ''}</span>
+          `).join('')}
+        </div>
+        <div class="ios-icon-btn" role="img" aria-label="Delete">${ico('trash')}
+          ${pin(multiple ? 3 : 2, multiple
+            ? '数量只在顶栏显示。删除前确认所选条数和影响范围。'
+            : '复制为主操作，中间依次为发送、标星和归档。删除独立放置。', 'top:-9px;right:0', true)}
+        </div>
+      </div>`
+  }
+
   window.SCREENS['history-swipe'] = () => wrapPhone(`
-    ${navBar({ device: 'yule-omarchy', dot: 'green' })}
+    <div class="phone-nav">${navBar({ device: "macmini" })}<b>AirClipboard</b></div>
     <div class="ios-scroll">
       <div class="ios-toast">
-        ${ico('arrowDown', 'sm')}<span>Received from yule-omarchy · Copied to iPhone</span>
+        ${ico('arrowDown', 'sm')}<span>Received from macmini · Copied to iPhone</span>
         ${pin(1, 'PC 推送到达时自动插入列表顶部并弹出轻提示；默认自动写入系统剪贴板（设置可关）', 'top:-9px;right:6px', true)}
       </div>
 
@@ -26,7 +46,7 @@
             <div class="h-row">
               <div class="h-body">
                 <div class="h-title">Opening in existing browser session...</div>
-                <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 2m ago</span></div>
+                <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 2m ago</span></div>
               </div>
             </div>
             <div class="swipe-act archive">${ico('archive', 'sm')}<span>Archive</span></div>
@@ -40,7 +60,7 @@
             <div class="h-row">
               <div class="h-body">
                 <div class="h-title">https://github.com/yuler/airclipboard/pull/54</div>
-                <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 4m ago</span></div>
+                <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 4m ago</span></div>
               </div>
             </div>
             ${pin(3, '右滑（Leading）：标星 Star（琥珀）+ 重新广播 Send（蓝）', 'top:6px;left:6px')}
@@ -49,7 +69,7 @@
           <div class="h-row">
             <div class="h-body">
               <div class="h-title">修复 Disable Relay 保存不生效 + 纯 LAN 自动广播失效</div>
-              <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 8m ago</span><span class="star-inline">${ico('star', 'sm')}</span></div>
+              <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 8m ago</span><span class="star-inline">${ico('star', 'sm')}</span></div>
             </div>
           </div>
 
@@ -67,9 +87,10 @@
             ${pin(4, '触底分页自动加载（每页 20 条），支持长按任意条目激活多选批量操作（见 03d）', 'top:6px;right:8px', true)}
           </div>
         </div>
-        <div class="ios-footer">Tap for Detail Sheet · Long-press any item to enter Selection Mode.</div>
+
       </div>
     </div>
+    ${IOS.dock()}
   `, [
     'Gmail 式双向滑动：左滑 Archive / Delete，右滑 Star / Re-broadcast；行内去掉冗余 Copy/Star 按钮。',
     '列表底部支持触底分页加载（20 / 86），长按任意条目激活多选模式（见 03d）。',
@@ -82,7 +103,7 @@
       <div class="ios-icon-btn danger">${ico('trash', 'sm')}</div>
     </div>
     <div class="ios-scroll">
-      <div class="ios-search">${ico('search', 'sm')}<span>Search text, links, or device…</span></div>
+
 
       <div class="ios-filters" style="position:relative">
         <span class="ios-chip">All (86)</span>
@@ -95,7 +116,7 @@
         <div class="h-row">
           <div class="h-body">
             <div class="h-title">修复 Disable Relay 保存不生效 + 纯 LAN 自动广播失效</div>
-            <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 8m ago</span><span class="star-inline">${ico('star', 'sm')}</span></div>
+            <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 8m ago</span><span class="star-inline">${ico('star', 'sm')}</span></div>
           </div>
         </div>
         <div class="h-row">
@@ -119,13 +140,14 @@
 
       <div class="ios-footer">Archived items stay hidden from the main feed until you switch to Archived.</div>
     </div>
+    ${IOS.dock(false)}
   `, [
     '03b 顶栏改为液态玻璃圆形 icon button（返回与清空），列表行彻底精简无尾随按钮。',
     '支持搜索 + All / Starred / Archived 筛选与底部触底分页加载。',
   ])
 
   window.SCREENS['history-detail'] = () => wrapPhone(`
-    ${navBar({ device: 'yule-omarchy', dot: 'green' })}
+    <div class="phone-nav">${navBar({ device: "macmini" })}<b>AirClipboard</b></div>
     <div class="ios-backdrop"></div>
     <div class="ios-sheet">
       <div class="sheet-grab"></div>
@@ -136,7 +158,7 @@
       <div class="sheet-body">
         <div class="ios-card ios-card-pad" style="display:flex;flex-direction:column;gap:5px">
           <div style="display:flex;align-items:center;justify-content:space-between">
-            <span style="font-weight:600;display:inline-flex;align-items:center;gap:5px">${ico('arrowDown', 'sm')} yule-omarchy</span>
+            <span style="font-weight:600;display:inline-flex;align-items:center;gap:5px">${ico('arrowDown', 'sm')} macmini</span>
             <span class="bc-badge green">LAN · 19 ms</span>
           </div>
           <div style="font-size:11px;color:var(--ios-sub)">Received 2 minutes ago · Text · 284 bytes</div>
@@ -147,19 +169,12 @@
 mise run plugin:omarchy:reload -- --restart
 
 # Verified LAN auto-broadcast with Relay disabled
-# Peers: yule-omarchy (192.168.20.189)</div>
+# Peers: macmini (192.168.20.189)</div>
           ${pin(1, '详情 Sheet 支持完整全文查看与原生局部文本选中（图片则支持缩放预览）', 'bottom:8px;right:8px', true)}
         </div>
       </div>
 
-      <div class="sheet-dock" style="position:relative">
-        <div class="dock-btn pri">${ico('copy', 'sm')}<span>Copy</span></div>
-        <div class="dock-btn">${ico('send', 'sm')}<span>Send</span></div>
-        <div class="dock-btn star">${ico('star', 'sm')}<span>Star</span></div>
-        <div class="dock-btn">${ico('archive', 'sm')}<span>Archive</span></div>
-        <div class="dock-btn del">${ico('trash', 'sm')}<span>Delete</span></div>
-        ${pin(2, '底部 5 键操作坞：Copy / Broadcast / Star / Archive / Delete，一次触达', 'top:-11px;right:10px', true)}
-      </div>
+      ${historyToolbar(false)}
     </div>
   `, [
     '点击任意 History 行弹出中/大尺寸 Detail Sheet，解决原版列表截断无法看全文/局部选中的痛点。',
@@ -178,7 +193,7 @@ mise run plugin:omarchy:reload -- --restart
           <span class="sel-check on">${ico('check', 'sm')}</span>
           <div class="h-body">
             <div class="h-title">修复 Disable Relay 保存不生效 + 纯 LAN 自动广播失效</div>
-            <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · Just now</span><span class="star-inline">${ico('star', 'sm')}</span></div>
+            <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · Just now</span><span class="star-inline">${ico('star', 'sm')}</span></div>
           </div>
           ${pin(2, '左侧出现圆形勾选框，选中条目带浅蓝底色高亮，单击继续增减选区', 'top:8px;right:8px', true)}
         </div>
@@ -194,27 +209,21 @@ mise run plugin:omarchy:reload -- --restart
           <span class="sel-check"></span>
           <div class="h-body">
             <div class="h-title">https://github.com/yuler/airclipboard/pull/54</div>
-            <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 4m ago</span></div>
+            <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 4m ago</span></div>
           </div>
         </div>
         <div class="h-row">
           <span class="sel-check"></span>
           <div class="h-body">
             <div class="h-title">airclipboard feat/omarchy-plugin &gt; mise run plugin:omarchy:reload</div>
-            <div class="h-sub">${ico('arrowDown', 'sm')}<span>yule-omarchy · 12m ago</span></div>
+            <div class="h-sub">${ico('arrowDown', 'sm')}<span>macmini · 12m ago</span></div>
           </div>
         </div>
       </div>
-
-      <div class="glass-batch-bar">
-        <div class="batch-btn star">${ico('star', 'sm')}<span>Star (2)</span></div>
-        <div class="batch-btn arch">${ico('archive', 'sm')}<span>Archive (2)</span></div>
-        <div class="batch-btn del">${ico('trash', 'sm')}<span>Delete (2)</span></div>
-        ${pin(3, '底部悬浮液态玻璃批量操作栏：一键批量标星、归档或全组删除', 'top:-10px;right:8px', true)}
-      </div>
     </div>
+    ${historyToolbar(true)}
   `, [
     '长按任意 History 条目（伴随轻触觉反馈）直接进入多选模式，无需先点编辑按钮。',
-    '顶部与底部均采用液态玻璃浮层，批量支持 Star / Archive / Delete。',
+    '顶栏显示已选数量。底部可批量标星、归档，删除按钮单独放置。',
   ])
 })()

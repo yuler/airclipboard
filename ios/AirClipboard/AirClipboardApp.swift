@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct AirClipboardApp: App {
+    @AppStorage("appLanguage") private var language = AppLanguage.system
+    @AppStorage("appTheme") private var theme = AppTheme.system
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -9,6 +11,8 @@ struct AirClipboardApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(\.locale, language.locale)
+                .preferredColorScheme(theme.scheme)
                 .onOpenURL { model.handle(url: $0) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     switch phase {

@@ -163,7 +163,7 @@ enum AirClipboardService {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
         guard let outcome = try await client.pull() else {
-            return (String(localized: "Nothing in group yet"), nil)
+            return (AppLanguage.text("Nothing in group yet"), nil)
         }
         let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
         let kind = outcome.payload.effectiveKind
@@ -182,7 +182,7 @@ enum AirClipboardService {
                 deviceName: sender,
                 groupID: pairing.id
             )
-            return (Feedback.pulled(outcome), outcome.payload.filename ?? String(localized: "Image"))
+            return (Feedback.pulled(outcome), outcome.payload.filename ?? AppLanguage.text("Image"))
         }
         let text = outcome.payload.text
         await MainActor.run { UIPasteboard.general.string = text }
@@ -201,39 +201,63 @@ struct FeedbackError: Error, CustomLocalizedStringResourceConvertible {
     }
 }
 
+enum AppLanguage: String, CaseIterable {
+    case system, chinese, english
+
+    static func text(_ resource: LocalizedStringResource) -> String {
+        var localized = resource
+        localized.locale = current
+        return String(localized: localized)
+    }
+
+    static var current: Locale {
+        let preference = UserDefaults.standard.string(forKey: "appLanguage") ?? ""
+        return (Self(rawValue: preference) ?? .system).locale
+    }
+
+    var locale: Locale {
+        switch self {
+        case .system: .autoupdatingCurrent
+        case .chinese: Locale(identifier: "zh-Hans")
+        case .english: Locale(identifier: "en")
+        }
+    }
+}
+
 enum Feedback {
     static func pushed(_ o: PushOutcome) -> String {
-        guard let hit = o.fastestDirect else { return String(localized: "Pushed · Relay") }
+        guard let hit = o.fastestDirect else { return AppLanguage.text("Pushed · Relay") }
         return switch hit.kind {
-        case .lan: String(localized: "Pushed · LAN \(hit.millis)ms")
-        case .tailscale: String(localized: "Pushed · Tailscale \(hit.millis)ms")
+        case .lan: AppLanguage.text("Pushed · LAN \(hit.millis)ms")
+        case .tailscale: AppLanguage.text("Pushed · Tailscale \(hit.millis)ms")
         }
     }
 
     static func pulled(_ o: PullOutcome, now: Date = .now) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(o.payload.ts))
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = AppLanguage.current
         formatter.unitsStyle = .short
-        let age = date > now.addingTimeInterval(-5) ? String(localized: "just now") : formatter.localizedString(for: date, relativeTo: now)
+        let age = date > now.addingTimeInterval(-5) ? AppLanguage.text("just now") : formatter.localizedString(for: date, relativeTo: now)
         let sender = o.payload.sender
-        return sender.isEmpty ? String(localized: "Pulled · \(age)") : String(localized: "Pulled · from \(sender) · \(age)")
+        return sender.isEmpty ? AppLanguage.text("Pulled · \(age)") : AppLanguage.text("Pulled · from \(sender) · \(age)")
     }
 
     static func message(for error: Error) -> String {
         guard let e = error as? ClipError else { return error.localizedDescription }
         return switch e {
-        case .notPaired: String(localized: "AirClipboard is not paired. Open the app to pair.")
-        case .emptyText: String(localized: "Clipboard is empty.")
-        case .tooLarge: String(localized: "Content exceeds the broadcast size limit.")
-        case .invalidPairingURI: String(localized: "This is not an AirClipboard Pairing URI.")
-        case .invalidMasterSecret: String(localized: "The Pairing URI has an invalid Master Secret.")
-        case .unsupportedVersion: String(localized: "This Pairing URI needs a newer AirClipboard.")
-        case .decryptFailed: String(localized: "Received data could not be decrypted.")
-        case .timeout: String(localized: "No computer or Relay answered in time.")
-        case .relayUnauthorized: String(localized: "The Relay rejected the token. Pair again.")
-        case .relayStatus(let code): String(localized: "The Relay returned HTTP \(code).")
-        case .network(let reason): String(localized: "Network error: \(reason)")
-        case .keychain(let status): String(localized: "Keychain error \(Int(status)).")
+        case .notPaired: AppLanguage.text("AirClipboard is not paired. Open the app to pair.")
+        case .emptyText: AppLanguage.text("Clipboard is empty.")
+        case .tooLarge: AppLanguage.text("Content exceeds the broadcast size limit.")
+        case .invalidPairingURI: AppLanguage.text("This is not an AirClipboard Pairing URI.")
+        case .invalidMasterSecret: AppLanguage.text("The Pairing URI has an invalid Master Secret.")
+        case .unsupportedVersion: AppLanguage.text("This Pairing URI needs a newer AirClipboard.")
+        case .decryptFailed: AppLanguage.text("Received data could not be decrypted.")
+        case .timeout: AppLanguage.text("No computer or Relay answered in time.")
+        case .relayUnauthorized: AppLanguage.text("The Relay rejected the token. Pair again.")
+        case .relayStatus(let code): AppLanguage.text("The Relay returned HTTP \(code).")
+        case .network(let reason): AppLanguage.text("Network error: \(reason)")
+        case .keychain(let status): AppLanguage.text("Keychain error \(Int(status)).")
         }
     }
 }

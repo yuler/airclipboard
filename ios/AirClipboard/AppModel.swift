@@ -17,7 +17,6 @@ final class AppModel {
     var alert: String?
     private(set) var probes: [ProbeResult] = []
     private(set) var probing = false
-    private(set) var lastResult: String?
     private(set) var busy = false
     private(set) var history: [ClipboardHistoryItem] = []
 
@@ -25,7 +24,6 @@ final class AppModel {
     private(set) var liveSyncEnabled: Bool = true
     private(set) var autoCopyIncoming: Bool = true
     private(set) var pastePermissionVerified: Bool = false
-    private(set) var shortcutsCardDismissed: Bool = false
 
     private(set) var clipboardSnapshot: ClipboardSnapshot?
     private(set) var liveToast: LiveToast?
@@ -100,7 +98,6 @@ final class AppModel {
             cache.clear()
             registry = next
             pendingURI = nil
-            lastResult = nil
             probes = []
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
             Task { await onForeground() }
@@ -118,7 +115,6 @@ final class AppModel {
             try store.saveRegistry(next)
             cache.clear()
             registry = next
-            lastResult = nil
             probes = []
             highlightedItemID = nil
             Task { await onForeground() }
@@ -149,7 +145,6 @@ final class AppModel {
             if wasActive {
                 cache.clear()
                 probes = []
-                lastResult = nil
                 highlightedItemID = nil
                 if registry.active != nil {
                     Task { await onForeground() }
@@ -292,7 +287,6 @@ final class AppModel {
         liveSyncEnabled = historyStore.liveSyncEnabled
         autoCopyIncoming = historyStore.autoCopyIncoming
         pastePermissionVerified = historyStore.pastePermissionVerified
-        shortcutsCardDismissed = historyStore.shortcutsCardDismissed
     }
 
     func refreshClipboardPreview() {
@@ -301,32 +295,16 @@ final class AppModel {
             return
         }
         let pb = UIPasteboard.general
-        let text = pb.string
-        let hasImage = pb.hasImages
-        let hasURL = pb.hasURLs
-        var imageData: Data?
-        var imageMime: String?
-        var imageWidth: Int?
-        var imageHeight: Int?
-        if (text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true),
-           hasImage,
-           let img = pb.image,
-           let prepared = MediaEncoding.prepareImage(img) {
-            imageData = prepared.data
-            imageMime = prepared.mime
-            imageWidth = prepared.width
-            imageHeight = prepared.height
+        if let text = pb.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            clipboardSnapshot = ClipboardSnapshot(text: text)
+        } else if pb.hasImages, let image = pb.image, let prepared = MediaEncoding.prepareImage(image) {
+            clipboardSnapshot = ClipboardSnapshot(
+                imageData: prepared.data, imageMime: prepared.mime,
+                imageWidth: prepared.width, imageHeight: prepared.height
+            )
+        } else {
+            clipboardSnapshot = nil
         }
-        let snapshot = ClipboardSnapshot(
-            text: text,
-            imageData: imageData,
-            imageMime: imageMime,
-            imageWidth: imageWidth,
-            imageHeight: imageHeight,
-            hasImage: hasImage,
-            hasURL: hasURL
-        )
-        clipboardSnapshot = snapshot.isEmpty ? nil : snapshot
     }
 
     func syncHistory(detectIncoming: Bool = false) async {
@@ -369,20 +347,20 @@ final class AppModel {
             }
             if copied {
                 if let sender, !sender.isEmpty {
-                    message = String(localized: "Received from \(sender) · Copied to iPhone")
+                    message = AppLanguage.text("Received from \(sender) · Copied to iPhone")
                 } else {
-                    message = String(localized: "Received · Copied to iPhone")
+                    message = AppLanguage.text("Received · Copied to iPhone")
                 }
             } else if let sender, !sender.isEmpty {
-                message = String(localized: "Received from \(sender)")
+                message = AppLanguage.text("Received from \(sender)")
             } else {
-                message = String(localized: "Received new clipboard")
+                message = AppLanguage.text("Received new clipboard")
             }
         } else {
             if let sender, !sender.isEmpty {
-                message = String(localized: "Received from \(sender)")
+                message = AppLanguage.text("Received from \(sender)")
             } else {
-                message = String(localized: "Received new clipboard")
+                message = AppLanguage.text("Received new clipboard")
             }
         }
         showLiveToast(message, isIncoming: true)
@@ -413,7 +391,7 @@ final class AppModel {
     // MARK: Broadcast & History Actions
 
     func reportEmptyClipboard() {
-        lastResult = String(localized: "Clipboard is empty.")
+        alert = AppLanguage.text("Clipboard is empty.")
         UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
 
@@ -505,35 +483,18 @@ final class AppModel {
         autoCopyIncoming = enabled
     }
 
-    func setPastePermissionVerified(_ verified: Bool) {
-        historyStore.pastePermissionVerified = verified
-        pastePermissionVerified = verified
-        refreshClipboardPreview()
-    }
-
-    /// Reads the pasteboard once to let the user verify no iOS paste banner appears,
-    /// then marks Paste permission as Configured and enables auto-read preview.
-    @discardableResult
-    func testPasteAndVerify() -> String? {
-        let sample = UIPasteboard.general.string
-        historyStore.pastePermissionVerified = true
-        pastePermissionVerified = true
-        if !autoCaptureClipboard {
-            historyStore.autoCaptureClipboard = true
-            autoCaptureClipboard = true
+    /// A successful test records a read, not permanent permission from iOS.
+    func testPasteAndVerify() -> Bool {
+        let text = UIPasteboard.general.string ?? ""
+        let passed = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        historyStore.pastePermissionVerified = passed
+        pastePermissionVerified = passed
+        clipboardSnapshot = nil
+        if passed && autoCaptureClipboard {
+            clipboardSnapshot = ClipboardSnapshot(text: text)
         }
-        refreshClipboardPreview()
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        return sample
-    }
-
-    func dismissShortcutsCard() {
-        historyStore.shortcutsCardDismissed = true
-        shortcutsCardDismissed = true
-    }
-
-    func setLastResult(_ value: String?) {
-        lastResult = value
+        UINotificationFeedbackGenerator().notificationOccurred(passed ? .success : .warning)
+        return passed
     }
 
     func reloadHistory() {
@@ -544,10 +505,11 @@ final class AppModel {
         busy = true
         defer { busy = false }
         do {
-            lastResult = try await op()
+            let message = try await op()
+            showLiveToast(message)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
-            lastResult = Feedback.message(for: error)
+            alert = Feedback.message(for: error)
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
     }

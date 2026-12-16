@@ -15,14 +15,15 @@ struct UnpairedView: View {
             VStack(spacing: 20) {
                 Spacer()
 
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: 76, height: 76)
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
+                Image(systemName: "qrcode")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 68, height: 68)
+                    .background(
+                        LinearGradient(colors: [.blue, .indigo], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 22)
+                    )
+                    .shadow(color: .blue.opacity(0.25), radius: 12, y: 7)
 
                 VStack(spacing: 8) {
                     Text("Pair Your First Device")
@@ -50,6 +51,8 @@ struct UnpairedView: View {
                         Task { @MainActor in model.submitPairing(raw) }
                     }
                     .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .airGlassButton()
                 }
                 .padding(.top, 4)
 
@@ -63,14 +66,22 @@ struct UnpairedView: View {
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("AirClipboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        Form { AppearanceSettings() }.modifier(SettingsTitle())
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         scanning = true
                     } label: {
                         Label("Scan QR", systemImage: "qrcode.viewfinder")
+                            .labelStyle(.titleAndIcon)
                             .font(.subheadline.weight(.semibold))
                     }
                     .airGlassProminentButton()
@@ -169,7 +180,7 @@ struct PairConfirmView: View {
                         LabeledContent("LAN", value: firstDirect.absoluteString)
                     }
                     if uri.relayToken != nil {
-                        LabeledContent("Relay Token", value: String(localized: "Included"))
+                        LabeledContent("Relay Token", value: AppLanguage.text("Included"))
                     }
                 } header: {
                     Text("Target Computer")

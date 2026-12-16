@@ -4,7 +4,6 @@ import UIKit
 
 struct ClipboardHistoryDetailSheet: View {
     let item: ClipboardHistoryItem
-    let targetName: String
     let routeSummary: String?
     let isBusy: Bool
     let onCopy: () -> Void
@@ -25,14 +24,14 @@ struct ClipboardHistoryDetailSheet: View {
 
     private var kindLabel: String {
         switch item.kind {
-        case .text: String(localized: "Text")
+        case .text: AppLanguage.text("Text")
         case .image:
             if let w = item.width, let h = item.height, w > 0, h > 0 {
                 "\(w)×\(h)"
             } else {
-                String(localized: "Image")
+                AppLanguage.text("Image")
             }
-        case .file: String(localized: "File")
+        case .file: AppLanguage.text("File")
         }
     }
 
@@ -61,12 +60,10 @@ struct ClipboardHistoryDetailSheet: View {
                     }
                     .padding(16)
                 }
-                .background(Color(.systemGroupedBackground))
-
-                Divider()
 
                 actionDock
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Clipboard Item")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -84,7 +81,7 @@ struct ClipboardHistoryDetailSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.88), .large])
         .presentationDragIndicator(.visible)
     }
 
@@ -136,7 +133,7 @@ struct ClipboardHistoryDetailSheet: View {
                 .font(isCodeLike ? .system(.footnote, design: .monospaced) : .body)
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
                 .padding(14)
                 .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
         case .image:
@@ -172,7 +169,7 @@ struct ClipboardHistoryDetailSheet: View {
                         .foregroundStyle(.indigo)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.filename ?? String(localized: "File"))
+                    Text(item.filename ?? AppLanguage.text("File"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
@@ -188,98 +185,44 @@ struct ClipboardHistoryDetailSheet: View {
     }
 
     private var actionDock: some View {
-        HStack(spacing: 6) {
-            if item.kind == .file, let url = mediaURL {
-                ShareLink(item: url) {
-                    VStack(spacing: 4) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Save")
-                            .font(.caption2.weight(.medium))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            } else {
-                dockButton(
-                    title: item.kind == .image ? "Copy Image" : "Copy",
-                    systemImage: "doc.on.doc",
-                    tint: .accentColor,
-                    prominent: true
-                ) {
-                    onCopy()
+        HStack(spacing: 12) {
+            Group {
+                if item.kind == .file, let url = mediaURL {
+                    ShareLink(item: url) { Label("Save", systemImage: "square.and.arrow.down") }
+                } else {
+                    Button(action: onCopy) { Label("Copy", systemImage: "doc.on.doc") }
                 }
             }
+            .airGlassProminentButton()
+            .controlSize(.large)
+            .font(.callout.bold())
+            .lineLimit(1)
 
-            dockButton(
-                title: "Send",
-                systemImage: "paperplane",
-                tint: .primary,
-                disabled: isBusy
-            ) {
-                onSend()
+            HStack(spacing: 0) {
+                action("Send", "paperplane", onSend).disabled(isBusy)
+                action(item.isStarred ? "Unstar" : "Star", item.isStarred ? "star.fill" : "star", onToggleStar)
+                    .foregroundStyle(item.isStarred ? Color.orange : .primary)
+                action(item.isArchived ? "Unarchive" : "Archive",
+                       item.isArchived ? "tray.and.arrow.up" : "archivebox", onToggleArchive)
             }
-
-            dockButton(
-                title: item.isStarred ? "Starred" : "Star",
-                systemImage: item.isStarred ? "star.fill" : "star",
-                tint: item.isStarred ? .orange : .primary
-            ) {
-                onToggleStar()
-            }
-
-            dockButton(
-                title: item.isArchived ? "Unarchive" : "Archive",
-                systemImage: item.isArchived ? "tray.and.arrow.up" : "archivebox",
-                tint: item.isArchived ? .indigo : .primary
-            ) {
-                onToggleArchive()
-            }
-
-            dockButton(
-                title: "Delete",
-                systemImage: "trash",
-                tint: .red
-            ) {
+            .airGlassSurface(in: Capsule())
+            HistoryDeleteButton(count: 1) {
                 onDelete()
                 dismiss()
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground))
     }
 
-    private func dockButton(
-        title: LocalizedStringKey,
-        systemImage: String,
-        tint: Color,
-        prominent: Bool = false,
-        disabled: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.subheadline.weight(.semibold))
-                Text(title)
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(prominent ? Color.white : tint)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(
-                prominent ? Color.accentColor : Color(.tertiarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
+    private func action(_ title: LocalizedStringKey, _ icon: String, _ perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
     }
 }

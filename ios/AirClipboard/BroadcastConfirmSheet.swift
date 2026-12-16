@@ -7,7 +7,6 @@ import UIKit
 struct BroadcastConfirmSheet: View {
     let draft: PendingBroadcast
     let targetName: String
-    var routeSummary: String? = nil
     let isBusy: Bool
     let onConfirm: () -> Void
     let onCancel: () -> Void
@@ -29,8 +28,8 @@ struct BroadcastConfirmSheet: View {
 
     private var limitMessage: String {
         switch draft.content {
-        case .text: String(localized: "Text exceeds the 64 KiB broadcast limit.")
-        case .image, .file: String(localized: "File exceeds the 4 MiB broadcast limit.")
+        case .text: AppLanguage.text("Text exceeds the 64 KiB broadcast limit.")
+        case .image, .file: AppLanguage.text("File exceeds the 4 MiB broadcast limit.")
         }
     }
 
@@ -38,7 +37,7 @@ struct BroadcastConfirmSheet: View {
         let formattedBytes = ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .binary)
         switch draft.content {
         case .text(let text):
-            return String(localized: "\(text.count) chars · \(formattedBytes)")
+            return AppLanguage.text("\(text.count) chars · \(formattedBytes)")
         case .image(_, _, _, let w, let h):
             if let w, let h, w > 0, h > 0 {
                 return "\(w)×\(h) · \(formattedBytes)"
@@ -50,78 +49,38 @@ struct BroadcastConfirmSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Label(targetName, systemImage: "paperplane.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        Spacer()
-
-                        Text(sizeSummary)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(isOversized ? .red : .secondary)
-                            .lineLimit(1)
-                    }
-
-                    HStack {
-                        if let routeSummary {
-                            Text("Route: \(routeSummary)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Label("E2EE Encrypted", systemImage: "lock.shield.fill")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.green)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color(.secondarySystemGroupedBackground))
-
-                if isOversized {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                        Text(limitMessage)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color.red.opacity(0.08))
-                }
-
-                Divider()
-
-                ScrollView {
-                    previewBody
-                        .padding(16)
-                }
-                .background(Color(.systemGroupedBackground))
+        VStack(spacing: 16) {
+            HStack {
+                Button("Cancel", action: onCancel).airGlassButton().controlSize(.small)
+                Spacer()
+                Image(systemName: "lock.shield").foregroundStyle(.secondary)
+                    .accessibilityLabel("E2EE Encrypted")
             }
-            .navigationTitle("Confirm Broadcast")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        onConfirm()
-                    } label: {
-                        Text("Broadcast")
-                            .fontWeight(.semibold)
-                    }
-                    .disabled(isBusy || isOversized)
-                }
+            .overlay {
+                Text("Send to \(targetName)").font(.headline).lineLimit(1).padding(.horizontal, 80)
             }
+            ScrollView {
+                previewBody
+            }
+            .frame(maxWidth: .infinity)
+            HStack {
+                if case .image(_, _, let filename, _, _) = draft.content {
+                    Text(filename).fontWeight(.semibold).lineLimit(1)
+                }
+                Spacer()
+                Text(sizeSummary).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if isOversized {
+                Text(limitMessage).font(.footnote).foregroundStyle(.red)
+            }
+            Button(action: onConfirm) {
+                Label("Broadcast", systemImage: "paperplane").frame(maxWidth: .infinity)
+            }
+            .airGlassProminentButton()
+            .controlSize(.large)
+            .disabled(isBusy || isOversized)
         }
+        .padding(20)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -136,29 +95,13 @@ struct BroadcastConfirmSheet: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-        case .image(let data, _, let filename, let w, let h):
-            VStack(spacing: 12) {
-                if let uiImage = UIImage(data: data) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 280)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "photo")
-                        .foregroundStyle(.secondary)
-                    Text(filename)
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                    if let w, let h, w > 0, h > 0 {
-                        Text("· \(w)×\(h)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
+        case .image(let data, _, _, _, _):
+            if let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable().scaledToFit()
+                    .containerRelativeFrame(.vertical)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
             }
-            .frame(maxWidth: .infinity)
 
         case .file(let data, let mime, let filename):
             HStack(spacing: 14) {
