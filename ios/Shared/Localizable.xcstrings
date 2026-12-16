@@ -11,6 +11,36 @@
         }
       }
     },
+    "%@ · %lld chars": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld 字符"
+          }
+        }
+      }
+    },
+    "%@ — %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ — %2$@"
+          }
+        }
+      }
+    },
+    "%lld Selected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选择 %lld 项"
+          }
+        }
+      }
+    },
     "%lld chars · %@": {
       "localizations": {
         "zh-Hans": {
@@ -27,6 +57,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld 毫秒"
+          }
+        }
+      }
+    },
+    "1. Control Center": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 控制中心"
+          }
+        }
+      }
+    },
+    "2. Action Button": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 操作按钮"
+          }
+        }
+      }
+    },
+    "3. Back Tap": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 轻点背面"
+          }
+        }
+      }
+    },
+    "Active": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前"
+          }
+        }
+      }
+    },
+    "Active Channel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 Channel"
+          }
+        }
+      }
+    },
+    "Add Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加设备"
+          }
+        }
+      }
+    },
+    "Add Device (Scan QR)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加设备（扫描二维码）"
           }
         }
       }
@@ -61,12 +161,52 @@
         }
       }
     },
+    "All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许"
+          }
+        }
+      }
+    },
+    "Allow Paste Setup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置允许粘贴"
+          }
+        }
+      }
+    },
     "Allow Paste from Other Apps": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "允许从其他 App 粘贴"
+          }
+        }
+      }
+    },
+    "Allow Paste is not verified yet. Tap Paste below to read your clipboard without system prompts.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未验证「允许粘贴」。轻点下方「粘贴」即可无弹窗读取剪贴板。"
           }
         }
       }
@@ -81,12 +221,102 @@
         }
       }
     },
+    "Archive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档"
+          }
+        }
+      }
+    },
+    "Archive (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档 (%lld)"
+          }
+        }
+      }
+    },
+    "Archived": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已归档"
+          }
+        }
+      }
+    },
+    "Archived items stay hidden from the main feed until you switch to Archived.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档的项目会从主列表隐藏，切换到「已归档」即可查看。"
+          }
+        }
+      }
+    },
+    "Ask": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "询问"
+          }
+        }
+      }
+    },
+    "Auto-copy Incoming": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动拷贝收到的内容"
+          }
+        }
+      }
+    },
     "Auto-read clipboard on open": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "打开时自动读取剪贴板"
+          }
+        }
+      }
+    },
+    "Auto-read on open": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开时自动读取"
+          }
+        }
+      }
+    },
+    "Auto-read on open · Ready to send to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开时自动读取 · 随时可发送到 %@"
+          }
+        }
+      }
+    },
+    "Avoids iOS prompt on auto-read & Shortcuts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避免自动读取和快捷指令时弹出 iOS 提示"
           }
         }
       }
@@ -131,6 +361,16 @@
         }
       }
     },
+    "Checking routes…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检测路由…"
+          }
+        }
+      }
+    },
     "Clear": {
       "localizations": {
         "zh-Hans": {
@@ -171,6 +411,26 @@
         }
       }
     },
+    "Clear History for All Devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空所有设备的历史记录"
+          }
+        }
+      }
+    },
+    "Clear for All Devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空所有设备"
+          }
+        }
+      }
+    },
     "Clipboard": {
       "localizations": {
         "zh-Hans": {
@@ -191,6 +451,16 @@
         }
       }
     },
+    "Clipboard Item": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板项目"
+          }
+        }
+      }
+    },
     "Clipboard is empty.": {
       "localizations": {
         "zh-Hans": {
@@ -201,12 +471,82 @@
         }
       }
     },
+    "Computer Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑名称"
+          }
+        }
+      }
+    },
+    "Configure": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置"
+          }
+        }
+      }
+    },
+    "Configure Allow Paste": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置允许粘贴"
+          }
+        }
+      }
+    },
+    "Configured": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配置"
+          }
+        }
+      }
+    },
     "Confirm Broadcast": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "确认广播"
+          }
+        }
+      }
+    },
+    "Control Center · Action Button · Back Tap": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控制中心 · 操作按钮 · 轻点背面"
+          }
+        }
+      }
+    },
+    "Control Center, Action Button, Back Tap": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控制中心、操作按钮、轻点背面"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷贝"
           }
         }
       }
@@ -251,6 +591,16 @@
         }
       }
     },
+    "Copy text on this iPhone to preview and broadcast in one tap.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在这台 iPhone 上拷贝文本，即可预览并一键广播。"
+          }
+        }
+      }
+    },
     "Copy the newest clipboard from your computers.": {
       "localizations": {
         "zh-Hans": {
@@ -271,6 +621,16 @@
         }
       }
     },
+    "Current Status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前状态"
+          }
+        }
+      }
+    },
     "Delete": {
       "localizations": {
         "zh-Hans": {
@@ -281,12 +641,52 @@
         }
       }
     },
+    "Delete (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 (%lld)"
+          }
+        }
+      }
+    },
     "Deletes the Master Secret from this iPhone. Other devices stay paired. If this iPhone is lost, Re-key from a computer instead.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "从这台 iPhone 删除 Master Secret，其他设备保持配对。如果 iPhone 丢失，请在电脑上执行 Re-key。"
+          }
+        }
+      }
+    },
+    "Deletes this channel's Master Secret from this iPhone. You can re-pair anytime by scanning its QR code.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这台 iPhone 删除此 Channel 的 Master Secret。你随时可以扫描二维码重新配对。"
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒绝"
+          }
+        }
+      }
+    },
+    "Deselect All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消全选"
           }
         }
       }
@@ -311,6 +711,26 @@
         }
       }
     },
+    "Direct LAN · Tailscale · Blind E2EE Relay": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网直连 · Tailscale · 端到端加密 Relay"
+          }
+        }
+      }
+    },
+    "Dismiss Shortcuts Card": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭快捷指令卡片"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "zh-Hans": {
@@ -321,12 +741,102 @@
         }
       }
     },
+    "E2EE Encrypted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端到端加密"
+          }
+        }
+      }
+    },
+    "E2EE · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端到端加密 · %@"
+          }
+        }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        }
+      }
+    },
     "Encrypts the clipboard, or the given text, and sends it to your computers.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "加密剪贴板或指定文本，并发送到你的电脑。"
+          }
+        }
+      }
+    },
+    "Exceeds 64 KiB broadcast limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "超过 64 KiB 广播上限。"
+          }
+        }
+      }
+    },
+    "Foreground live receive on LAN & Relay": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前台通过局域网与 Relay 实时接收"
+          }
+        }
+      }
+    },
+    "History": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史记录"
+          }
+        }
+      }
+    },
+    "If no system paste banner pops up during Test, status flips to **Configured ✓**.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果测试时未弹出系统粘贴提示，状态会切换为 **已配置 ✓**。"
+          }
+        }
+      }
+    },
+    "Image": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片"
+          }
+        }
+      }
+    },
+    "Image detected in clipboard. Plain text broadcasts directly.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板中检测到图片，目前仅支持直接广播纯文本。"
           }
         }
       }
@@ -391,6 +901,46 @@
         }
       }
     },
+    "Live": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时"
+          }
+        }
+      }
+    },
+    "Live Receive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时接收"
+          }
+        }
+      }
+    },
+    "Loading more · %lld / %lld": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载更多 · %1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "NEW · From Clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新内容 · 来自剪贴板"
+          }
+        }
+      }
+    },
     "Network error: %@": {
       "localizations": {
         "zh-Hans": {
@@ -401,12 +951,42 @@
         }
       }
     },
+    "New": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新"
+          }
+        }
+      }
+    },
     "No Clipboard History": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "暂无剪贴板历史"
+          }
+        }
+      }
+    },
+    "No archived items.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无已归档项目。"
+          }
+        }
+      }
+    },
+    "No archived items. Swipe left on any item to archive it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无已归档项目。向左轻扫任意项目即可归档。"
           }
         }
       }
@@ -431,6 +1011,26 @@
         }
       }
     },
+    "No starred items yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无星标项目。"
+          }
+        }
+      }
+    },
+    "No starred items yet. Swipe right on any item to star it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无星标项目。向右轻扫任意项目即可加星标。"
+          }
+        }
+      }
+    },
     "No text to push. Images and files are not synced.": {
       "localizations": {
         "zh-Hans": {
@@ -447,6 +1047,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "未配对"
+          }
+        }
+      }
+    },
+    "Not Verified": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未验证"
+          }
+        }
+      }
+    },
+    "Nothing in group yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "群组中暂无内容"
           }
         }
       }
@@ -471,6 +1091,16 @@
         }
       }
     },
+    "Offline": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线"
+          }
+        }
+      }
+    },
     "Only pair with a Relay you recognize. The Master Secret stays in this iPhone's Keychain and is never synced to iCloud.": {
       "localizations": {
         "zh-Hans": {
@@ -481,12 +1111,42 @@
         }
       }
     },
+    "Only pair with a device you recognize. The Master Secret stays in this iPhone's Keychain and is never synced to iCloud.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只与你认识的设备配对。Master Secret 仅保存在这台 iPhone 的钥匙串中，不会同步到 iCloud。"
+          }
+        }
+      }
+    },
     "Only text and links can be pushed.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "只能推送文本和链接。"
+          }
+        }
+      }
+    },
+    "Open AirClipboard in Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在「设置」中打开 AirClipboard"
+          }
+        }
+      }
+    },
+    "Open iOS Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 iOS 设置"
           }
         }
       }
@@ -511,12 +1171,72 @@
         }
       }
     },
+    "Pair Your First Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对你的第一台设备"
+          }
+        }
+      }
+    },
     "Pair with Channel": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "配对 Channel"
+          }
+        }
+      }
+    },
+    "Paired Devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已配对设备"
+          }
+        }
+      }
+    },
+    "Paste Prompt Guard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴弹窗防护"
+          }
+        }
+      }
+    },
+    "Paste check completed. Marked as Configured ✓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴检测完成，已标记为已配置 ✓"
+          }
+        }
+      }
+    },
+    "Paste from Other Apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从其他 App 粘贴"
+          }
+        }
+      }
+    },
+    "Permission Status": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限状态"
           }
         }
       }
@@ -621,6 +1341,16 @@
         }
       }
     },
+    "Push, Pull, and Live Sync try LAN or Tailscale first and fall back to the E2EE Relay.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "推送、拉取和实时同步会优先尝试局域网或 Tailscale，失败时回退到端到端加密 Relay。"
+          }
+        }
+      }
+    },
     "Pushed": {
       "localizations": {
         "zh-Hans": {
@@ -671,6 +1401,46 @@
         }
       }
     },
+    "Quick Triggers Guide": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷触发指南"
+          }
+        }
+      }
+    },
+    "Read %lld chars silently. Marked as Configured ✓": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已静默读取 %lld 个字符，已标记为已配置 ✓"
+          }
+        }
+      }
+    },
+    "Real-time Sync": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时同步"
+          }
+        }
+      }
+    },
+    "Received": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到"
+          }
+        }
+      }
+    },
     "Received data could not be decrypted.": {
       "localizations": {
         "zh-Hans": {
@@ -681,12 +1451,62 @@
         }
       }
     },
+    "Received from %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到来自 %@ 的内容"
+          }
+        }
+      }
+    },
+    "Received from %@ · Copied to iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 %@ · 已拷贝到 iPhone"
+          }
+        }
+      }
+    },
+    "Received new clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到新的剪贴板内容"
+          }
+        }
+      }
+    },
+    "Received · Copied to iPhone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到 · 已拷贝到 iPhone"
+          }
+        }
+      }
+    },
     "Recent": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "最近"
+          }
+        }
+      }
+    },
+    "Refresh": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新"
           }
         }
       }
@@ -711,12 +1531,82 @@
         }
       }
     },
+    "Remove": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %@"
+          }
+        }
+      }
+    },
+    "Remove Paired Device?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除已配对设备？"
+          }
+        }
+      }
+    },
     "Removes all saved clipboard history from this iPhone.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "将从此 iPhone 删除所有已保存的剪贴板历史记录。"
+          }
+        }
+      }
+    },
+    "Removes all shared history from this iPhone, other devices in the group, and the Relay queue.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从此 iPhone、同组其他设备以及 Relay 队列中删除所有共享历史记录。"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名"
+          }
+        }
+      }
+    },
+    "Rename Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名设备"
+          }
+        }
+      }
+    },
+    "Route: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路由：%@"
           }
         }
       }
@@ -731,12 +1621,42 @@
         }
       }
     },
+    "Save": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        }
+      }
+    },
+    "Scan New Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描新设备"
+          }
+        }
+      }
+    },
     "Scan Pairing Code": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "扫描配对码"
+          }
+        }
+      }
+    },
+    "Scan QR": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码"
           }
         }
       }
@@ -751,12 +1671,52 @@
         }
       }
     },
+    "Scan the QR code from AirClipboard on your Mac, Linux, or Windows PC to sync clipboards end-to-end encrypted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描 Mac、Linux 或 Windows 电脑上 AirClipboard 显示的二维码，即可端到端加密同步剪贴板。"
+          }
+        }
+      }
+    },
     "Search history": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "搜索历史"
+          }
+        }
+      }
+    },
+    "Search text, links, or device…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索文本、链接或设备…"
+          }
+        }
+      }
+    },
+    "Select All": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全选"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送"
           }
         }
       }
@@ -771,12 +1731,72 @@
         }
       }
     },
+    "Sent": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送"
+          }
+        }
+      }
+    },
+    "Set Paste from Other Apps to Allow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请将「从其他 App 粘贴」设为「允许」"
+          }
+        }
+      }
+    },
     "Settings": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "设置"
+          }
+        }
+      }
+    },
+    "Settings › Accessibility › Touch › Back Tap → assign Double Tap to **Push Clipboard**.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 › 辅助功能 › 触控 › 轻点背面 → 将轻点两下设为 **推送剪贴板**。"
+          }
+        }
+      }
+    },
+    "Settings › Action Button › Shortcut → pick **Push Clipboard** for instant one-press sync.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 › 操作按钮 › 快捷指令 → 选择 **推送剪贴板**，即可一键同步。"
+          }
+        }
+      }
+    },
+    "Settings › AirClipboard › Paste from Other Apps": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 › AirClipboard › 从其他 App 粘贴"
+          }
+        }
+      }
+    },
+    "Setup Guide & Triggers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配置指南与触发方式"
           }
         }
       }
@@ -801,12 +1821,82 @@
         }
       }
     },
+    "Shortcuts & Triggers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令与触发"
+          }
+        }
+      }
+    },
+    "Shortcuts Quick Triggers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令触发"
+          }
+        }
+      }
+    },
     "Show the pairing QR code on your computer, then scan it here or with the Camera app.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "在电脑上显示配对二维码，然后在这里或用「相机」App 扫描。"
+          }
+        }
+      }
+    },
+    "Star": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星标"
+          }
+        }
+      }
+    },
+    "Star (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "星标 (%lld)"
+          }
+        }
+      }
+    },
+    "Starred": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已星标"
+          }
+        }
+      }
+    },
+    "Swipe down from top-right → tap **+** → search **AirClipboard** → add Push / Pull tile.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从右上角向下轻扫 → 轻点 **+** → 搜索 **AirClipboard** → 添加推送或拉取控制项。"
+          }
+        }
+      }
+    },
+    "Switch Paired Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换已配对设备"
           }
         }
       }
@@ -821,12 +1911,72 @@
         }
       }
     },
+    "Tap a device to switch where Push, Pull, Shortcuts, and Share Extension send your clipboard.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点设备即可切换推送、拉取、快捷指令和分享扩展的同步目标。"
+          }
+        }
+      }
+    },
+    "Tap for Detail Sheet · Long-press any item to enter Selection Mode.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点查看详情 · 长按任意项目进入多选模式。"
+          }
+        }
+      }
+    },
+    "Target": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标设备"
+          }
+        }
+      }
+    },
+    "Target Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标电脑"
+          }
+        }
+      }
+    },
     "Test": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "测速"
+          }
+        }
+      }
+    },
+    "Test Paste & Mark Configured": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试粘贴并标记为已配置"
+          }
+        }
+      }
+    },
+    "Test Paste Now": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即测试粘贴"
           }
         }
       }
@@ -931,12 +2081,82 @@
         }
       }
     },
+    "This updates the existing paired device with the latest network addresses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将使用最新的网络地址更新已配对的设备。"
+          }
+        }
+      }
+    },
+    "Tip: Enable **Allow Paste** so shortcuts run silently.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示：开启 **允许粘贴** 后，快捷指令即可静默运行。"
+          }
+        }
+      }
+    },
+    "Trigger **Broadcast** or **Pull Latest** from anywhere on iOS without opening the app:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需打开 App，在 iOS 任意界面即可触发 **广播** 或 **拉取最新内容**："
+          }
+        }
+      }
+    },
+    "Turn off Auto-read if \"Paste from Other Apps\" is not set to Allow.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果未将「从其他 App 粘贴」设为「允许」，请关闭自动读取。"
+          }
+        }
+      }
+    },
     "Turn this off to avoid iOS paste prompts if \"Paste from Other Apps\" is not set to Allow.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "如果未将「从其他 App 粘贴」设为「允许」，关闭此项可避免 iOS 粘贴提示。"
+          }
+        }
+      }
+    },
+    "URL": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接"
+          }
+        }
+      }
+    },
+    "Unarchive": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消归档"
+          }
+        }
+      }
+    },
+    "Unarchive (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消归档 (%lld)"
           }
         }
       }
@@ -951,6 +2171,56 @@
         }
       }
     },
+    "Unstar": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消星标"
+          }
+        }
+      }
+    },
+    "Update": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新"
+          }
+        }
+      }
+    },
+    "Update Paired Device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新已配对设备"
+          }
+        }
+      }
+    },
+    "Verified by silent paste test": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已通过静默粘贴测试验证"
+          }
+        }
+      }
+    },
+    "Verify": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证"
+          }
+        }
+      }
+    },
     "View All (%lld)": {
       "localizations": {
         "zh-Hans": {
@@ -961,12 +2231,42 @@
         }
       }
     },
+    "WS Connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WS 已连接"
+          }
+        }
+      }
+    },
+    "Write PC pushes to iPhone clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将电脑推送的内容写入 iPhone 剪贴板"
+          }
+        }
+      }
+    },
     "You will need the pairing QR code again to rejoin.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "重新加入时需要再次扫描配对二维码。"
+          }
+        }
+      }
+    },
+    "iOS Settings Path": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 设置路径"
           }
         }
       }
