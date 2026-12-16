@@ -2,13 +2,7 @@ import AirClipboardKit
 import SwiftUI
 import UIKit
 
-enum HistoryFilter: String, CaseIterable, Identifiable {
-    case all
-    case starred
-    case archived
-
-    var id: String { rawValue }
-
+private extension HistoryFilter {
     var label: LocalizedStringKey {
         switch self {
         case .all: "All"
@@ -24,111 +18,92 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .archived: "archivebox"
         }
     }
-
-    func matches(_ item: ClipboardHistoryItem) -> Bool {
-        switch self {
-        case .all: !item.isArchived
-        case .starred: item.isStarred
-        case .archived: item.isArchived
-        }
-    }
 }
 
 struct HistoryFilterBar: View {
     @Binding var selection: HistoryFilter
-    let allCount: Int
-    let starredCount: Int
-    let archivedCount: Int
-    var showCounts: Bool = false
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(HistoryFilter.allCases) { filter in
-                    let isSelected = (selection == filter)
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            selection = filter
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if let symbol = filter.symbolName {
-                                Image(systemName: symbol)
-                                    .font(.caption2.weight(.semibold))
-                            }
-                            Text(title(for: filter))
-                                .font(.caption.weight(.semibold))
-                        }
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            isSelected ? Color.accentColor : Color(.tertiarySystemGroupedBackground),
-                            in: Capsule()
-                        )
+        HStack(spacing: 2) {
+            ForEach(HistoryFilter.allCases) { option in
+                Button { selection = option } label: {
+                    HStack(spacing: 4) {
+                        if let symbol = option.symbolName { Image(systemName: symbol) }
+                        Text(option.label)
                     }
-                    .buttonStyle(.plain)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .contentShape(Capsule())
+                    .background {
+                        if selection == option {
+                            Capsule().fill(.clear).airGlassSurface(in: Capsule())
+                        }
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option ? .isSelected : [])
             }
-            .padding(.vertical, 2)
         }
-    }
-
-    private func title(for filter: HistoryFilter) -> String {
-        let base: String = switch filter {
-        case .all: String(localized: "All")
-        case .starred: String(localized: "Starred")
-        case .archived: String(localized: "Archived")
-        }
-        guard showCounts else { return base }
-        let count: Int = switch filter {
-        case .all: allCount
-        case .starred: starredCount
-        case .archived: archivedCount
-        }
-        return "\(base) (\(count))"
+        .padding(3)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 }
 
 struct HistorySection: View {
-    let targetName: String
+    @Binding var filter: HistoryFilter
+    let query: String
     @Binding var isSelecting: Bool
     @Binding var selectedIDs: Set<UUID>
     @Binding var detailItemID: UUID?
     @Environment(AppModel.self) private var model
-    @State private var filter: HistoryFilter = .all
 
     private var filteredItems: [ClipboardHistoryItem] {
-        model.history.filter { filter.matches($0) }
+        filter.results(in: model.history, query: query)
     }
 
     private var previewItems: [ClipboardHistoryItem] {
-        Array(filteredItems.prefix(6))
-    }
-
-    private var activeCount: Int {
-        model.history.filter { !$0.isArchived }.count
+        query.isEmpty && !isSelecting ? Array(filteredItems.prefix(6)) : filteredItems
     }
 
     var body: some View {
+        if !isSelecting {
+            Section {
+                HistoryFilterBar(selection: $filter)
+            } header: {
+                HStack {
+                    Text("History").font(.title3.bold()).foregroundStyle(Color(uiColor: .label)).textCase(nil)
+                    Spacer()
+                    if !model.history.isEmpty {
+                        NavigationLink {
+                            ClipboardHistoryListView(query: query, filter: filter)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text("View All")
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .font(.footnote.weight(.medium))
+                            .textCase(nil)
+                        }
+                    }
+                }
+            }
+        }
         Section {
-            HistoryFilterBar(
-                selection: $filter,
-                allCount: activeCount,
-                starredCount: model.history.filter(\.isStarred).count,
-                archivedCount: model.history.filter(\.isArchived).count,
-                showCounts: false
-            )
-            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-
-            if previewItems.isEmpty {
+            if previewItems.isEmpty && !query.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else if previewItems.isEmpty {
                 emptyRow
             } else {
                 ForEach(previewItems) { item in
                     ClipboardHistoryRow(
                         item: item,
+                        showTextBadge: !isSelecting,
                         isHighlighted: model.highlightedItemID == item.id,
                         isSelecting: isSelecting,
                         isSelected: selectedIDs.contains(item.id),
@@ -149,28 +124,6 @@ struct HistorySection: View {
                         onDelete: { model.deleteHistoryItem(id: item.id) }
                     )
                 }
-            }
-        } header: {
-            HStack {
-                Text("History")
-                Spacer()
-                if !model.history.isEmpty {
-                    NavigationLink {
-                        ClipboardHistoryListView(targetName: targetName)
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text("View All (\(activeCount))")
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                        }
-                        .font(.footnote.weight(.medium))
-                        .textCase(nil)
-                    }
-                }
-            }
-        } footer: {
-            if !previewItems.isEmpty {
-                Text("Tap for Detail Sheet · Long-press any item to enter Selection Mode.")
             }
         }
     }
@@ -205,7 +158,6 @@ struct HistorySection: View {
 }
 
 struct ClipboardHistoryListView: View {
-    let targetName: String
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var filter: HistoryFilter = .all
@@ -217,15 +169,13 @@ struct ClipboardHistoryListView: View {
 
     private static let pageSize = 20
 
+    init(query: String, filter: HistoryFilter) {
+        _query = State(initialValue: query)
+        _filter = State(initialValue: filter)
+    }
+
     private var filteredItems: [ClipboardHistoryItem] {
-        let base = model.history.filter { filter.matches($0) }
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return base }
-        return base.filter {
-            $0.text.localizedCaseInsensitiveContains(trimmed)
-                || ($0.filename?.localizedCaseInsensitiveContains(trimmed) ?? false)
-                || ($0.deviceName?.localizedCaseInsensitiveContains(trimmed) ?? false)
-        }
+        filter.results(in: model.history, query: query)
     }
 
     private var pagedItems: [ClipboardHistoryItem] {
@@ -252,17 +202,8 @@ struct ClipboardHistoryListView: View {
                     )
                 } else {
                     List {
-                        Section {
-                            HistoryFilterBar(
-                                selection: $filter,
-                                allCount: model.history.filter { !$0.isArchived }.count,
-                                starredCount: model.history.filter(\.isStarred).count,
-                                archivedCount: model.history.filter(\.isArchived).count,
-                                showCounts: true
-                            )
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                        if !isSelecting {
+                            Section { HistoryFilterBar(selection: $filter) }
                         }
 
                         if filteredItems.isEmpty {
@@ -352,10 +293,12 @@ struct ClipboardHistoryListView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .navigationTitle(isSelecting ? String(localized: "\(selectedIDs.count) Selected") : String(localized: "History"))
+        .navigationTitle(isSelecting ? AppLanguage.text("\(selectedIDs.count) Selected") : AppLanguage.text("History"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
-        .searchable(text: $query, prompt: "Search text, links, or device…")
+        .safeAreaInset(edge: .bottom) {
+            if !isSelecting { HistorySearchBar(query: $query) }
+        }
         .onChange(of: filter) { _, _ in visibleCount = Self.pageSize }
         .onChange(of: query) { _, _ in visibleCount = Self.pageSize }
         .toolbar {
@@ -393,7 +336,6 @@ struct ClipboardHistoryListView: View {
             if let item = detailItem {
                 ClipboardHistoryDetailSheet(
                     item: item,
-                    targetName: targetName,
                     routeSummary: model.bestRouteSummary,
                     isBusy: model.busy,
                     onCopy: { model.copyHistoryItem(item) },
@@ -439,4 +381,4 @@ struct ClipboardHistoryListView: View {
     }
 }
 
-// Row presentation and multi-select batch bar live in ClipboardHistoryRow.swift.
+// Rows and bottom controls live in ClipboardHistoryRow.swift and HistoryTools.swift.

@@ -4,6 +4,8 @@ import SwiftUI
 struct HomeView: View {
     let pairing: Pairing
     @Environment(AppModel.self) private var model
+    @State private var query = ""
+    @State private var filter = HistoryFilter.all
     @State private var scanning = false
     @State private var pendingBroadcast: PendingBroadcast?
     @State private var showingShortcutsGuide = false
@@ -29,39 +31,33 @@ struct HomeView: View {
                         }
                     }
 
-                    Section {
-                        LiveBroadcastCardView(
-                            pairing: pairing,
-                            pendingBroadcast: $pendingBroadcast,
-                            showingAllowPaste: $showingAllowPaste
-                        )
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                        .listRowBackground(Color.clear)
-                    } footer: {
-                        if let result = model.lastResult {
-                            Text(result)
+                    if query.isEmpty && !isSelecting {
+                        Section {
+                            LiveBroadcastCardView(
+                                pendingBroadcast: $pendingBroadcast,
+                                showingAllowPaste: $showingAllowPaste
+                            )
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
                         }
                     }
-
                     HistorySection(
-                        targetName: pairing.displayName,
+                        filter: $filter,
+                        query: query,
                         isSelecting: $isSelecting,
                         selectedIDs: $selectedIDs,
                         detailItemID: $detailItemID
                     )
-
-                    if !model.shortcutsCardDismissed {
-                        Section {
-                            shortcutsCompactCard
-                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                                .listRowBackground(Color.clear)
-                        }
-                    }
                 }
-                .listSectionSpacing(.compact)
+                .listSectionSpacing(12)
+                .contentMargins(.top, 16, for: .scrollContent)
                 .safeAreaInset(edge: .bottom) {
                     if isSelecting {
                         Color.clear.frame(height: 68)
+                    } else {
+                        HistorySearchBar(query: $query, showsShortcuts: true) {
+                            showingShortcutsGuide = true
+                        }
                     }
                 }
 
@@ -73,21 +69,28 @@ struct HomeView: View {
                             exitSelectionMode()
                         },
                         onArchive: {
-                            model.setArchived(ids: selectedIDs, archived: true)
+                            model.setArchived(ids: selectedIDs, archived: filter != .archived)
                             exitSelectionMode()
                         },
                         onDelete: {
                             model.deleteHistoryItems(ids: selectedIDs)
                             exitSelectionMode()
-                        }
+                        },
+                        isArchiveFilter: filter == .archived
                     )
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .navigationTitle(isSelecting ? String(localized: "\(selectedIDs.count) Selected") : String(localized: "AirClipboard"))
+            .navigationTitle(isSelecting ? AppLanguage.text("\(selectedIDs.count) Selected") : AppLanguage.text("AirClipboard"))
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: pairing.id) {
+                query = ""
+                filter = .all
+                detailItemID = nil
+                exitSelectionMode()
+            }
             .refreshable {
                 model.refreshClipboardPreview()
                 async let syncTask: Void = model.syncHistory()
@@ -100,7 +103,7 @@ struct HomeView: View {
                         Button("Cancel") { exitSelectionMode() }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        let activeIDs = Set(model.history.filter { !$0.isArchived }.map(\.id))
+                        let activeIDs = Set(filter.results(in: model.history, query: query).map(\.id))
                         let allSelected = !activeIDs.isEmpty && selectedIDs.isSuperset(of: activeIDs)
                         Button(allSelected ? "Deselect All" : "Select All") {
                             if allSelected {
@@ -135,7 +138,6 @@ struct HomeView: View {
                 BroadcastConfirmSheet(
                     draft: draft,
                     targetName: pairing.displayName,
-                    routeSummary: model.bestRouteSummary,
                     isBusy: model.busy,
                     onConfirm: {
                         let content = draft.content
@@ -160,7 +162,7 @@ struct HomeView: View {
                 ShortcutsGuideSheet()
             }
             .sheet(isPresented: $showingAllowPaste) {
-                AllowPasteSetupSheet()
+                ShortcutsGuideSheet(pasteOnly: true)
             }
             .sheet(isPresented: Binding(
                 get: { detailItem != nil },
@@ -169,7 +171,6 @@ struct HomeView: View {
                 if let item = detailItem {
                     ClipboardHistoryDetailSheet(
                         item: item,
-                        targetName: pairing.displayName,
                         routeSummary: model.bestRouteSummary,
                         isBusy: model.busy,
                         onCopy: { model.copyHistoryItem(item) },
@@ -207,61 +208,6 @@ struct HomeView: View {
 
     // Live Broadcast Card lives in BroadcastCardView.swift.
 
-    // MARK: Shortcuts Compact Card
-
-    private var shortcutsCompactCard: some View {
-        HStack(spacing: 12) {
-            Button {
-                showingShortcutsGuide = true
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.indigo.opacity(0.14))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: "bolt.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.indigo)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Shortcuts Quick Triggers")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text("Control Center · Action Button · Back Tap")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.snappy(duration: 0.2)) {
-                    model.dismissShortcutsCard()
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(6)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss Shortcuts Card")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
-    }
-
     // MARK: Device Switcher Menu
 
     private var deviceSwitcherMenu: some View {
@@ -272,7 +218,7 @@ struct HomeView: View {
                     model.switchTo(id: item.id)
                 } label: {
                     if isActive {
-                        let subtitle = model.bestRouteSummary ?? (model.probing ? String(localized: "Checking routes…") : String(localized: "Offline"))
+                        let subtitle = model.bestRouteSummary ?? (model.probing ? AppLanguage.text("Checking routes…") : AppLanguage.text("Offline"))
                         Label("\(item.displayName) — \(subtitle)", systemImage: "checkmark")
                     } else {
                         Text("\(item.displayName) — \(item.primaryAddress)")

@@ -328,4 +328,18 @@ struct ClipboardHistoryTests {
             #expect(remerged.first?.id == keepID)
         }
     }
+
+    @Test func searchRespectsCategoryAndPreservesOrder() {
+        let link = ClipboardHistoryItem(text: "https://example.org/Guide", source: .pushed)
+        let file = ClipboardHistoryItem(kind: .file, text: "", filename: "Guide.pdf",
+                                        source: .pulled, deviceName: "Studio", isStarred: true)
+        let old = ClipboardHistoryItem(text: "Guide", source: .pushed, isArchived: true)
+        let items = [link, file, old]
+        #expect(HistoryFilter.all.results(in: items, query: " guide\n") == [link, file])
+        #expect(HistoryFilter.all.results(in: items, query: "STUDIO") == [file])
+        #expect(HistoryFilter.starred.results(in: items, query: "guide") == [file])
+        #expect(HistoryFilter.archived.results(in: items, query: "guide") == [old])
+        #expect(HistoryFilter.all.results(in: items, query: "  ") == [link, file])
+        #expect(HistoryFilter.archived.results(in: items, query: ".pdf").isEmpty)
+    }
 }

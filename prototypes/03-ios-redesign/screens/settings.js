@@ -1,179 +1,71 @@
-// Row 04 — Settings (Live Sync & Paste Status · Routes & Diagnostics)
 (function () {
-  const { ico, pin, wrapPhone } = window.IOS
+  const { ico, wrapPhone } = IOS
+  const next = ico('chevR','sm')
+  const toggle = '<div class="ios-switch on"></div>'
+  const system = ['Follow System', ico('theme')]
+  const languages = [system, ['简体中文', '🇨🇳 中'], ['English', '🇺🇸 EN']]
+  const themes = [system, ['Light', ico('sun')], ['Dark', ico('moon')]]
 
-  window.SCREENS['settings-general'] = () => wrapPhone(`
-    <div class="ios-nav">
-      <div class="ios-icon-btn">${ico('chevL')}</div>
-      <span class="ios-nav-title">Settings</span>
-      <span style="width:32px"></span>
-    </div>
-    <div class="ios-scroll">
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Live Receive</span></div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico green">${ico('bolt', 'sm')}</span>
-              <div>
-                <div class="s-title">Real-time Sync</div>
-                <div class="s-sub">WebSocket on LAN / Relay · 2s fallback</div>
-              </div>
-            </div>
-            <div class="ios-switch on"></div>
-            ${pin(1, '新增前台实时接收：LAN/Tailscale 与 Relay 统一走 WebSocket，断连自动降级 2-3s 轻量轮询', 'top:6px;right:56px', true)}
-          </div>
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico">${ico('copy', 'sm')}</span>
-              <div>
-                <div class="s-title">Auto-copy Incoming</div>
-                <div class="s-sub">Write PC pushes to iPhone clipboard</div>
-              </div>
-            </div>
-            <div class="ios-switch on"></div>
-          </div>
-        </div>
-      </div>
+  function buttons(options, selected) {
+    return `<span class="option-group">${options.map(([label, icon], index) =>
+      `<button aria-label="${label}" title="${label}" aria-pressed="${index === selected}">${icon}</button>`
+    ).join('')}</span>`
+  }
+  const page = (title,content) => `
+    <div class="phone-nav"><div class="ios-icon-btn">${ico('chevL')}</div><b>${title}</b></div>
+    <div class="ios-scroll preferences">${content}</div>`
+  const group = (title,rows) => `
+    <section><div class="group-title">${title}</div>
+    <div class="paper">${rows.map(([icon,label,value,color])=>`
+      <div class="pref"><i class="tile ${color || ''}">${ico(icon)}</i>${label}
+        <div class="pref-value">${value}</div></div>`).join('')}</div></section>`
 
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Paste from Other Apps</span></div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico amber">${ico('paste', 'sm')}</span>
-              <div>
-                <div class="s-title">Permission Status</div>
-                <div class="s-sub">Avoids iOS prompt on auto-read &amp; Shortcuts</div>
-              </div>
-            </div>
-            <span class="bc-badge amber">Not Verified</span>
-            ${pin(2, '原首页 Allow Paste 移入 Settings，展示「未验证 / 已配置」状态（iOS 无系统查询 API，通过一键测试验证）', 'top:6px;right:88px', true)}
-          </div>
-          <div class="s-row">
-            <div class="s-left"><div class="s-title" style="color:var(--ios-blue)">Open iOS Settings</div></div>
-            ${ico('chevR', 'sm')}
-          </div>
-          <div class="s-row">
-            <div class="s-left"><div class="s-title" style="color:var(--ios-blue)">Test Paste &amp; Mark Configured</div></div>
-            <span class="s-val">Verify ›</span>
-          </div>
-        </div>
-      </div>
+  const general = (language = 0, theme = 0) => {
+    const label = (en, zh) => language === 1 ? zh : en
+    return page(label('Settings','设置'),
+    group(label('Appearance','外观'), [
+      ['globe',label('Language','语言'),buttons(languages, language)],
+      ['sunFilled',label('Theme','主题'),buttons(themes, theme),'purple'],
+    ]) + group(label('Clipboard','剪贴板'), [
+      ['switch',label('Real-time Sync','实时同步'),toggle,'mint'],
+      ['copy',label('Auto-copy Incoming','自动复制收到的内容'),toggle],
+      ['paste',label('Auto-read on Open','打开时自动读取'),toggle,'purple'],
+      ['shield',label('Paste Test','粘贴测试'),label('Passed','已通过') + next,'mint'],
+    ]) + group(label('Devices','设备'), [
+      ['phone',label('This iPhone','本机名称'),'iPhone 14 Pro' + next],
+      ['mesh',label('Paired Devices','已配对设备'),'macmini' + next,'purple'],
+      ['wifi',label('Routes','路由'),'LAN · 27 ms' + next,'mint'],
+    ]) + group(label('Shortcuts','快捷指令'), [
+      ['bolt',label('System Shortcuts','系统快捷指令'),label('Set Up','配置') + next,'purple'],
+    ]))
+  }
 
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Paired Devices</span></div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-left">
-              <span class="ios-dot green"></span>
-              <div class="s-title">yule-omarchy</div>
-            </div>
-            <span class="s-val ok">Active</span>
-          </div>
-          <div class="s-row">
-            <div class="s-left" style="color:var(--ios-blue)">
-              ${ico('qr', 'sm')}<div class="s-title">Add Device (Scan QR)</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Clipboard History</span></div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-title">Auto-read on open</div>
-            <div class="ios-switch on"></div>
-          </div>
-          <div class="s-row">
-            <div class="s-title" style="color:var(--ios-red)">Clear History for All Devices</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  `, [
-    '新增 Live Receive 分区：前台实时推送 + 收到自动写入 iPhone 剪贴板开关。',
-    '原首页 Allow Paste 迁入 Settings，提供状态徽标、一键跳转系统设置与一键测试验证。',
+  SCREENS['settings-general'] = () => wrapPhone(general(), [
+    '首屏只显示单行设置。Paste Test 表示上次读取结果，轻点进入 05a 复测。',
+    '本机名称可编辑。设备管理、路由诊断和快捷指令各有独立入口。',
   ])
-
-  window.SCREENS['settings-routes'] = () => wrapPhone(`
-    <div class="ios-nav">
-      <div class="ios-icon-btn">${ico('chevL')}</div>
-      <span class="ios-nav-title">Settings</span>
-      <span style="width:32px"></span>
-    </div>
-    <div class="ios-scroll">
-      <div>
-        <div class="ios-sec-head">
-          <span class="ios-sec-title">Routes</span>
-          <span class="ios-link">Test</span>
-        </div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico">${ico('wifi', 'sm')}</span>
-              <div>
-                <div class="s-title">LAN</div>
-                <div class="s-sub">192.168.20.189 · WS Connected</div>
-              </div>
-            </div>
-            <span class="s-val ok">19 ms</span>
-            ${pin(1, '原首页 Routes 完整迁入 Settings，展示 LAN/Tailscale/Relay 延迟、WS 状态与 Test 测速', 'top:6px;right:56px', true)}
-          </div>
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico indigo">${ico('mesh', 'sm')}</span>
-              <div>
-                <div class="s-title">Tailscale</div>
-                <div class="s-sub">100.89.181.44</div>
-              </div>
-            </div>
-            <span class="s-val">Unreachable</span>
-          </div>
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico gray">${ico('cloud', 'sm')}</span>
-              <div>
-                <div class="s-title">Relay</div>
-                <div class="s-sub">relay.airclipboard.app</div>
-              </div>
-            </div>
-            <span class="s-val">Standby</span>
-          </div>
-        </div>
-        <div class="ios-footer">Push, Pull, and Live Sync try LAN or Tailscale first and fall back to the E2EE Relay.</div>
-      </div>
-
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Shortcuts &amp; Triggers</span></div>
-        <div class="ios-card">
-          <div class="s-row">
-            <div class="s-left">
-              <span class="s-ico indigo">${ico('bolt', 'sm')}</span>
-              <div>
-                <div class="s-title">Setup Guide &amp; Triggers</div>
-                <div class="s-sub">Control Center, Action Button, Back Tap</div>
-              </div>
-            </div>
-            ${ico('chevR', 'sm')}
-            ${pin(2, '即使首页收起了 Shortcuts 卡片，仍可随时从 Settings 打开可视化引导指南', 'top:6px;right:24px', true)}
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <div class="ios-sec-head"><span class="ios-sec-title">Active Channel</span></div>
-        <div class="ios-card">
-          <div class="s-row"><div class="s-title">This iPhone</div><span class="s-val">Yule's iPhone</span></div>
-          <div class="s-row"><div class="s-title">Target</div><span class="s-val">yule-omarchy</span></div>
-          <div class="s-row"><div class="s-title">Channel</div><span class="s-val code">ch_9f4a…2c1e</span></div>
-          <div class="s-row"><div class="s-title">Direct Endpoints</div><span class="s-val">2</span></div>
-        </div>
-      </div>
-    </div>
-  `, [
-    'Routes 从首页整体移入 Settings，降低首页噪音，同时保留完整诊断与手动 Test 能力。',
-    'Settings 内同时保留 Shortcuts 引导入口与 Active Channel 诊断信息。',
+  SCREENS.language = () => wrapPhone(general(1, 0), [
+    '语言从左到右为跟随系统、简体中文、English。',
   ])
+  SCREENS.theme = () => wrapPhone(`<div class="dark-example">${general(2, 2)}</div>`, [
+    '主题从左到右为跟随系统、浅色、深色。语言和主题可独立切换。',
+  ])
+  SCREENS['settings-routes'] = () => wrapPhone(page('Routes',
+    group('Paths to macmini', [
+      ['wifi','LAN · 192.168.50.110','27 ms','mint'],
+      ['mesh','Tailscale · 100.89.71.28','Unreachable'],
+      ['wifi','LAN · 198.18.0.1','Unreachable'],
+      ['cloud','Relay · 127.0.0.1','Unreachable'],
+      ['reload','Test All Routes',next],
+    ]) + group('Active Channel', [
+      ['phone','Target','macmini'],['cloud','Relay','http://127.0.0.1'],
+      ['link','Channel','ab72e9…'],['mesh','Direct Endpoints','3'],
+    ])),['保留真机上的四条路径。重测只更新延迟和可达状态。'])
+  SCREENS.devices = () => wrapPhone(page('Paired Devices',
+    group('Devices', [
+      ['phone','macmini','Active '+ico('check'),'mint'],
+      ['phone','studio-linux',next],['qr','Scan New Device',next],
+    ]) + group('Shared History', [
+      ['trash','Clear History for All Devices',next,'red'],
+    ])),['轻点切换设备，左滑改名或移除。清空所有设备的历史需要再次确认。'])
 })()

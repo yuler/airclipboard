@@ -158,7 +158,7 @@ public struct ClipboardHistoryStore: Sendable {
         }
     }
 
-    /// Whether the user has verified "Paste from Other Apps: Allow" via the in-app test. Defaults to false.
+    /// Whether the last paste test read nonempty text. This does not guarantee future access.
     public var pastePermissionVerified: Bool {
         get {
             guard defaults.object(forKey: pastePermissionVerifiedKey) != nil else { return false }

@@ -8,7 +8,7 @@
       notes: [
         '顶栏移除右侧重复扫码按钮（仅留 Settings）；无设备时左侧胶囊直接变为 Scan QR',
         '顶部 Broadcast 卡片自动读取当前剪贴板（支持文本/图片/文件）并一键直发；未授权 Allow Paste 时降级为原生 PasteButton',
-        'Routes 与 Allow Paste 迁入 Settings；首页底部只留轻量 Shortcuts 快捷触发入口',
+        '底部固定搜索历史和快捷指令入口。未验证时在卡片显示快速测试。',
       ],
       states: [
         { id: 'home-ready', label: '已授权自动读取' },
@@ -34,7 +34,7 @@
       title: 'History · Gmail 式交互',
       group: 'History & Live Receive · 持久化历史与实时接收',
       notes: [
-        'Recent 更名为 History，去掉行内冗余 Copy/Star 按钮，顶部提供 All / Starred / Archived 筛选与搜索',
+        'Recent 更名为 History，去掉行内冗余 Copy/Star 按钮，保留分类筛选和底部搜索',
         'Gmail 式双向滑动：左滑 Archive + Delete，右滑 Star + Re-broadcast；点击整行展开 Detail Sheet',
         '支持触底分页加载（每页 20 条）与长按激活多选模式（液态玻璃批量 Star / Archive / Delete）',
       ],
@@ -47,29 +47,29 @@
     },
     {
       no: '04',
-      title: 'Settings · 路由与权限状态',
-      group: 'Settings · 实时同步、路由诊断与权限',
-      notes: [
-        '新增 Live Receive 分区（WebSocket + LAN 实时同步、收到自动写入剪贴板开关）',
-        'Allow Paste from Other Apps 移入 Settings，带 Not Verified / Configured 状态徽标、系统设置跳转与一键测试验证',
-        'Routes（LAN / Tailscale / Relay + Test）整体迁入 Settings，保持首页简洁',
-      ],
+      title: '设置 · 单行列表',
+      group: 'Settings · 设置',
+      notes: ['行内按钮直接切换，首项半填充圆图标表示跟随系统。', '路径地址、延迟和通道信息下沉到路由页。'],
       states: [
-        { id: 'settings-general', label: '实时同步与 Paste 状态' },
-        { id: 'settings-routes', label: 'Routes 路由与诊断' },
+        { id: 'settings-general', label: '语言与主题均跟随系统' },
+        { id: 'language', label: '简体中文 · 跟随系统' },
+        { id: 'theme', label: 'English · 深色' },
+        { id: 'settings-routes', label: '路由诊断' },
+        { id: 'devices', label: '设备管理' },
       ],
     },
     {
       no: '05',
-      title: 'Shortcuts 可视化引导',
-      group: 'Onboarding · 快捷触发与权限向导',
-      notes: [
-        '用带脉冲微动画的 3 张步骤卡片取代原版晦涩纯文字，清晰引导 Control Center / Action Button / Back Tap 配置',
-        'Allow Paste 引导直观模拟系统 Ask / Deny / Allow 选项，并支持 Test Paste Now 一键验证',
-      ],
+      title: '设置系统快捷指令',
+      group: 'Shortcuts · 创建与使用',
+      notes: ['首次先测试粘贴，随后在系统中创建指令。', '最后三屏任选其一。控制中心可跳过创建。'],
       states: [
-        { id: 'shortcuts-guide', label: '可视化触发指南 Sheet' },
-        { id: 'shortcuts-paste-check', label: 'Allow Paste 一步步验证' },
+        { id: 'shortcuts-paste-check', label: '① 粘贴权限' },
+        { id: 'paste-system', label: '① 系统设置示意' },
+        { id: 'shortcuts-create', label: '② 创建个人快捷指令' },
+        { id: 'shortcuts-guide', label: '③ 轻点背面' },
+        { id: 'action', label: '③ 操作按钮' },
+        { id: 'center', label: '③ 控制中心' },
       ],
     },
   ]
@@ -83,17 +83,11 @@
 
   window.VARIANTS = [
     {
-      name: 'iOS · Phone Redesign (v3)',
-      concept: '以「一键广播 + Gmail 式持久历史 + 前台实时接收」为核心的极简 iOS 体验，低频路由与权限收拢进 Settings，快捷触发配可视化引导。',
-      traits: [
-        '顶栏去冗余：移除右侧重复扫码，无设备时左侧直接变为 Scan QR',
-        'Live Broadcast 卡片自动预览文本/图片/文件一键广播，未授权优雅降级 PasteButton',
-        'History 仿 Gmail：点击开详情 Sheet，左滑归档/删除，右滑标星/重发，支持 All/Starred/Archived',
-        '前台 WebSocket + LAN 轮询兜底自动接收 PC 推送，默认自动写入 iPhone 剪贴板',
-        'Routes & Allow Paste（带状态验证）迁入 Settings；Shortcuts 提供带动画图标的步骤指南',
-      ],
+      name: 'AirClipboard · iOS v4',
+      concept: '首页保留预览和历史，拇指可直接搜索或打开系统快捷指令指南。',
+      traits: ['按 iPhone 14 Pro 尺寸绘制', '单行设置与独立诊断页', '引导展示中文文案，主界面展示英文文案'],
       cls: 'v-ios',
-      meta: 'iPhone · 390×844 pt',
+      meta: 'iPhone · 393×852 pt',
       screens: allScreens,
     },
   ]

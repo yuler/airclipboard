@@ -1,0 +1,119 @@
+.v-ios .bf-status { padding: 21px 32px 15px; font: 600 14px/1 -apple-system,sans-serif; color:var(--fg) }
+.phone-nav, .line, .line strong, .entry, .dock, .segments, .pref, .pref span, .instruction, .example, .progress, .test-line {
+  display:flex; align-items:center; gap:9px; position:relative;
+}
+.phone-nav { height:58px; padding:0 16px; flex:none }
+.phone-nav .ios-nav { width:100%; padding:0 }
+.phone-nav b { position:absolute; left:50%; transform:translateX(-50%); font-size:17px }
+.phone-nav .ios-icon-btn,.phone-nav .ios-pill-btn { height:42px; min-width:42px; font-size:15px; padding:0 10px }
+.phone-nav .ios-icon-btn svg { width:22px; height:22px }
+.fresh,.preferences,.guide { padding:16px; font-size:16px; gap:14px }
+.paper { background:var(--ios-card); border-radius:23px; position:relative }
+.compose { padding:17px; display:grid; gap:19px }
+.line,.test-line { justify-content:space-between; color:var(--ios-sub); font-size:14px }
+.line strong,.line b { color:var(--fg); font-size:16px }
+.line strong svg,.actions svg,.history-head span,.test-line b,.manual { color:var(--ios-blue) }
+.snippet { font-size:17px; line-height:1.55; font-weight:500 }
+.test-line { font-size:16px; color:var(--fg) }
+.actions { justify-content:flex-start; gap:6px }
+.actions .glass-pill-sm { height:38px; padding:0 9px; gap:5px; font-size:14px; font-weight:500 }
+.actions .glass-pill-sm svg:nth-child(2) { margin-left:8px }
+.actions .ios-cta { margin-left:auto; font-size:15px; height:40px }
+.actions .ios-cta svg { color:white }
+.history-head { margin:10px 5px 0; font-size:15px }
+.history-head b { font-size:21px }
+.segments { background:var(--ios-pill); border-radius:24px; padding:3px; gap:0; font-size:14px }
+.segments>* { flex:1; text-align:center; padding:7px 0 }
+.segments b { border-radius:22px }
+.entry,.pref { margin:0 15px; gap:12px; min-height:70px }
+.entry+.entry,.pref+.pref,.instruction+.instruction { border-top:1px solid var(--ios-sep) }
+.entry small { display:block; font-size:13px; color:var(--ios-sub); margin-top:4px }
+.entry .tile { background:var(--ios-blue-soft); color:var(--ios-blue); width:36px; height:36px; border-radius:10px }
+.dock { padding:8px 16px 10px; gap:12px }
+.dock>div { height:52px; font-size:17px; color:var(--ios-sub) }
+.dock .ios-pill-btn { flex:1; font-weight:400; padding:0 17px }
+.dock .ios-icon-btn { width:52px; color:var(--ios-indigo) }
+.dock svg { width:22px; height:22px }
+.dock .ios-icon-btn svg { fill:currentColor }
+.ios-sheet.confirm { top:auto; padding:0 20px 20px; gap:17px; border-radius:32px 32px 0 0 }
+.landscape { height:188px; display:grid; place-items:center; color:white; position:relative; border-radius:18px;
+  background:radial-gradient(ellipse 95% 84% at 78% 123%,#235864 88%,transparent 89%),
+    radial-gradient(ellipse 90% 85% at 15% 130%,#609d94 95%,transparent 96%),
+    radial-gradient(circle at 69% 28%,#ffedbc 8%,transparent 8.5%),linear-gradient(#85bbdf,#ffe4c0 67%) }
+.landscape svg { display:none }
+.confirm .ios-cta,.guide .ios-cta { height:49px; font-size:16px; flex:none }
+.preferences { gap:19px; padding-top:8px }
+.group-title { font-size:14px; font-weight:600; margin:0 15px 7px; color:var(--ios-sub) }
+.pref { min-height:52px; gap:10px; white-space:nowrap }
+.pref .pref-value { margin-left:auto; gap:4px; color:var(--ios-sub); font-size:15px }
+.tile { width:29px; height:29px; display:grid; place-items:center; flex:none; border-radius:7px; color:white; background:#1079ee }
+.tile.purple { background:#7055dc }
+.tile.mint { background:#159c83 }
+.tile.red { background:#dd413a }
+.pref .option-group {
+  display:flex;
+  gap:2px;
+  padding:3px;
+  border-radius:24px;
+  background:var(--ios-pill);
+}
+.option-group button {
+  display:grid;
+  place-items:center;
+  width:54px;
+  height:34px;
+  border:none;
+  border-radius:19px;
+  color:var(--ios-sub);
+  background:transparent;
+  font:600 13px -apple-system,sans-serif;
+  white-space:nowrap;
+  pointer-events:none;
+}
+.option-group button[aria-pressed="true"] {
+  color:var(--ios-blue);
+}
+.option-group svg { width:18px; height:18px }
+.pref:has(.option-group) { min-height:58px }
+.guide { gap:13px; padding-top:12px }
+.progress i { flex:1; height:4px; border-radius:6px; background:var(--ios-pill) }
+.progress .done { background:var(--ios-blue) }
+.guide strong { font-size:13px; color:var(--ios-blue) }
+.guide h2 { font-size:26px; margin:0; letter-spacing:-.03em }
+.example { background:var(--ios-blue-soft); border-radius:18px; padding:15px; gap:12px; font-size:15px; line-height:1.55 }
+.instruction { padding:12px 0; margin:0 15px; align-items:flex-start }
+.instruction>b { background:var(--ios-blue-soft); color:var(--ios-blue); font-size:14px; line-height:24px; text-align:center; width:24px; flex:none; border-radius:50% }
+.instruction p { color:var(--ios-sub); font-size:15px; line-height:1.55; margin:4px 0 0 }
+.manual { font-size:15px; text-align:center; margin:3px 0 6px }
+.guide .ios-cta { margin-top:auto }
+.guide .split { display:flex; gap:10px; margin-top:auto }
+.split .ios-cta { flex:1 }
+.guide .pick { display:flex; background:var(--ios-pill); padding:3px; border-radius:24px; font-size:14px }
+.guide .pick > * { flex:1; text-align:center; border-radius:22px; line-height:32px }
+.guide .pick span { color:var(--ios-sub) }
+.guide .ios-cta { min-height:52px; font-size:17px; gap:9px }
+.guide .ios-cta svg { width:21px; height:21px }
+.phone-nav .forward { height:38px; padding:0 15px; font-weight:500 }
+.forward { margin-left:auto; font-size:16px; color:var(--ios-blue) }
+.ios-app .h-row { min-height:67px }
+.ios-app .h-title { font-size:15px }
+.ios-app .h-sub { font-size:12px }
+.ios-app .ios-chip { font-size:14px; min-height:34px }
+.ios-app .ios-nav-title { font-size:17px }
+.ios-app .ios-filters { margin-bottom:10px }
+
+/* 03c / 03d share the same bottom inset and delete target. */
+.history-tools { flex:none }
+.history-tools .ios-cta { color:white; padding:0 19px; gap:8px }
+.history-tools .ios-pill-btn { color:var(--fg); padding:0 7px; gap:0; font-size:16px; font-weight:500 }
+.history-tools .ios-pill-btn span {
+  display:flex;
+  flex:1;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:44px;
+}
+.history-tools .ios-icon-btn { color:var(--ios-red) }
+.history-tools .ios-icon-btn svg { fill:none }
+.dark-example { display:contents }
