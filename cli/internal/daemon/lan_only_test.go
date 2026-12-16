@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +12,19 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/config"
 	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
+
+// shortSocketPath returns a socket path under a short /tmp directory so the
+// full path stays within the macOS AF_UNIX limit (104 bytes), which the long
+// t.TempDir() path (it embeds the test name) can exceed.
+func shortSocketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "ac-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "d.sock")
+}
 
 func TestPushTextLANOnlySucceedsWithoutRelay(t *testing.T) {
 	ms, err := crypto.GenerateMasterSecret()
@@ -25,7 +39,7 @@ func TestPushTextLANOnlySucceedsWithoutRelay(t *testing.T) {
 		SenderID:     "sender-1",
 	}
 	clip := clipboard.NewMemoryProvider("hello-lan-only")
-	sockPath := filepath.Join(t.TempDir(), "daemon.sock")
+	sockPath := shortSocketPath(t)
 	d, err := New(cfg, clip, sockPath)
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +106,7 @@ func TestUpdateConfigCanDisableRelayURL(t *testing.T) {
 }
 
 func TestSingleInstanceSocketLockRejectsDuplicateDaemon(t *testing.T) {
-	sockPath := filepath.Join(t.TempDir(), "daemon.sock")
+	sockPath := shortSocketPath(t)
 	d1, err := New(nil, clipboard.NewMemoryProvider(""), sockPath)
 	if err != nil {
 		t.Fatal(err)
@@ -109,12 +123,17 @@ func TestSingleInstanceSocketLockRejectsDuplicateDaemon(t *testing.T) {
 
 	// Wait for d1's socket to be listening
 	sc := NewSocketClient(sockPath)
+	ready := false
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := sc.Status(context.Background()); err == nil {
+			ready = true
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatal("first daemon did not start listening")
 	}
 
 	err2 := d2.Run(context.Background())

@@ -429,7 +429,7 @@ Item {
     var trimmed = String(uri || "").trim()
     if (!trimmed) return
     root.pairingError = ""
-    rpc("POST", "/pair", { pairing_uri: trimmed }, function(r) {
+    rpc("POST", "/pair", { uri: trimmed }, function(r) {
       if (r.ok && r.body) {
         root.status = r.body
         root.refresh()
