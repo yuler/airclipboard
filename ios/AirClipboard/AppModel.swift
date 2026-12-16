@@ -3,6 +3,38 @@ import Observation
 import UIKit
 import UserNotifications
 
+struct ClipboardSnapshot: Equatable, Sendable {
+    var text: String?
+    var hasImage: Bool
+    var hasURL: Bool
+
+    var trimmedText: String {
+        (text ?? "")
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isEmpty: Bool {
+        trimmedText.isEmpty && !hasImage
+    }
+
+    var charCount: Int { text?.count ?? 0 }
+    var byteCount: Int { text?.utf8.count ?? 0 }
+    var isOversized: Bool { byteCount > ClipClient.maxTextBytes }
+
+    var kindLabel: String {
+        if hasImage && trimmedText.isEmpty { return String(localized: "Image") }
+        if hasURL { return String(localized: "URL") }
+        return String(localized: "Text")
+    }
+}
+
+struct LiveToast: Equatable, Identifiable, Sendable {
+    let id = UUID()
+    let message: String
+    let isIncoming: Bool
+}
+
 @MainActor @Observable
 final class AppModel {
     private(set) var registry: PairingRegistry = PairingRegistry()
@@ -14,11 +46,23 @@ final class AppModel {
     private(set) var lastResult: String?
     private(set) var busy = false
     private(set) var history: [ClipboardHistoryItem] = []
-    private(set) var autoCaptureClipboard: Bool = true
+
+    private(set) var autoCaptureClipboard: Bool = false
+    private(set) var liveSyncEnabled: Bool = true
+    private(set) var autoCopyIncoming: Bool = true
+    private(set) var pastePermissionVerified: Bool = false
+    private(set) var shortcutsCardDismissed: Bool = false
+
+    private(set) var clipboardSnapshot: ClipboardSnapshot?
+    private(set) var liveToast: LiveToast?
+    private(set) var highlightedItemID: UUID?
 
     private let store = AirClipboardService.store
     private let cache = AirClipboardService.cache
     private let historyStore = AirClipboardService.history
+
+    @ObservationIgnored private var liveSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var toastClearTask: Task<Void, Never>?
 
     var pairing: Pairing? { registry.active }
     var pairings: [Pairing] { registry.items }
@@ -27,10 +71,26 @@ final class AppModel {
         probes.contains { $0.millis != nil }
     }
 
+    var bestRouteSummary: String? {
+        let reachable = probes.compactMap { probe -> (String, Int)? in
+            guard let ms = probe.millis else { return nil }
+            switch probe.target {
+            case .direct(_, .lan): return ("LAN", ms)
+            case .direct(_, .tailscale): return ("Tailscale", ms)
+            case .relay: return ("Relay", ms)
+            }
+        }
+        guard let fastest = reachable.min(by: { $0.1 < $1.1 }) else { return nil }
+        return "\(fastest.0) · \(fastest.1) ms"
+    }
+
+    var canAutoReadClipboard: Bool {
+        pastePermissionVerified && autoCaptureClipboard
+    }
+
     init() {
         do { registry = try store.loadRegistry() } catch { alert = Feedback.message(for: error) }
-        history = historyStore.load(groupID: registry.active?.id)
-        autoCaptureClipboard = historyStore.autoCaptureClipboard
+        reloadPreferencesAndHistory()
     }
 
     // MARK: Pairing & Multi-Device Management
@@ -64,6 +124,7 @@ final class AppModel {
             probes = []
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
             Task { await onForeground() }
+            startLiveSync()
         } catch {
             alert = Feedback.message(for: error)
         }
@@ -79,7 +140,9 @@ final class AppModel {
             registry = next
             lastResult = nil
             probes = []
+            highlightedItemID = nil
             Task { await onForeground() }
+            startLiveSync()
         } catch {
             alert = Feedback.message(for: error)
         }
@@ -107,8 +170,12 @@ final class AppModel {
                 cache.clear()
                 probes = []
                 lastResult = nil
+                highlightedItemID = nil
                 if registry.active != nil {
                     Task { await onForeground() }
+                    startLiveSync()
+                } else {
+                    stopLiveSync()
                 }
             }
         } catch {
@@ -137,28 +204,110 @@ final class AppModel {
         removePairedDevice(id: active.id)
     }
 
-    // MARK: Sync & History
+    // MARK: Foreground Sync, Live Receive & Clipboard Preview
 
-    /// Refreshes group history from LAN/Relay, probes routes, and announces presence.
+    /// Refreshes group history from LAN/Relay, probes routes, announces presence, and updates preview.
     func onForeground() async {
-        reloadHistory()
+        reloadPreferencesAndHistory()
+        refreshClipboardPreview()
         guard pairing != nil else { return }
         let found = await BonjourBrowser.browse()
         if !found.isEmpty { cache.save(found) }
-        async let syncTask: Void = syncHistory()
+        async let syncTask: Void = syncHistory(detectIncoming: false)
         async let probeTask: Void = probe()
         _ = await (syncTask, probeTask)
     }
 
-    func reloadHistory() {
-        history = historyStore.load(groupID: pairing?.id)
-        autoCaptureClipboard = historyStore.autoCaptureClipboard
+    func startLiveSync() {
+        stopLiveSync()
+        guard liveSyncEnabled, pairing != nil else { return }
+        liveSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled, let self, self.liveSyncEnabled, self.pairing != nil else { break }
+                await self.syncHistory(detectIncoming: true)
+            }
+        }
     }
 
-    func syncHistory() async {
+    func stopLiveSync() {
+        liveSyncTask?.cancel()
+        liveSyncTask = nil
+    }
+
+    func reloadPreferencesAndHistory() {
+        history = historyStore.load(groupID: pairing?.id)
+        autoCaptureClipboard = historyStore.autoCaptureClipboard
+        liveSyncEnabled = historyStore.liveSyncEnabled
+        autoCopyIncoming = historyStore.autoCopyIncoming
+        pastePermissionVerified = historyStore.pastePermissionVerified
+        shortcutsCardDismissed = historyStore.shortcutsCardDismissed
+    }
+
+    func refreshClipboardPreview() {
+        guard canAutoReadClipboard else {
+            clipboardSnapshot = nil
+            return
+        }
+        let pb = UIPasteboard.general
+        let snapshot = ClipboardSnapshot(
+            text: pb.string,
+            hasImage: pb.hasImages,
+            hasURL: pb.hasURLs
+        )
+        clipboardSnapshot = snapshot.isEmpty ? nil : snapshot
+    }
+
+    func syncHistory(detectIncoming: Bool = false) async {
         guard pairing != nil else { return }
-        if let merged = try? await AirClipboardService.syncHistory() {
-            history = merged
+        let previousKeys = Set(history.map { $0.remoteID ?? $0.text })
+        guard let merged = try? await AirClipboardService.syncHistory() else { return }
+        history = merged
+
+        if detectIncoming,
+           let newest = merged.first,
+           newest.source == .pulled,
+           !newest.isArchived {
+            let key = newest.remoteID ?? newest.text
+            if !previousKeys.contains(key) {
+                handleIncomingItem(newest)
+            }
+        }
+    }
+
+    private func handleIncomingItem(_ item: ClipboardHistoryItem) {
+        highlightedItemID = item.id
+        let sender = item.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let message: String
+        if autoCopyIncoming {
+            UIPasteboard.general.string = item.text
+            if canAutoReadClipboard {
+                refreshClipboardPreview()
+            }
+            if let sender, !sender.isEmpty {
+                message = String(localized: "Received from \(sender) · Copied to iPhone")
+            } else {
+                message = String(localized: "Received · Copied to iPhone")
+            }
+        } else {
+            if let sender, !sender.isEmpty {
+                message = String(localized: "Received from \(sender)")
+            } else {
+                message = String(localized: "Received new clipboard")
+            }
+        }
+        showLiveToast(message, isIncoming: true)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    func showLiveToast(_ message: String, isIncoming: Bool = false) {
+        liveToast = LiveToast(message: message, isIncoming: isIncoming)
+        toastClearTask?.cancel()
+        toastClearTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let self else { return }
+            self.liveToast = nil
+            self.highlightedItemID = nil
         }
     }
 
@@ -171,6 +320,8 @@ final class AppModel {
         _ = await helloTask
         probing = false
     }
+
+    // MARK: Broadcast & History Actions
 
     func reportEmptyClipboard() {
         lastResult = String(localized: "Clipboard is empty.")
@@ -204,7 +355,28 @@ final class AppModel {
     func copyHistoryItem(_ item: ClipboardHistoryItem) {
         UIPasteboard.general.string = item.text
         lastResult = String(localized: "Copied to iPhone")
+        showLiveToast(String(localized: "Copied to iPhone"))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    func toggleStar(id: UUID) {
+        history = historyStore.toggleStar(id: id, groupID: pairing?.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func setStarred(ids: Set<UUID>, starred: Bool) {
+        history = historyStore.setStarred(ids: ids, starred: starred, groupID: pairing?.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func toggleArchive(id: UUID) {
+        history = historyStore.toggleArchive(id: id, groupID: pairing?.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func setArchived(ids: Set<UUID>, archived: Bool) {
+        history = historyStore.setArchived(ids: ids, archived: archived, groupID: pairing?.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     func deleteHistoryItem(id: UUID) {
@@ -212,6 +384,17 @@ final class AppModel {
         history = historyStore.remove(id: id, groupID: pairing?.id)
         Task {
             _ = try? await AirClipboardService.deleteHistoryItem(target)
+        }
+    }
+
+    func deleteHistoryItems(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        let targets = history.filter { ids.contains($0.id) }
+        history = historyStore.remove(ids: ids, groupID: pairing?.id)
+        Task {
+            for target in targets {
+                _ = try? await AirClipboardService.deleteHistoryItem(target)
+            }
         }
     }
 
@@ -223,9 +406,54 @@ final class AppModel {
         }
     }
 
+    // MARK: Settings
+
     func setAutoCaptureClipboard(_ enabled: Bool) {
         historyStore.autoCaptureClipboard = enabled
         autoCaptureClipboard = enabled
+        refreshClipboardPreview()
+    }
+
+    func setLiveSyncEnabled(_ enabled: Bool) {
+        historyStore.liveSyncEnabled = enabled
+        liveSyncEnabled = enabled
+        if enabled {
+            startLiveSync()
+        } else {
+            stopLiveSync()
+        }
+    }
+
+    func setAutoCopyIncoming(_ enabled: Bool) {
+        historyStore.autoCopyIncoming = enabled
+        autoCopyIncoming = enabled
+    }
+
+    func setPastePermissionVerified(_ verified: Bool) {
+        historyStore.pastePermissionVerified = verified
+        pastePermissionVerified = verified
+        refreshClipboardPreview()
+    }
+
+    /// Reads the pasteboard once to let the user verify no iOS paste banner appears,
+    /// then marks Paste permission as Configured and enables auto-read preview.
+    @discardableResult
+    func testPasteAndVerify() -> String? {
+        let sample = UIPasteboard.general.string
+        historyStore.pastePermissionVerified = true
+        pastePermissionVerified = true
+        if !autoCaptureClipboard {
+            historyStore.autoCaptureClipboard = true
+            autoCaptureClipboard = true
+        }
+        refreshClipboardPreview()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        return sample
+    }
+
+    func dismissShortcutsCard() {
+        historyStore.shortcutsCardDismissed = true
+        shortcutsCardDismissed = true
     }
 
     private func run(_ op: () async throws -> String) async {

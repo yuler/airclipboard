@@ -16,6 +16,8 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     public var source: ClipboardHistorySource
     public var deviceName: String?
     public var timestamp: Date
+    public var isStarred: Bool
+    public var isArchived: Bool
 
     public init(
         id: UUID = UUID(),
@@ -23,7 +25,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
         text: String,
         source: ClipboardHistorySource,
         deviceName: String? = nil,
-        timestamp: Date = .now
+        timestamp: Date = .now,
+        isStarred: Bool = false,
+        isArchived: Bool = false
     ) {
         self.id = id
         self.remoteID = remoteID
@@ -31,6 +35,24 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
         self.source = source
         self.deviceName = deviceName
         self.timestamp = timestamp
+        self.isStarred = isStarred
+        self.isArchived = isArchived
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, remoteID, text, source, deviceName, timestamp, isStarred, isArchived
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        remoteID = try c.decodeIfPresent(String.self, forKey: .remoteID)
+        text = try c.decode(String.self, forKey: .text)
+        source = try c.decode(ClipboardHistorySource.self, forKey: .source)
+        deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName)
+        timestamp = try c.decode(Date.self, forKey: .timestamp)
+        isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
+        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
     }
 }
 
@@ -42,6 +64,10 @@ public struct ClipboardHistoryStore: Sendable {
 
     private let itemsKeyPrefix = "clipboardHistoryItems"
     private let autoCaptureKey = "clipboardHistoryAutoCapture"
+    private let liveSyncEnabledKey = "clipboardLiveSyncEnabled"
+    private let autoCopyIncomingKey = "clipboardAutoCopyIncoming"
+    private let pastePermissionVerifiedKey = "clipboardPastePermissionVerified"
+    private let shortcutsCardDismissedKey = "clipboardShortcutsCardDismissed"
     private let suite: String?
 
     public init(suite: String? = AppGroup.id) {
@@ -57,7 +83,7 @@ public struct ClipboardHistoryStore: Sendable {
         return "\(itemsKeyPrefix).\(groupID)"
     }
 
-    /// Legacy setting retained for compatibility; defaults to false under shared group history mode.
+    /// Whether the app auto-reads the system pasteboard on foreground open. Defaults to false.
     public var autoCaptureClipboard: Bool {
         get {
             guard defaults.object(forKey: autoCaptureKey) != nil else { return false }
@@ -65,6 +91,50 @@ public struct ClipboardHistoryStore: Sendable {
         }
         nonmutating set {
             defaults.set(newValue, forKey: autoCaptureKey)
+        }
+    }
+
+    /// Whether foreground live sync polling is active. Defaults to true.
+    public var liveSyncEnabled: Bool {
+        get {
+            guard defaults.object(forKey: liveSyncEnabledKey) != nil else { return true }
+            return defaults.bool(forKey: liveSyncEnabledKey)
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: liveSyncEnabledKey)
+        }
+    }
+
+    /// Whether newly received remote items are automatically written to the iPhone clipboard. Defaults to true.
+    public var autoCopyIncoming: Bool {
+        get {
+            guard defaults.object(forKey: autoCopyIncomingKey) != nil else { return true }
+            return defaults.bool(forKey: autoCopyIncomingKey)
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: autoCopyIncomingKey)
+        }
+    }
+
+    /// Whether the user has verified "Paste from Other Apps: Allow" via the in-app test. Defaults to false.
+    public var pastePermissionVerified: Bool {
+        get {
+            guard defaults.object(forKey: pastePermissionVerifiedKey) != nil else { return false }
+            return defaults.bool(forKey: pastePermissionVerifiedKey)
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: pastePermissionVerifiedKey)
+        }
+    }
+
+    /// Whether the compact Shortcuts Quick Triggers card on Home has been dismissed. Defaults to false.
+    public var shortcutsCardDismissed: Bool {
+        get {
+            guard defaults.object(forKey: shortcutsCardDismissedKey) != nil else { return false }
+            return defaults.bool(forKey: shortcutsCardDismissedKey)
+        }
+        nonmutating set {
+            defaults.set(newValue, forKey: shortcutsCardDismissedKey)
         }
     }
 
@@ -94,13 +164,16 @@ public struct ClipboardHistoryStore: Sendable {
         let cleanedDevice = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedDevice = (cleanedDevice?.isEmpty == false) ? cleanedDevice : nil
 
+        let existing = items.first { $0.text == text || (remoteID != nil && $0.remoteID == remoteID) }
         items.removeAll { $0.text == text || (remoteID != nil && $0.remoteID == remoteID) }
         let entry = ClipboardHistoryItem(
             remoteID: remoteID,
             text: text,
             source: source,
             deviceName: normalizedDevice,
-            timestamp: timestamp
+            timestamp: timestamp,
+            isStarred: existing?.isStarred ?? false,
+            isArchived: false
         )
         items.insert(entry, at: 0)
         if items.count > Self.maxItems {
@@ -153,14 +226,18 @@ public struct ClipboardHistoryStore: Sendable {
             let source: ClipboardHistorySource = (env.senderID == localSenderID) ? .pushed : .pulled
             let sender = payload.sender.trimmingCharacters(in: .whitespacesAndNewlines)
             let ts = payload.ts > 0 ? Date(timeIntervalSince1970: TimeInterval(payload.ts)) : Date()
+            let existing = items.first { $0.text == payload.text || $0.remoteID == env.id }
             items.removeAll { $0.text == payload.text || $0.remoteID == env.id }
             items.insert(
                 ClipboardHistoryItem(
+                    id: existing?.id ?? UUID(),
                     remoteID: env.id,
                     text: payload.text,
                     source: source,
                     deviceName: sender.isEmpty ? nil : sender,
-                    timestamp: ts
+                    timestamp: ts,
+                    isStarred: existing?.isStarred ?? false,
+                    isArchived: existing?.isArchived ?? false
                 ),
                 at: 0
             )
@@ -175,9 +252,58 @@ public struct ClipboardHistoryStore: Sendable {
     }
 
     @discardableResult
+    public func toggleStar(id: UUID, groupID: String? = nil) -> [ClipboardHistoryItem] {
+        var items = load(groupID: groupID)
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return items }
+        items[idx].isStarred.toggle()
+        save(items, groupID: groupID)
+        return items
+    }
+
+    @discardableResult
+    public func setStarred(ids: Set<UUID>, starred: Bool, groupID: String? = nil) -> [ClipboardHistoryItem] {
+        guard !ids.isEmpty else { return load(groupID: groupID) }
+        var items = load(groupID: groupID)
+        for idx in items.indices where ids.contains(items[idx].id) {
+            items[idx].isStarred = starred
+        }
+        save(items, groupID: groupID)
+        return items
+    }
+
+    @discardableResult
+    public func toggleArchive(id: UUID, groupID: String? = nil) -> [ClipboardHistoryItem] {
+        var items = load(groupID: groupID)
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return items }
+        items[idx].isArchived.toggle()
+        save(items, groupID: groupID)
+        return items
+    }
+
+    @discardableResult
+    public func setArchived(ids: Set<UUID>, archived: Bool, groupID: String? = nil) -> [ClipboardHistoryItem] {
+        guard !ids.isEmpty else { return load(groupID: groupID) }
+        var items = load(groupID: groupID)
+        for idx in items.indices where ids.contains(items[idx].id) {
+            items[idx].isArchived = archived
+        }
+        save(items, groupID: groupID)
+        return items
+    }
+
+    @discardableResult
     public func remove(id: UUID, groupID: String? = nil) -> [ClipboardHistoryItem] {
         var items = load(groupID: groupID)
         items.removeAll { $0.id == id }
+        save(items, groupID: groupID)
+        return items
+    }
+
+    @discardableResult
+    public func remove(ids: Set<UUID>, groupID: String? = nil) -> [ClipboardHistoryItem] {
+        guard !ids.isEmpty else { return load(groupID: groupID) }
+        var items = load(groupID: groupID)
+        items.removeAll { ids.contains($0.id) }
         save(items, groupID: groupID)
         return items
     }

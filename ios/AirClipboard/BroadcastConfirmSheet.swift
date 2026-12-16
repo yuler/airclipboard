@@ -11,11 +11,12 @@ struct PendingBroadcast: Identifiable, Equatable {
 struct BroadcastConfirmSheet: View {
     let text: String
     let targetName: String
+    var routeSummary: String? = nil
     let isBusy: Bool
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
-    private static let maxPlaintextBytes = 65_536
+    private static let maxPlaintextBytes = ClipClient.maxTextBytes
 
     private var byteCount: Int {
         text.utf8.count
@@ -34,17 +35,31 @@ struct BroadcastConfirmSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Label(targetName, systemImage: "paperplane.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        Label(targetName, systemImage: "paperplane.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
 
-                    Spacer()
+                        Spacer()
 
-                    Text(sizeSummary)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(isOversized ? .red : .secondary)
+                        Text(sizeSummary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(isOversized ? .red : .secondary)
+                    }
+
+                    HStack {
+                        if let routeSummary {
+                            Text("Route: \(routeSummary)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Label("E2EE Encrypted", systemImage: "lock.shield.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)

@@ -11,7 +11,15 @@ struct AirClipboardApp: App {
                 .environment(model)
                 .onOpenURL { model.handle(url: $0) }
                 .onChange(of: scenePhase, initial: true) { _, phase in
-                    if phase == .active { Task { await model.onForeground() } }
+                    switch phase {
+                    case .active:
+                        Task { await model.onForeground() }
+                        model.startLiveSync()
+                    case .inactive, .background:
+                        model.stopLiveSync()
+                    @unknown default:
+                        break
+                    }
                 }
         }
     }

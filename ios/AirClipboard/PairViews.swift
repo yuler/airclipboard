@@ -12,20 +12,71 @@ struct UnpairedView: View {
 
     var body: some View {
         NavigationStack {
-            ContentUnavailableView {
-                Label("Not Paired", systemImage: "qrcode.viewfinder")
-            } description: {
-                Text("Show the pairing QR code on your computer, then scan it here or with the Camera app.")
-            } actions: {
-                Button("Scan QR Code", systemImage: "camera") { scanning = true }
-                    .buttonStyle(.borderedProminent)
+            VStack(spacing: 20) {
+                Spacer()
+
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: 76, height: 76)
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+
+                VStack(spacing: 8) {
+                    Text("Pair Your First Device")
+                        .font(.title3.weight(.bold))
+                    Text("Scan the QR code from AirClipboard on your Mac, Linux, or Windows PC to sync clipboards end-to-end encrypted.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 280)
+                }
+
+                VStack(spacing: 10) {
+                    Button {
+                        scanning = true
+                    } label: {
+                        Label("Scan QR Code", systemImage: "qrcode.viewfinder")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: 240)
+                    }
+                    .airGlassProminentButton()
                     .controlSize(.large)
-                PasteButton(payloadType: String.self) { strings in
-                    guard let raw = strings.first else { return }
-                    Task { @MainActor in model.submitPairing(raw) }
+
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let raw = strings.first else { return }
+                        Task { @MainActor in model.submitPairing(raw) }
+                    }
+                    .buttonBorderShape(.capsule)
+                }
+                .padding(.top, 4)
+
+                Text("Direct LAN · Tailscale · Blind E2EE Relay")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 8)
+
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("AirClipboard")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        scanning = true
+                    } label: {
+                        Label("Scan QR", systemImage: "qrcode.viewfinder")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .airGlassProminentButton()
+                    .controlSize(.small)
                 }
             }
-            .navigationTitle("AirClipboard")
         }
         .sheet(isPresented: $scanning) {
             ScannerSheet { raw in

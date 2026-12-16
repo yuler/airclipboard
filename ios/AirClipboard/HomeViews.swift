@@ -1,115 +1,124 @@
 import AirClipboardKit
-import AppIntents
 import SwiftUI
 
 struct HomeView: View {
     let pairing: Pairing
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
     @State private var scanning = false
     @State private var pendingBroadcast: PendingBroadcast?
+    @State private var showingShortcutsGuide = false
+    @State private var showingAllowPaste = false
+    @State private var isSelecting = false
+    @State private var selectedIDs = Set<UUID>()
+    @State private var detailItemID: UUID?
+
+    private var detailItem: ClipboardHistoryItem? {
+        guard let detailItemID else { return nil }
+        return model.history.first { $0.id == detailItemID }
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    // PasteButton reads the clipboard without the paste prompt, then shows a read-only confirmation sheet.
-                    LabeledContent {
-                        PasteButton(payloadType: String.self) { strings in
-                            let text = strings.first ?? ""
-                            Task { @MainActor in
-                                if text.isEmpty {
-                                    model.reportEmptyClipboard()
-                                } else {
-                                    pendingBroadcast = PendingBroadcast(text: text)
-                                }
-                            }
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonBorderShape(.capsule)
-                        .disabled(model.busy)
-                    } label: {
-                        Label("Broadcast Clipboard", systemImage: "arrow.up.right.circle")
-                    }
-                } footer: {
-                    if let result = model.lastResult { Text(result) }
-                }
-
-                RecentHistorySection(targetName: pairing.displayName)
-
-                Section {
-                    ForEach(rows, id: \.id) { row in
-                        LabeledContent {
-                            if let ms = row.millis {
-                                Text("\(ms) ms").foregroundStyle(.green)
-                            } else if model.probing {
-                                ProgressView()
-                            } else {
-                                Text("Unreachable").foregroundStyle(.secondary)
-                            }
-                        } label: {
-                            Label {
-                                Text(row.title)
-                                Text(row.detail)
-                            } icon: {
-                                Image(systemName: row.symbol)
-                            }
+            ZStack(alignment: .bottom) {
+                List {
+                    if let toast = model.liveToast {
+                        Section {
+                            liveToastBanner(toast)
+                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                                .listRowBackground(Color.clear)
                         }
                     }
-                } header: {
-                    HStack {
-                        Text("Routes")
-                        Spacer()
-                        Button("Test") { Task { await model.probe() } }
-                            .font(.footnote)
-                            .disabled(model.probing)
+
+                    Section {
+                        liveBroadcastCard
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    } footer: {
+                        if let result = model.lastResult {
+                            Text(result)
+                        }
                     }
-                } footer: {
-                    Text("Push and Pull try computers on your network or Tailscale first and always fall back to the Relay.")
+
+                    HistorySection(
+                        targetName: pairing.displayName,
+                        isSelecting: $isSelecting,
+                        selectedIDs: $selectedIDs,
+                        detailItemID: $detailItemID
+                    )
+
+                    if !model.shortcutsCardDismissed {
+                        Section {
+                            shortcutsCompactCard
+                                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                                .listRowBackground(Color.clear)
+                        }
+                    }
+                }
+                .listSectionSpacing(.compact)
+                .safeAreaInset(edge: .bottom) {
+                    if isSelecting {
+                        Color.clear.frame(height: 68)
+                    }
                 }
 
-                Section {
-                    Button("Allow Paste from Other Apps", systemImage: "doc.on.clipboard") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
-                } header: {
-                    Text("Shortcuts")
-                } footer: {
-                    Text("Add Push Clipboard and Pull Clipboard to Control Center, the Action Button, or Back Tap. Set Settings › AirClipboard › Paste from Other Apps to Allow so Push runs without a prompt.")
-                }
-
-                Section {
-                    ShortcutsLink()
-                        .shortcutsLinkStyle(.automaticOutline)
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
+                if isSelecting {
+                    HistorySelectionBatchBar(
+                        selectedCount: selectedIDs.count,
+                        onStar: {
+                            model.setStarred(ids: selectedIDs, starred: true)
+                            exitSelectionMode()
+                        },
+                        onArchive: {
+                            model.setArchived(ids: selectedIDs, archived: true)
+                            exitSelectionMode()
+                        },
+                        onDelete: {
+                            model.deleteHistoryItems(ids: selectedIDs)
+                            exitSelectionMode()
+                        }
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .navigationTitle("AirClipboard")
+            .navigationTitle(isSelecting ? String(localized: "\(selectedIDs.count) Selected") : String(localized: "AirClipboard"))
             .navigationBarTitleDisplayMode(.inline)
             .refreshable {
+                model.refreshClipboardPreview()
                 async let syncTask: Void = model.syncHistory()
                 async let probeTask: Void = model.probe()
                 _ = await (syncTask, probeTask)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    deviceSwitcherMenu
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        scanning = true
-                    } label: {
-                        Image(systemName: "qrcode.viewfinder")
+                if isSelecting {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Cancel") { exitSelectionMode() }
                     }
-                    .accessibilityLabel("Scan New Device")
-
-                    NavigationLink {
-                        SettingsView(pairing: pairing)
-                    } label: {
-                        Image(systemName: "gearshape")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        let activeIDs = Set(model.history.filter { !$0.isArchived }.map(\.id))
+                        let allSelected = !activeIDs.isEmpty && selectedIDs.isSuperset(of: activeIDs)
+                        Button(allSelected ? "Deselect All" : "Select All") {
+                            if allSelected {
+                                selectedIDs.removeAll()
+                            } else {
+                                selectedIDs = activeIDs
+                            }
+                        }
+                        .fontWeight(.semibold)
                     }
-                    .accessibilityLabel("Settings")
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        deviceSwitcherMenu
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            SettingsView(pairing: pairing)
+                        } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .accessibilityLabel("Settings")
+                    }
                 }
             }
             .sheet(isPresented: $scanning) {
@@ -122,6 +131,7 @@ struct HomeView: View {
                 BroadcastConfirmSheet(
                     text: draft.text,
                     targetName: pairing.displayName,
+                    routeSummary: model.bestRouteSummary,
                     isBusy: model.busy,
                     onConfirm: {
                         let text = draft.text
@@ -133,19 +143,279 @@ struct HomeView: View {
                     }
                 )
             }
+            .sheet(isPresented: $showingShortcutsGuide) {
+                ShortcutsGuideSheet()
+            }
+            .sheet(isPresented: $showingAllowPaste) {
+                AllowPasteSetupSheet()
+            }
+            .sheet(isPresented: Binding(
+                get: { detailItem != nil },
+                set: { if !$0 { detailItemID = nil } }
+            )) {
+                if let item = detailItem {
+                    ClipboardHistoryDetailSheet(
+                        item: item,
+                        targetName: pairing.displayName,
+                        routeSummary: model.bestRouteSummary,
+                        isBusy: model.busy,
+                        onCopy: { model.copyHistoryItem(item) },
+                        onSend: { Task { await model.pushHistoryItem(item) } },
+                        onToggleStar: { model.toggleStar(id: item.id) },
+                        onToggleArchive: { model.toggleArchive(id: item.id) },
+                        onDelete: { model.deleteHistoryItem(id: item.id) }
+                    )
+                }
+            }
         }
     }
+
+    // MARK: Live Toast
+
+    private func liveToastBanner(_ toast: LiveToast) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: toast.isIncoming ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                .font(.subheadline)
+                .foregroundStyle(toast.isIncoming ? Color.green : Color.accentColor)
+            Text(toast.message)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            (toast.isIncoming ? Color.green : Color.accentColor).opacity(0.12),
+            in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous)
+        )
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // MARK: Live Broadcast Card
+
+    @ViewBuilder
+    private var liveBroadcastCard: some View {
+        if model.canAutoReadClipboard {
+            autoReadBroadcastCard
+        } else {
+            pasteGuardBroadcastCard
+        }
+    }
+
+    private var autoReadBroadcastCard: some View {
+        let snapshot = model.clipboardSnapshot
+        let text = snapshot?.trimmedText ?? ""
+        let canSend = !text.isEmpty && !(snapshot?.isOversized ?? false) && !model.busy
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("NEW · From Clipboard", systemImage: "bolt.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+
+                Spacer()
+
+                if let snapshot, !snapshot.isEmpty {
+                    Text("\(snapshot.kindLabel) · \(snapshot.charCount) chars")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(snapshot.isOversized ? .red : .secondary)
+                } else {
+                    Text("Empty")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let snapshot, !snapshot.trimmedText.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(snapshot.trimmedText)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if snapshot.isOversized {
+                        Text("Exceeds 64 KiB broadcast limit.")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("Auto-read on open · Ready to send to \(pairing.displayName)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            } else if snapshot?.hasImage == true {
+                Text("Image detected in clipboard. Plain text broadcasts directly.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Copy text on this iPhone to preview and broadcast in one tap.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Button {
+                    model.refreshClipboardPreview()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button {
+                    guard !text.isEmpty else {
+                        model.reportEmptyClipboard()
+                        return
+                    }
+                    Task { await model.push(text) }
+                } label: {
+                    Label("Broadcast", systemImage: "paperplane.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .airGlassProminentButton()
+                .controlSize(.small)
+                .disabled(!canSend)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+    }
+
+    private var pasteGuardBroadcastCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Paste Prompt Guard", systemImage: "doc.on.clipboard")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.14), in: Capsule())
+
+                Spacer()
+
+                Button {
+                    showingAllowPaste = true
+                } label: {
+                    HStack(spacing: 2) {
+                        Text("Configure")
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+            }
+
+            Text("Allow Paste is not verified yet. Tap Paste below to read your clipboard without system prompts.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                if let route = model.bestRouteSummary {
+                    Label("E2EE · \(route)", systemImage: "lock.shield")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                PasteButton(payloadType: String.self) { strings in
+                    let text = strings.first ?? ""
+                    Task { @MainActor in
+                        if text.isEmpty {
+                            model.reportEmptyClipboard()
+                        } else {
+                            pendingBroadcast = PendingBroadcast(text: text)
+                        }
+                    }
+                }
+                .buttonBorderShape(.capsule)
+                .disabled(model.busy)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+    }
+
+    // MARK: Shortcuts Compact Card
+
+    private var shortcutsCompactCard: some View {
+        HStack(spacing: 12) {
+            Button {
+                showingShortcutsGuide = true
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.indigo.opacity(0.14))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "bolt.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.indigo)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Shortcuts Quick Triggers")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Control Center · Action Button · Back Tap")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    model.dismissShortcutsCard()
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss Shortcuts Card")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+    }
+
+    // MARK: Device Switcher Menu
 
     private var deviceSwitcherMenu: some View {
         Menu {
             ForEach(model.pairings) { item in
+                let isActive = (item.id == pairing.id)
                 Button {
                     model.switchTo(id: item.id)
                 } label: {
-                    if item.id == pairing.id {
-                        Label(item.displayName, systemImage: "checkmark")
+                    if isActive {
+                        let subtitle = model.bestRouteSummary ?? (model.probing ? String(localized: "Checking routes…") : String(localized: "Offline"))
+                        Label("\(item.displayName) — \(subtitle)", systemImage: "checkmark")
                     } else {
-                        Text(item.displayName)
+                        Text("\(item.displayName) — \(item.primaryAddress)")
                     }
                 }
             }
@@ -179,205 +449,10 @@ struct HomeView: View {
         return .secondary
     }
 
-    private struct Row: Identifiable {
-        var id: String
-        var title: String
-        var detail: String
-        var symbol: String
-        var millis: Int?
-    }
-
-    private var rows: [Row] {
-        let results = model.probes.isEmpty
-            ? AirClipboardService.cache.candidates(for: pairing).map { ProbeResult(target: .direct($0, DirectKind($0)), millis: nil) }
-                + [ProbeResult(target: .relay(pairing.relayURL), millis: nil)]
-            : model.probes
-        return results.enumerated().map { idx, r in
-            switch r.target {
-            case .direct(let url, .lan):
-                Row(id: "lan-\(idx)-\(url.absoluteString)", title: String(localized: "LAN"), detail: url.host() ?? "", symbol: "wifi", millis: r.millis)
-            case .direct(let url, .tailscale):
-                Row(id: "ts-\(idx)-\(url.absoluteString)", title: String(localized: "Tailscale"), detail: url.host() ?? "", symbol: "point.3.connected.trianglepath.dotted", millis: r.millis)
-            case .relay(let url):
-                Row(id: "relay-\(idx)-\(url.absoluteString)", title: String(localized: "Relay"), detail: url.host() ?? "", symbol: "cloud", millis: r.millis)
-            }
+    private func exitSelectionMode() {
+        withAnimation(.snappy(duration: 0.2)) {
+            isSelecting = false
+            selectedIDs.removeAll()
         }
-    }
-}
-
-struct SettingsView: View {
-    let pairing: Pairing
-    @Environment(AppModel.self) private var model
-    @State private var name = ""
-    @State private var scanning = false
-    @State private var renamingTarget: Pairing?
-    @State private var renameDraft = ""
-    @State private var deletingTarget: Pairing?
-    @State private var confirmingClearHistory = false
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(model.pairings) { item in
-                    pairedDeviceRow(item)
-                }
-
-                Button {
-                    scanning = true
-                } label: {
-                    Label("Add Device (Scan QR)", systemImage: "qrcode.viewfinder")
-                }
-            } header: {
-                Text("Paired Devices")
-            } footer: {
-                Text("Tap a device to switch where Push, Pull, Shortcuts, and Share Extension send your clipboard.")
-            }
-
-            Section {
-                TextField("Device Name", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .onSubmit { model.rename(name) }
-            } header: {
-                Text("This iPhone")
-            }
-
-            Section {
-                Toggle(
-                    "Auto-read clipboard on open",
-                    isOn: Binding(
-                        get: { model.autoCaptureClipboard },
-                        set: { model.setAutoCaptureClipboard($0) }
-                    )
-                )
-
-                Button("Clear History", role: .destructive) {
-                    confirmingClearHistory = true
-                }
-                .disabled(model.history.isEmpty)
-            } header: {
-                Text("Clipboard History")
-            } footer: {
-                Text("Turn this off to avoid iOS paste prompts if \"Paste from Other Apps\" is not set to Allow.")
-            }
-
-            Section("Active Channel") {
-                LabeledContent("Target", value: pairing.displayName)
-                LabeledContent("Relay", value: pairing.relayURL.absoluteString)
-                LabeledContent("Channel", value: channelPrefix)
-                LabeledContent("Direct Endpoints", value: "\(AirClipboardService.cache.candidates(for: pairing).count)")
-            }
-        }
-        .navigationTitle("Settings")
-        .onAppear { name = pairing.deviceName }
-        .onChange(of: pairing.id) { _, _ in name = pairing.deviceName }
-        .onDisappear { model.rename(name) }
-        .sheet(isPresented: $scanning) {
-            ScannerSheet { raw in
-                scanning = false
-                model.submitPairing(raw)
-            }
-        }
-        .alert(
-            "Rename Device",
-            isPresented: Binding(
-                get: { renamingTarget != nil },
-                set: { if !$0 { renamingTarget = nil } }
-            ),
-            presenting: renamingTarget
-        ) { target in
-            TextField("Device Name", text: $renameDraft)
-            Button("Cancel", role: .cancel) { renamingTarget = nil }
-            Button("Save") {
-                model.renamePairedDevice(id: target.id, to: renameDraft)
-                renamingTarget = nil
-            }
-        }
-        .confirmationDialog(
-            "Remove Paired Device?",
-            isPresented: Binding(
-                get: { deletingTarget != nil },
-                set: { if !$0 { deletingTarget = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: deletingTarget
-        ) { target in
-            Button("Remove \(target.displayName)", role: .destructive) {
-                model.removePairedDevice(id: target.id)
-                deletingTarget = nil
-            }
-        } message: { _ in
-            Text("Deletes this channel's Master Secret from this iPhone. You can re-pair anytime by scanning its QR code.")
-        }
-        .confirmationDialog(
-            "Clear Clipboard History?",
-            isPresented: $confirmingClearHistory,
-            titleVisibility: .visible
-        ) {
-            Button("Clear All", role: .destructive) { model.clearHistory() }
-        } message: {
-            Text("Removes all saved clipboard history from this iPhone.")
-        }
-    }
-
-    private func pairedDeviceRow(_ item: Pairing) -> some View {
-        let isActive = (item.id == pairing.id)
-        return HStack(spacing: 10) {
-            Button {
-                model.switchTo(id: item.id)
-            } label: {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(isActive ? (model.hasReachableRoute ? Color.green : Color.orange) : Color.secondary.opacity(0.35))
-                        .frame(width: 8, height: 8)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(item.displayName)
-                                .font(.body.weight(isActive ? .semibold : .regular))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if isActive {
-                                Text("Active")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.green)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Color.green.opacity(0.15), in: Capsule())
-                            }
-                        }
-                        Text(item.primaryAddress)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                renameDraft = item.name ?? item.displayName
-                renamingTarget = item
-            } label: {
-                Image(systemName: "pencil")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Rename")
-
-            Button(role: .destructive) {
-                deletingTarget = item
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Remove")
-        }
-    }
-
-    private var channelPrefix: String {
-        ((try? pairing.keys().channelID).map { String($0.prefix(8)) } ?? "") + "…"
     }
 }
