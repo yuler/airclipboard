@@ -131,7 +131,8 @@ struct ClipboardHistoryTests {
         #expect(archivedOne.first { $0.id == id1 }?.isArchived == true)
 
         let batchArchived = store.setArchived(ids: [id2, id3], archived: true, groupID: "g1")
-        #expect(batchArchived.allSatisfy(\.isArchived))
+        let allArchived = batchArchived.allSatisfy(\.isArchived)
+        #expect(allArchived)
 
         let afterBatchDelete = store.remove(ids: [id1, id3], groupID: "g1")
         #expect(afterBatchDelete.map(\.id) == [id2])
