@@ -153,8 +153,9 @@ if [[ $DESTINATION == upload ]]; then
   apps=$(asc apps list --bundle-id "$BUNDLE_ID" --output json) || die "asc apps list failed (key $ASC_KEY_ID)"
   APP_ID=$(plutil -extract data.0.id raw -o - - <<<"$apps" 2>/dev/null) ||
     die "API key $ASC_KEY_ID (team $APPLE_TEAM_ID) sees no App Store Connect app with bundle id $BUNDLE_ID"
+  # Prefer builds upload over publish testflight --upload-only (still waits for ASC discovery).
   log "Uploading $(basename "$IPA") to TestFlight (app $APP_ID)"
-  asc publish testflight --app "$APP_ID" --ipa "$IPA" --upload-only --output json >/dev/null
+  asc builds upload --app "$APP_ID" --ipa "$IPA" --output json >/dev/null
 fi
 
 log "Done: AirClipboard iOS $VERSION ($BUILD_NUMBER)"
