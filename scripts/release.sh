@@ -109,8 +109,13 @@ done
 
 echo ""
 selected_raw="$(
-  gum choose --no-limit \
-    --header "Select release line(s) (Space to toggle, Enter to confirm):" \
+  gum choose --no-limit --show-help \
+    --cursor-prefix="[ ] " \
+    --unselected-prefix="[ ] " \
+    --selected-prefix="[✓] " \
+    --cursor.foreground="63" \
+    --selected.foreground="42" \
+    --header "Select release line(s) (Space/Tab to toggle, Enter to confirm):" \
     "${CHOICES[@]}"
 )" || exit 0
 
