@@ -25,6 +25,9 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 MAX_RESPONSE_BYTES = 512 * 1024  # 512 KiB safety cap
 REQUEST_TIMEOUT_SEC = 10.0
@@ -350,12 +353,56 @@ def cmd_copy():
         return 1
 
 
+def cmd_test_relay():
+    line = sys.stdin.buffer.readline(MAX_RESPONSE_BYTES).strip()
+    if not line:
+        emit({"ok": False, "status": 0, "error": "missing_payload"})
+        return 0
+    try:
+        req_data = json.loads(line.decode("utf-8"))
+    except Exception:
+        emit({"ok": False, "status": 0, "error": "invalid_json"})
+        return 0
+
+    raw_url = str(req_data.get("url", "") or "").strip().rstrip("/")
+    token = str(req_data.get("token", "") or "").strip()
+    if not raw_url:
+        emit({"ok": False, "status": 0, "error": "empty_url"})
+        return 0
+
+    parsed = urllib.parse.urlparse(raw_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        emit({"ok": False, "status": 0, "error": "invalid_url"})
+        return 0
+
+    target = raw_url + "/healthz"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    t0 = time.monotonic()
+    try:
+        req = urllib.request.Request(target, headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+            ok = 200 <= resp.status < 300
+            emit({"ok": ok, "status": resp.status, "latency_ms": latency_ms, "error": "" if ok else f"HTTP {resp.status}"})
+            return 0
+    except urllib.error.HTTPError as exc:
+        latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+        emit({"ok": False, "status": exc.code, "latency_ms": latency_ms, "error": f"HTTP {exc.code}"})
+        return 0
+    except Exception as exc:
+        emit({"ok": False, "status": 0, "latency_ms": 0, "error": str(exc) or "unreachable"})
+        return 0
+
+
 def main():
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy|ufw-check>\n")
+        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy|ufw-check|test-relay>\n")
         return 2
     sub = sys.argv[1]
     if sub == "watch":
@@ -367,6 +414,8 @@ def main():
         return cmd_copy()
     if sub == "ufw-check":
         return cmd_ufw_check(sys.argv[2:])
+    if sub == "test-relay":
+        return cmd_test_relay()
     sys.stderr.write(f"unknown subcommand: {sub}\n")
     return 2
 

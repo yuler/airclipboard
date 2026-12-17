@@ -43,6 +43,43 @@ function formatRelativeSeconds(unixSec, nowSec, strings) {
   return strings.t("time.daysAgo").arg(days)
 }
 
+function formatCompactRelative(unixSec, nowSec) {
+  if (!unixSec || unixSec <= 0) return ""
+  var diff = Math.max(0, Math.floor(nowSec - unixSec))
+  if (diff < 60) return diff + "s"
+  var mins = Math.floor(diff / 60)
+  if (mins < 60) return mins + "m"
+  var hours = Math.floor(mins / 60)
+  if (hours < 24) return hours + "h"
+  return Math.floor(hours / 24) + "d"
+}
+
+function utf8ByteLength(text) {
+  var s = String(text || "")
+  var bytes = 0
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) { bytes += 4; i++ }
+    else bytes += 3
+  }
+  return bytes
+}
+
+function formatBytes(text) {
+  var b = utf8ByteLength(text)
+  if (b < 1024) return b + " B"
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB"
+  return (b / (1024 * 1024)).toFixed(1) + " MB"
+}
+
+function maskPairingUri(uri) {
+  var s = String(uri || "")
+  if (!s) return ""
+  return s.replace(/([?&](?:s|k|key|secret|t|token)=)[^&]+/gi, "$1••••")
+}
+
 function routeLabel(route, strings) {
   switch (String(route || "")) {
     case "direct":

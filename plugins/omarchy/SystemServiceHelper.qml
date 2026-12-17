@@ -18,6 +18,11 @@ Item {
   property bool firewallBusy: false
   property string firewallError: ""
 
+  property bool relayTesting: false
+  property string relayTestMessage: ""
+  property bool relayTestOk: false
+  property var _relayTestCb: null
+
   readonly property string firewallCommand: firewallBlockedPort > 0
     ? ("sudo ufw allow " + firewallBlockedPort + "/tcp comment 'AirClipboard'")
     : ""
@@ -157,5 +162,64 @@ Item {
       systemdActionProc.command = ["systemctl", "--user", "disable", "airclipboard.service"]
     }
     systemdActionProc.running = true
+  }
+
+  Process {
+    id: relayTestProc
+    command: ["python3", "-u", root.pluginDir + "/daemon_bridge.py", "test-relay"]
+    stdinEnabled: true
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        root.relayTesting = false
+        var res = { ok: false, status: 0, latency_ms: 0, error: "empty_response" }
+        var trimmed = String(text || "").trim()
+        if (trimmed) {
+          try { res = JSON.parse(trimmed) } catch (e) { res.error = "invalid_json" }
+        }
+        root.relayTestOk = res.ok === true
+        if (res.ok) {
+          root.relayTestMessage = root.strings
+            ? root.strings.t("settings.relayTestOk", "Reachable (%1 ms)").arg(res.latency_ms || 1)
+            : ("Reachable (" + (res.latency_ms || 1) + " ms)")
+        } else {
+          root.relayTestMessage = root.strings
+            ? root.strings.t("settings.relayTestFailed", "Failed: %1").arg(String(res.error || "unreachable"))
+            : ("Failed: " + String(res.error || "unreachable"))
+        }
+        var cb = root._relayTestCb
+        root._relayTestCb = null
+        if (typeof cb === "function") cb(res)
+      }
+    }
+    onExited: function(exitCode, exitStatus) {
+      if (root.relayTesting) {
+        root.relayTesting = false
+        root.relayTestOk = false
+        root.relayTestMessage = root.strings ? root.strings.t("settings.relayTestFailed", "Failed: %1").arg("process_error") : "Failed"
+        var cb = root._relayTestCb
+        root._relayTestCb = null
+        if (typeof cb === "function") cb({ ok: false, error: "process_error" })
+      }
+    }
+  }
+
+  function testRelay(url, token, onDone) {
+    var trimmed = String(url || "").trim()
+    if (!trimmed) {
+      root.relayTestOk = false
+      root.relayTestMessage = root.strings ? root.strings.t("settings.relayTestEmpty", "Enter a Relay URL first") : "Enter a Relay URL first"
+      if (typeof onDone === "function") onDone({ ok: false, error: "empty_url" })
+      return
+    }
+    root.relayTesting = true
+    root.relayTestOk = false
+    root.relayTestMessage = ""
+    root._relayTestCb = onDone || null
+    relayTestProc.running = false
+    relayTestProc.stdinEnabled = true
+    relayTestProc.running = true
+    relayTestProc.write(JSON.stringify({ url: trimmed, token: String(token || "") }) + "\n")
   }
 }

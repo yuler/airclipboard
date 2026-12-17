@@ -4,12 +4,15 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
+// Flat single-screen Settings router matching prototypes/04-omarchy-redesign/screens/03-settings.js.
+// General tab lives in SettingsGeneralTab.qml; Network tab lives in SettingsNetworkTab.qml.
 Column {
   id: root
 
   property var daemon: null
   property var strings: null
   property string activeTab: "general"
+  property bool showHints: false
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -17,20 +20,14 @@ Column {
   property string fontFamily: Style.font.family
 
   property bool fieldsLoaded: false
-  property bool confirmingClear: false
-  property bool shortcutCopied: false
 
-  Timer {
-    id: shortcutCopiedTimer
-    interval: 1500
-    repeat: false
-    onTriggered: root.shortcutCopied = false
-  }
+  readonly property bool inputFocused: generalTab.inputFocused || networkTab.inputFocused
 
   signal tabSelected(string tab)
   signal backRequested()
+  signal toggleHints()
 
-  spacing: Style.space(10)
+  spacing: Style.space(8)
 
   function t(key) {
     return strings ? strings.t(key) : key
@@ -43,14 +40,27 @@ Column {
   function syncFields(force) {
     if (!daemon || !daemon.status) return
     if (!force && root.fieldsLoaded) return
-    deviceNameField.text = String(daemon.status.device_name || "")
+    generalTab.syncFromStatus()
     networkTab.syncFromStatus()
     root.fieldsLoaded = true
   }
 
+  function handleEscape() {
+    if (root.activeTab === "general") return generalTab.handleEscape()
+    return false
+  }
+
+  function handleKey(event) {
+    var text = String(event.text || "")
+    if (text === "1") { root.tabSelected("general"); return true }
+    if (text === "2") { root.tabSelected("network"); return true }
+    if (root.activeTab === "network") return networkTab.handleKey(event)
+    return generalTab.handleKey(event)
+  }
+
   onVisibleChanged: {
     if (visible) {
-      root.confirmingClear = false
+      generalTab.resetTransient()
       syncFields(true)
       if (daemon) daemon.refreshSystemdStatus()
     } else {
@@ -67,515 +77,148 @@ Column {
     }
   }
 
-  // ---------- Sub-screen header ----------
-  RowLayout {
-    width: parent.width
-    spacing: Style.space(8)
-
-    IconButton {
-      iconName: "arrow-left"
-      iconSize: Style.space(12)
-      text: root.t("action.back")
-      bordered: true
-      foreground: root.foreground
-      accent: root.accent
-      fontFamily: root.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(8)
-      verticalPadding: Style.space(4)
-      onClicked: root.backRequested()
-    }
-
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      text: root.t("settings.title")
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
-      horizontalAlignment: Text.AlignRight
-    }
-  }
-
-  // ---------- Tab bar: General / Network ----------
+  // ---------- Single-row flat header ----------
   RowLayout {
     width: parent.width
     spacing: Style.space(6)
 
-    Button {
-      Layout.fillWidth: true
-      text: root.t("settings.tabGeneral")
-      bordered: true
-      selected: root.activeTab === "general"
-      foreground: root.foreground
-      accent: root.accent
-      fontFamily: root.fontFamily
-      fontSize: Style.font.caption
-      onClicked: root.tabSelected("general")
+    Item {
+      implicitWidth: backRow.implicitWidth + Style.space(6)
+      implicitHeight: Style.space(24)
+
+      Rectangle {
+        anchors.fill: parent
+        radius: Math.min(2, Style.cornerRadius)
+        color: backMouse.containsMouse ? root.alpha(root.foreground, 0.08) : "transparent"
+      }
+
+      Row {
+        id: backRow
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: Style.space(2)
+        spacing: Style.space(6)
+
+        SvgIcon {
+          anchors.verticalCenter: parent.verticalCenter
+          name: "arrow-left"
+          size: Style.space(12)
+          color: backMouse.containsMouse ? root.foreground : root.dim
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: root.t("settings.title")
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+      }
+
+      HotkeyBadge {
+        label: "Esc"
+        shown: root.showHints
+        mode: "corner"
+        accent: root.accent
+        fontFamily: root.fontFamily
+      }
+
+      MouseArea {
+        id: backMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.backRequested()
+      }
     }
 
-    Button {
-      Layout.fillWidth: true
-      text: root.t("settings.tabNetwork")
-      bordered: true
-      selected: root.activeTab === "network"
-      foreground: root.foreground
-      accent: root.accent
-      fontFamily: root.fontFamily
-      fontSize: Style.font.caption
-      onClicked: root.tabSelected("network")
+    Item { Layout.fillWidth: true }
+
+    Rectangle {
+      width: Style.space(6)
+      height: Style.space(6)
+      radius: width / 2
+      color: (daemon && daemon.daemonConnected) ? root.accent : root.urgent
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      text: {
+        if (!daemon || !daemon.daemonConnected) return root.t("status.offline")
+        var st = daemon.status
+        if (root.activeTab === "network") {
+          var port = st ? String(st.listen_addr || st.direct_addr || ":47890") : ":47890"
+          var idx = port.lastIndexOf(":")
+          return "LAN :" + (idx >= 0 ? port.slice(idx + 1) : port)
+        }
+        var ver = (st && st.daemon_version) ? String(st.daemon_version) : "daemon"
+        var ip = (st && st.lan_ip) ? String(st.lan_ip) : ""
+        return ip ? (ver + " · " + ip) : ver
+      }
+      color: root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Math.max(10, Style.font.caption - 1)
     }
   }
 
-  // ---------- Shared Daemon Status Bar ----------
-  BorderSurface {
+  // ---------- Flat underlined tabs + inline Restart ----------
+  FlatTabBar {
     width: parent.width
-    implicitHeight: daemonBarRow.implicitHeight + Style.space(14)
-    color: root.alpha(root.foreground, 0.04)
-    borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-    radius: Style.cornerRadius
-
-    RowLayout {
-      id: daemonBarRow
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      anchors.margins: Style.space(8)
-      spacing: Style.space(8)
-
-      Rectangle {
-        width: Style.space(8)
-        height: Style.space(8)
-        radius: width / 2
-        color: (daemon && daemon.daemonConnected) ? root.accent : root.urgent
-      }
-
-      Text {
-        Layout.fillWidth: true
-        textFormat: Text.PlainText
-        text: (daemon && daemon.daemonConnected)
-          ? root.t("settings.daemonRunning")
-          : root.t("settings.daemonStopped")
-        color: root.foreground
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-      }
-
-      Button {
-        text: (daemon && daemon.daemonConnected)
-          ? root.t("settings.restartDaemon")
-          : root.t("action.startDaemon")
-        bordered: true
-        foreground: root.foreground
-        accent: root.accent
-        fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
-        verticalPadding: Style.space(4)
-        onClicked: {
-          if (!daemon) return
-          if (daemon.daemonConnected) daemon.restartDaemon()
-          else daemon.startDaemon()
-        }
-      }
+    currentValue: root.activeTab
+    showHints: root.showHints
+    foreground: root.foreground
+    accent: root.accent
+    dim: root.dim
+    fontFamily: root.fontFamily
+    tabs: [
+      { value: "general", label: root.t("settings.tabGeneral"), hotkey: "1" },
+      { value: "network", label: root.t("settings.tabNetwork"), hotkey: "2" }
+    ]
+    rightActionLabel: root.activeTab === "general"
+      ? ((daemon && daemon.daemonConnected) ? root.t("settings.restartDaemon") : root.t("action.startDaemon"))
+      : ""
+    rightActionIcon: root.activeTab === "general" ? "refresh" : ""
+    rightActionHotkey: root.activeTab === "general" ? "r" : ""
+    onTabSelected: function(v) { root.tabSelected(v) }
+    onRightActionClicked: {
+      if (!daemon) return
+      if (daemon.daemonConnected) daemon.restartDaemon()
+      else daemon.startDaemon()
     }
   }
 
   // ======================== GENERAL TAB ========================
-  Column {
+  SettingsGeneralTab {
+    id: generalTab
     visible: root.activeTab === "general"
     width: parent.width
-    spacing: Style.space(10)
-
-    // Startup (systemd)
-    Column {
-      width: parent.width
-      spacing: Style.space(6)
-
-      PanelSectionHeader {
-        width: parent.width
-        text: root.t("settings.sectionStartup")
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-      }
-
-      BorderSurface {
-        width: parent.width
-        implicitHeight: startupCol.implicitHeight + Style.space(14)
-        color: root.alpha(root.foreground, 0.04)
-        borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-        radius: Style.cornerRadius
-
-        Column {
-          id: startupCol
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Style.space(8)
-          spacing: Style.space(6)
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: root.t("settings.launchAtLogin")
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-
-            ToggleSwitch {
-              checked: daemon !== null && daemon.systemdEnabled
-              busy: daemon !== null && daemon.systemdBusy
-              foreground: root.foreground
-              accent: root.accent
-              onToggled: if (daemon) daemon.setSystemdEnabled(!daemon.systemdEnabled)
-            }
-          }
-
-          Text {
-            visible: daemon !== null && daemon.systemdError !== ""
-            width: parent.width
-            textFormat: Text.PlainText
-            text: daemon ? daemon.systemdError : ""
-            color: root.urgent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            wrapMode: Text.WordWrap
-          }
-        }
-      }
-    }
-
-    // Sync Behavior
-    Column {
-      visible: daemon !== null && daemon.daemonConnected && daemon.paired
-      width: parent.width
-      spacing: Style.space(6)
-
-      PanelSectionHeader {
-        width: parent.width
-        text: root.t("settings.sectionSync")
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-      }
-
-      BorderSurface {
-        width: parent.width
-        implicitHeight: syncCol.implicitHeight + Style.space(16)
-        color: root.alpha(root.foreground, 0.04)
-        borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-        radius: Style.cornerRadius
-
-        Column {
-          id: syncCol
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Style.space(8)
-          spacing: Style.space(8)
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: root.t("settings.autoWrite")
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-
-            ToggleSwitch {
-              checked: daemon !== null && daemon.autoWriteClipboard
-              busy: daemon !== null && daemon.busy
-              foreground: root.foreground
-              accent: root.accent
-              onToggled: if (daemon) daemon.updateConfig({ auto_write_clipboard: !daemon.autoWriteClipboard })
-            }
-          }
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: root.t("settings.autoBroadcast")
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-            }
-
-            ToggleSwitch {
-              checked: daemon !== null && daemon.autoBroadcast
-              busy: daemon !== null && daemon.busy
-              foreground: root.foreground
-              accent: root.accent
-              onToggled: if (daemon) daemon.updateConfig({ auto_broadcast: !daemon.autoBroadcast })
-            }
-          }
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.space(6)
-
-            Column {
-              Layout.fillWidth: true
-              spacing: Style.space(2)
-
-              Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                text: root.t("settings.hyprlandBindHint")
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Math.max(10, Style.font.caption - 1)
-                wrapMode: Text.WordWrap
-              }
-
-              Text {
-                width: parent.width
-                textFormat: Text.PlainText
-                text: "bind = SUPER SHIFT, B, exec, airclipboard push"
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Math.max(10, Style.font.caption - 1)
-                elide: Text.ElideRight
-              }
-            }
-
-            Button {
-              text: root.shortcutCopied ? root.t("action.copied") : root.t("action.copy")
-              bordered: true
-              selected: root.shortcutCopied
-              foreground: root.foreground
-              accent: root.accent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(8)
-              verticalPadding: Style.space(4)
-              onClicked: {
-                if (daemon) {
-                  daemon.copyText("bind = SUPER SHIFT, B, exec, airclipboard push")
-                  root.shortcutCopied = true
-                  shortcutCopiedTimer.restart()
-                }
-              }
-            }
-          }
-
-          PanelSeparator {
-            width: parent.width
-            foreground: root.foreground
-          }
-
-          RowLayout {
-            width: parent.width
-            spacing: Style.space(8)
-
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: strings
-                ? strings.t("settings.sharedItemsCount", "Shared group items: %1").arg(daemon ? daemon.recent.length : 0)
-                : ("Shared group items: " + (daemon ? daemon.recent.length : 0))
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-
-            Button {
-              visible: !root.confirmingClear
-              text: root.t("settings.clearHistory")
-              bordered: true
-              foreground: root.urgent
-              accent: root.urgent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(8)
-              verticalPadding: Style.space(4)
-              opacity: (daemon && daemon.recent.length > 0) ? 1.0 : 0.4
-              onClicked: if (daemon && daemon.recent.length > 0) root.confirmingClear = true
-            }
-
-            Button {
-              visible: root.confirmingClear
-              text: root.t("action.cancel")
-              bordered: true
-              foreground: root.foreground
-              accent: root.accent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(6)
-              verticalPadding: Style.space(4)
-              onClicked: root.confirmingClear = false
-            }
-
-            Button {
-              visible: root.confirmingClear
-              text: root.t("action.clearAll")
-              bordered: true
-              foreground: root.urgent
-              accent: root.urgent
-              fontFamily: root.fontFamily
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(8)
-              verticalPadding: Style.space(4)
-              onClicked: {
-                root.confirmingClear = false
-                if (daemon) daemon.clearHistory()
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Device Name
-    Column {
-      visible: daemon !== null && daemon.daemonConnected && daemon.paired
-      width: parent.width
-      spacing: Style.space(6)
-
-      PanelSectionHeader {
-        width: parent.width
-        text: root.t("settings.sectionDevice")
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-      }
-
-      RowLayout {
-        width: parent.width
-        spacing: Style.space(6)
-
-        TextField {
-          id: deviceNameField
-          Layout.fillWidth: true
-          placeholderText: root.t("settings.deviceNamePlaceholder")
-          foreground: root.foreground
-          accent: root.accent
-          onAccepted: {
-            var name = text.trim()
-            if (daemon && !daemon.busy && name.length > 0) {
-              daemon.updateConfig({ device_name: name })
-            }
-          }
-        }
-
-        Button {
-          text: root.t("settings.save")
-          bordered: true
-          selected: true
-          foreground: root.foreground
-          accent: root.accent
-          fontFamily: root.fontFamily
-          fontSize: Style.font.caption
-          opacity: (daemon && !daemon.busy && deviceNameField.text.trim().length > 0) ? 1.0 : 0.45
-          onClicked: {
-            var name = deviceNameField.text.trim()
-            if (daemon && !daemon.busy && name.length > 0) {
-              daemon.updateConfig({ device_name: name })
-            }
-          }
-        }
-      }
-    }
-
-    // About
-    Column {
-      visible: daemon !== null && daemon.daemonConnected && daemon.status !== null
-      width: parent.width
-      spacing: Style.space(6)
-
-      PanelSectionHeader {
-        width: parent.width
-        text: root.t("settings.sectionAbout")
-        foreground: root.foreground
-        fontFamily: root.fontFamily
-      }
-
-      BorderSurface {
-        width: parent.width
-        implicitHeight: aboutCol.implicitHeight + Style.space(14)
-        color: root.alpha(root.foreground, 0.04)
-        borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-        radius: Style.cornerRadius
-
-        Column {
-          id: aboutCol
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.margins: Style.space(8)
-          spacing: Style.space(4)
-
-          RowLayout {
-            width: parent.width
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: root.t("settings.daemonVersion")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            Text {
-              textFormat: Text.PlainText
-              text: (daemon && daemon.status && daemon.status.daemon_version) ? String(daemon.status.daemon_version) : "—"
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-
-          RowLayout {
-            visible: daemon !== null && daemon.status !== null && Boolean(daemon.status.lan_ip)
-            width: parent.width
-            Text {
-              Layout.fillWidth: true
-              textFormat: Text.PlainText
-              text: root.t("settings.lanIp")
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-            Text {
-              textFormat: Text.PlainText
-              text: (daemon && daemon.status && daemon.status.lan_ip) ? String(daemon.status.lan_ip) : ""
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-            }
-          }
-        }
-      }
-    }
+    daemon: root.daemon
+    strings: root.strings
+    showHints: root.showHints
+    foreground: root.foreground
+    accent: root.accent
+    urgent: root.urgent
+    dim: root.dim
+    fontFamily: root.fontFamily
+    onToggleHints: root.toggleHints()
   }
 
-  // ======================== NETWORK TAB (see SettingsNetworkTab.qml) ========================
+  // ======================== NETWORK TAB ========================
   SettingsNetworkTab {
     id: networkTab
     visible: root.activeTab === "network"
     width: parent.width
     daemon: root.daemon
     strings: root.strings
+    showHints: root.showHints
     foreground: root.foreground
     accent: root.accent
     urgent: root.urgent
     dim: root.dim
     fontFamily: root.fontFamily
+    onToggleHints: root.toggleHints()
   }
 
   // ---------- Config feedback ----------
@@ -586,7 +229,7 @@ Column {
     text: daemon ? daemon.configError : ""
     color: root.urgent
     font.family: root.fontFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: Math.max(10, Style.font.caption - 1)
     wrapMode: Text.WordWrap
   }
 
@@ -597,6 +240,6 @@ Column {
     text: daemon ? daemon.configSavedNotice : ""
     color: root.accent
     font.family: root.fontFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: Math.max(10, Style.font.caption - 1)
   }
 }

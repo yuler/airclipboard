@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
+// Flat unpaired onboarding view (zero nested cards).
 Column {
   id: root
 
@@ -14,6 +15,8 @@ Column {
   property color urgent: Commons.Color.urgent
   property color dim: Qt.darker(foreground, 1.45)
   property string fontFamily: Style.font.family
+
+  readonly property bool inputFocused: uriField.activeFocus
 
   spacing: Style.space(10)
 
@@ -49,7 +52,7 @@ Column {
     Rectangle {
       Layout.fillWidth: true
       height: 1
-      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
     }
 
     Text {
@@ -63,7 +66,7 @@ Column {
     Rectangle {
       Layout.fillWidth: true
       height: 1
-      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+      color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.12)
     }
   }
 
