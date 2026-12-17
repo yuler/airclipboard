@@ -44,7 +44,7 @@ jobs:
             | .[].tag_name' | sort -V | tail -n 1)
           gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
             ${prev_tag:+-f previous_tag_name="$prev_tag"} --jq .body >RELEASE_NOTES.md
-          gh release create "$TAG" --verify-tag --latest=false --title "AirClipboard CLI $v" \
+          gh release create "$TAG" --verify-tag --latest=false --title "$TAG" \
             --notes-file RELEASE_NOTES.md \
             "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" \
             "airclipboard-$v-darwin-amd64" "airclipboard-$v-darwin-arm64" SHA256SUMS

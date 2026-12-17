@@ -51,7 +51,7 @@ jobs:
           gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
             ${prev_tag:+-f previous_tag_name="$prev_tag"} --jq .body >RELEASE_NOTES.md
           printf '\nDistributed via TestFlight (%s).\n' "$IOS_BUILD" >>RELEASE_NOTES.md
-          gh release create "$TAG" --verify-tag --latest=false --title "AirClipboard iOS $v" \
+          gh release create "$TAG" --verify-tag --latest=false --title "$TAG" \
             --notes-file RELEASE_NOTES.md
       - name: Publish latest.json
         env:

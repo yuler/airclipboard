@@ -50,7 +50,7 @@ jobs:
           shopt -s nullglob
           v=${TAG#desktop-v}
           # RELEASE_NOTES.md (from macos-appcast.sh) is the same text the appcast embeds.
-          gh release create "$TAG" --verify-tag --latest --title "AirClipboard Desktop $v" --notes-file RELEASE_NOTES.md \
+          gh release create "$TAG" --verify-tag --latest --title "$TAG" --notes-file RELEASE_NOTES.md \
             "AirClipboard-$v.dmg" SHA256SUMS appcast.xml *.delta
       - name: Publish latest.json
         env:
