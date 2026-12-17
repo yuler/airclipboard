@@ -1571,12 +1571,12 @@
         }
       }
     },
-    "Only text and links can be pushed.": {
+    "Only text, links, images, and files can be pushed.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只能推送文本和链接。"
+            "value": "只能推送文本、链接、图片和文件。"
           }
         }
       }
