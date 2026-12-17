@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/website/public/releases}
 REPO=${REPO:-yuler/airclipboard}
-LINES=(desktop relay ios android)
+LINES=(desktop cli relay ios android)
 
 releases=$(gh api --paginate "repos/$REPO/releases?per_page=100" | jq -s 'add // []')
 
@@ -19,10 +19,15 @@ for line in "${LINES[@]}"; do
     def asset(re): (map(select(.name | test(re))) | first | .browser_download_url) // null;
     def assets_for($l):
       if $l == "desktop" then {
-        "macos-dmg":   asset("^AirClipboard-.*\\.dmg$"),
-        "linux-amd64": asset("-linux-amd64$"),
-        "linux-arm64": asset("-linux-arm64$"),
-        "sha256sums":  asset("^SHA256SUMS$")
+        "macos-dmg":  asset("^AirClipboard-.*\\.dmg$"),
+        "sha256sums": asset("^SHA256SUMS$")
+      }
+      elif $l == "cli" then {
+        "linux-amd64":  asset("-linux-amd64$"),
+        "linux-arm64":  asset("-linux-arm64$"),
+        "darwin-amd64": asset("-darwin-amd64$"),
+        "darwin-arm64": asset("-darwin-arm64$"),
+        "sha256sums":   asset("^SHA256SUMS$")
       }
       elif $l == "android" then { "apk": asset("\\.apk$") }
       else {} end;

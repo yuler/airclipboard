@@ -22,9 +22,10 @@ func newUpgradeCmd() *cobra.Command {
 	var latestURL string
 	cmd := &cobra.Command{
 		Use:   "upgrade",
-		Short: "Upgrade airclipboard to the latest desktop release",
-		Long: "Upgrade downloads the latest desktop release (checksum-verified) and installs it in place.\n" +
-			"On macOS, when run from inside AirClipboard.app, it replaces the app bundle, restarts the daemon, and relaunches the app if it was running.",
+		Short: "Upgrade airclipboard to the latest release",
+		Long: "Upgrade downloads the latest release (checksum-verified) and installs it in place.\n" +
+			"Standalone CLI installs (Linux or macOS standalone) upgrade from the cli release line.\n" +
+			"On macOS, when run from inside AirClipboard.app, it upgrades from the desktop release line, replaces the app bundle, restarts the daemon, and relaunches the app if it was running.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 			defer cancel()
@@ -37,19 +38,35 @@ func newUpgradeCmd() *cobra.Command {
 			}
 			appPath, bundled := upgrade.AppBundlePath(exe)
 			isMacApp := runtime.GOOS == "darwin" && bundled
+			line := upgrade.LineCLI
+			mode := "standalone"
+			if isMacApp {
+				line = upgrade.LineDesktop
+				mode = "bundled"
+			}
 			c := &http.Client{}
-			latest, err := upgrade.FetchLatest(ctx, c, latestURL)
+			var latest *upgrade.Latest
+			if cmd.Flags().Changed("latest-url") {
+				latest, err = upgrade.FetchLatest(ctx, c, latestURL)
+			} else {
+				latest, err = upgrade.FetchLatestWithFallback(ctx, c, upgrade.DefaultLatestURL(line), line, upgrade.DefaultGitHubReleasesAPI)
+			}
 			if err != nil {
 				return err
 			}
 			cur := daemon.Version
 			if !upgrade.Newer(cur, latest.Version) {
-				fmt.Printf("Already up to date (%s)\n", cur)
+				fmt.Printf("Already up to date (%s, %s %s)\n", cur, line, mode)
 				return nil
 			}
-			fmt.Printf("New version available: %s -> %s\n", cur, latest.Version)
-			if u := upgrade.CompareURL(cur, latest.Version); u != "" {
-				fmt.Printf("Changes: %s\n", u)
+			fmt.Printf("New version available (%s): %s -> %s\n", line, cur, latest.Version)
+			sameChannel := daemon.Channel == "" || daemon.Channel == "dev" || daemon.Channel == line
+			if sameChannel {
+				if u := upgrade.CompareURL(line, cur, latest.Version); u != "" {
+					fmt.Printf("Changes: %s\n", u)
+				} else {
+					fmt.Printf("Release: %s\n", latest.URL)
+				}
 			} else {
 				fmt.Printf("Release: %s\n", latest.URL)
 			}
@@ -91,7 +108,7 @@ func newUpgradeCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "only check for a new version and list its changes link")
-	cmd.Flags().StringVar(&latestURL, "latest-url", upgrade.DefaultLatestURL, "latest.json URL")
+	cmd.Flags().StringVar(&latestURL, "latest-url", "", "override latest.json URL")
 	_ = cmd.Flags().MarkHidden("latest-url")
 	return cmd
 }

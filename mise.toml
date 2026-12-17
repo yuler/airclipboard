@@ -77,6 +77,10 @@ run = "gofmt -w ."
 description = "Run CLI lint and tests"
 depends = ["cli:lint", "cli:test"]
 
+[tasks."cli:release"]
+description = "Build standalone CLI binaries (Linux + signed macOS on macOS host) into cli/.build/release (VERSION=X.Y.Z)"
+run = "./scripts/cli-release.sh"
+
 # ── Relay (Rust + embedded Web) ───────────────────────────────────────────────
 
 [tasks."relay:dev"]
@@ -146,7 +150,7 @@ dir = "macos"
 run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -derivedDataPath .build/dd test"
 
 [tasks."macos:release"]
-description = "Build signed + notarized DMG and Linux binaries into macos/.build/release (VERSION=X.Y.Z; ad-hoc without .env credentials)"
+description = "Build signed + notarized DMG (with bundled CLI) into macos/.build/release (VERSION=X.Y.Z; ad-hoc without .env credentials)"
 run = "./scripts/macos-release.sh"
 
 [tasks."macos:open"]

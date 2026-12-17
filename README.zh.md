@@ -64,25 +64,28 @@
 curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 ```
 
-* **macOS 14+**：安装 `AirClipboard.app` 到 `/Applications`，并把内置的 `airclipboard` 链接到 `~/.local/bin/airclipboard`。
-* **Linux（amd64 / arm64）**：安装 `airclipboard` 到 `~/.local/bin/airclipboard`。
-* 重复执行即原地升级；`AIRCLIPBOARD_VERSION=X.Y.Z` 可指定版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
+* **macOS 14+**：安装 `AirClipboard.app` 到 `/Applications`，并把内置的 `airclipboard` 链接到 `~/.local/bin/airclipboard`。如需仅安装独立 CLI，可加 `--cli`（`curl -fsSL https://airclipboard.yuler.dev/install.sh | sh -s -- --cli` 或 `AIRCLIPBOARD_CLI_ONLY=1`）。
+* **Linux（amd64 / arm64）**：安装独立版 `airclipboard` CLI 到 `~/.local/bin/airclipboard`。
+* 重复执行即原地升级；`AIRCLIPBOARD_VERSION=X.Y.Z` 可指定当前发版线（`desktop-v*` 或 `cli-v*`）的版本。所有产物见 [Releases](https://github.com/yuler/airclipboard/releases)。
 
 ## 发布
 
 每条发版线独立打 tag、独立递增版本号：
 
-| 发版线    | Tag              | 产物                                               |
-| --------- | ---------------- | -------------------------------------------------- |
-| `desktop` | `desktop-vX.Y.Z` | 签名公证 DMG（内置 CLI）、Linux CLI、`SHA256SUMS`  |
-| `relay`   | `relay-vX.Y.Z`   | 规划中                                             |
-| `ios`     | `ios-vX.Y.Z`     | 发版记录（分发走 TestFlight / App Store）          |
-| `android` | `android-vX.Y.Z` | APK *（规划中）*                                   |
+| 发版线    | Tag              | 产物                                                                          |
+| --------- | ---------------- | ----------------------------------------------------------------------------- |
+| `desktop` | `desktop-vX.Y.Z` | 签名公证 DMG（内置 CLI）、`SHA256SUMS`、`appcast.xml`                         |
+| `cli`     | `cli-vX.Y.Z`     | 独立 CLI（`linux-{amd64,arm64}`、已签名 `darwin-{amd64,arm64}`）、`SHA256SUMS` |
+| `relay`   | `relay-vX.Y.Z`   | 规划中                                                                        |
+| `ios`     | `ios-vX.Y.Z`     | TestFlight 上传 + GitHub Release 发版记录                                     |
+| `android` | `android-vX.Y.Z` | APK *（规划中）*                                                              |
 
-* **桌面发布**：在 `main` 上推送 `desktop-vX.Y.Z` 标签，`.github/workflows/release.yml` 会构建、签名（Developer ID）、公证 DMG 与 Linux 二进制，创建 GitHub Release，再触发 Pages 部署。
+* **桌面发布**：在 `main` 上推送 `desktop-vX.Y.Z` 标签，`.github/workflows/release-desktop.yml` 会构建、签名（Developer ID）、公证 DMG（内置同一 commit 编译的 CLI），创建 GitHub Release（`--latest`），再触发 Pages 部署。
+* **CLI 发布**：在 `main` 上推送 `cli-vX.Y.Z` 标签，`.github/workflows/release-cli.yml` 会构建 Linux 与 Developer ID 签名的 macOS 独立 CLI 二进制，创建 GitHub Release，再触发 Pages 部署。
+* **iOS 发布**：在 `main` 上推送 `ios-vX.Y.Z` 标签，`.github/workflows/release-ios.yml` 会以 `MARKETING_VERSION=X.Y.Z` 归档签名并上传 TestFlight，创建 GitHub Release，再触发 Pages 部署。
 * **`latest.json`**：Pages 部署时由 [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) 根据 GitHub Releases 生成 `https://airclipboard.yuler.dev/releases/<line>/latest.json`，`install.sh` 和各端更新检查读取它。手动修改 Release 后，重新运行 Pages workflow 即可刷新。
-* **自动更新**:macOS App 使用 [Sparkle](https://sparkle-project.org)。[`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) 基于前 3 个 desktop release 生成 `appcast.xml` 与二进制 delta 并附加到 Release,Pages 在 `https://airclipboard.yuler.dev/releases/desktop/appcast.xml` 提供 feed。更新弹窗会列出区间内每个版本的变更。一次性配置:运行 Sparkle 的 `generate_keys`,私钥存为 secret `SPARKLE_EDDSA_PRIVATE_KEY`,公钥存为仓库变量 `SPARKLE_PUBLIC_ED_KEY`。独立安装的 Linux 二进制用 `airclipboard upgrade` 更新(`--check` 仅列出变更链接)。
-* **本地构建**：`VERSION=X.Y.Z mise run macos:release`，产物在 `macos/.build/release/`。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
+* **自动更新**：macOS App 使用 [Sparkle](https://sparkle-project.org)。[`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) 基于前 3 个 desktop release 生成 `appcast.xml` 与二进制 delta 并附加到 Release，Pages 在 `https://airclipboard.yuler.dev/releases/desktop/appcast.xml` 提供 feed。更新弹窗会列出区间内每个版本的变更。一次性配置：运行 Sparkle 的 `generate_keys`，私钥存为 secret `SPARKLE_EDDSA_PRIVATE_KEY`，公钥存为仓库变量 `SPARKLE_PUBLIC_ED_KEY`。`airclipboard upgrade` 会按运行形态自动分流更新（`AirClipboard.app` 内置版走 `desktop` 线更新整个 App，独立安装版走 `cli` 线替换二进制；`--check` 仅列出变更链接）。
+* **本地构建**：`VERSION=X.Y.Z mise run macos:release`（产物在 `macos/.build/release/`）或 `VERSION=X.Y.Z mise run cli:release`（产物在 `cli/.build/release/`）。凭据从根目录 `.env` 读取（见 [`.env.example`](./.env.example)）；无凭据时使用 ad-hoc 签名并跳过公证。
 
 ---
 

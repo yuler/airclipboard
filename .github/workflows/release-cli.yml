@@ -1,0 +1,54 @@
+name: Release CLI
+
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: write # gh release create
+  actions: write # gh workflow run pages.yml
+
+concurrency:
+  group: release-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: Build and sign CLI binaries
+        env:
+          VERSION: ${{ github.ref_name }}
+          REQUIRE_SIGNING: '1'
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_DEVELOPER_ID_G2_CA_BASE64: ${{ secrets.MACOS_DEVELOPER_ID_G2_CA_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: mise run cli:release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        working-directory: cli/.build/release
+        run: |
+          v=${TAG#cli-v}
+          prev_tag=$(gh api --paginate "repos/$REPO/releases?per_page=100" | jq -rs --arg cur "$TAG" '
+            add // [] | map(select((.draft | not) and (.prerelease | not)
+              and (.tag_name | test("^cli-v[0-9]+\\.[0-9]+\\.[0-9]+$")) and .tag_name != $cur))
+            | .[].tag_name' | sort -V | tail -n 1)
+          gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
+            ${prev_tag:+-f previous_tag_name="$prev_tag"} --jq .body >RELEASE_NOTES.md
+          gh release create "$TAG" --verify-tag --latest=false --title "AirClipboard CLI $v" \
+            --notes-file RELEASE_NOTES.md \
+            "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" \
+            "airclipboard-$v-darwin-amd64" "airclipboard-$v-darwin-arm64" SHA256SUMS
+      - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

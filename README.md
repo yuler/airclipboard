@@ -64,25 +64,28 @@ See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for architecture and sequen
 curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 ```
 
-* **macOS 14+**: Installs `AirClipboard.app` to `/Applications` and symlinks the bundled `airclipboard` binary to `~/.local/bin/airclipboard`.
-* **Linux (`amd64` / `arm64`)**: Installs `airclipboard` to `~/.local/bin/airclipboard`.
-* Re-run the command to upgrade in place, or set `AIRCLIPBOARD_VERSION=X.Y.Z` to pin a version. All artifacts are published on [Releases](https://github.com/yuler/airclipboard/releases).
+* **macOS 14+**: Installs `AirClipboard.app` to `/Applications` and symlinks the bundled `airclipboard` binary to `~/.local/bin/airclipboard`. Pass `--cli` (`curl -fsSL https://airclipboard.yuler.dev/install.sh | sh -s -- --cli` or `AIRCLIPBOARD_CLI_ONLY=1`) to install only the standalone CLI.
+* **Linux (`amd64` / `arm64`)**: Installs the standalone `airclipboard` CLI to `~/.local/bin/airclipboard`.
+* Re-run the command to upgrade in place, or set `AIRCLIPBOARD_VERSION=X.Y.Z` to pin a version on the selected release line (`desktop-v*` or `cli-v*`). All artifacts are published on [Releases](https://github.com/yuler/airclipboard/releases).
 
 ## Releases
 
 Each release line is tagged and versioned independently:
 
-| Release Line | Tag              | Artifacts                                                         |
-| ------------ | ---------------- | ----------------------------------------------------------------- |
-| `desktop`    | `desktop-vX.Y.Z` | Signed & notarized DMG (with bundled CLI), Linux CLI, `SHA256SUMS` |
-| `relay`      | `relay-vX.Y.Z`   | Planned                                                           |
-| `ios`        | `ios-vX.Y.Z`     | Release notes (distributed via TestFlight / App Store)            |
-| `android`    | `android-vX.Y.Z` | APK *(planned)*                                                   |
+| Release Line | Tag              | Artifacts                                                                           |
+| ------------ | ---------------- | ----------------------------------------------------------------------------------- |
+| `desktop`    | `desktop-vX.Y.Z` | Signed & notarized DMG (with bundled CLI), `SHA256SUMS`, `appcast.xml`              |
+| `cli`        | `cli-vX.Y.Z`     | Standalone CLI (`linux-{amd64,arm64}`, signed `darwin-{amd64,arm64}`), `SHA256SUMS` |
+| `relay`      | `relay-vX.Y.Z`   | Planned                                                                             |
+| `ios`        | `ios-vX.Y.Z`     | TestFlight upload + GitHub Release notes                                            |
+| `android`    | `android-vX.Y.Z` | APK *(planned)*                                                                     |
 
-* **Desktop release**: Pushing a `desktop-vX.Y.Z` tag on `main` triggers `.github/workflows/release.yml` to build, Developer ID sign, and notarize the DMG plus Linux binaries, publish a GitHub Release, and deploy Pages.
+* **Desktop release**: Pushing a `desktop-vX.Y.Z` tag on `main` triggers `.github/workflows/release-desktop.yml` to build, Developer ID sign, and notarize the DMG (bundling `cli/` from the same commit), publish a GitHub Release (`--latest`), and deploy Pages.
+* **CLI release**: Pushing a `cli-vX.Y.Z` tag on `main` triggers `.github/workflows/release-cli.yml` to build standalone Linux and Developer ID signed macOS CLI binaries, publish a GitHub Release, and deploy Pages.
+* **iOS release**: Pushing an `ios-vX.Y.Z` tag on `main` triggers `.github/workflows/release-ios.yml` to archive, sign, and upload to TestFlight (with `MARKETING_VERSION=X.Y.Z`), publish a GitHub Release, and deploy Pages.
 * **`latest.json`**: During Pages deployment, [`scripts/pages-latest-json.sh`](./scripts/pages-latest-json.sh) generates `https://airclipboard.yuler.dev/releases/<line>/latest.json` from GitHub Releases for `install.sh` and update checks. Re-run the Pages workflow after editing a Release manually.
-* **Auto-update**: The macOS app uses [Sparkle](https://sparkle-project.org). [`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) builds `appcast.xml` plus binary deltas from the previous 3 desktop releases and attaches them to the Release; Pages serves the feed at `https://airclipboard.yuler.dev/releases/desktop/appcast.xml`. The update dialog lists the changes of every version in between. One-time setup: run Sparkle's `generate_keys`, store the private key as the `SPARKLE_EDDSA_PRIVATE_KEY` secret and the public key as the `SPARKLE_PUBLIC_ED_KEY` repository variable. Standalone Linux binaries update with `airclipboard upgrade` (`--check` only lists the changes link).
-* **Local build**: Run `VERSION=X.Y.Z mise run macos:release` (output in `macos/.build/release/`). Signing credentials are read from root `.env` (see [`.env.example`](./.env.example)); without credentials, it falls back to ad-hoc signing and skips notarization.
+* **Auto-update**: The macOS app uses [Sparkle](https://sparkle-project.org). [`scripts/macos-appcast.sh`](./scripts/macos-appcast.sh) builds `appcast.xml` plus binary deltas from the previous 3 desktop releases and attaches them to the Release; Pages serves the feed at `https://airclipboard.yuler.dev/releases/desktop/appcast.xml`. The update dialog lists the changes of every version in between. One-time setup: run Sparkle's `generate_keys`, store the private key as the `SPARKLE_EDDSA_PRIVATE_KEY` secret and the public key as the `SPARKLE_PUBLIC_ED_KEY` repository variable. `airclipboard upgrade` updates in place automatically (`desktop` line when run from inside `AirClipboard.app`, `cli` line for standalone Linux/macOS installs; `--check` only lists the changes link).
+* **Local builds**: Run `VERSION=X.Y.Z mise run macos:release` (output in `macos/.build/release/`) or `VERSION=X.Y.Z mise run cli:release` (output in `cli/.build/release/`). Signing credentials are read from root `.env` (see [`.env.example`](./.env.example)); without credentials, macOS signing falls back to ad-hoc and skips notarization.
 
 ---
 

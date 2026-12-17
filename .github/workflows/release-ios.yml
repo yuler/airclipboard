@@ -1,0 +1,59 @@
+name: Release iOS
+
+on:
+  push:
+    tags: ['ios-v*']
+
+permissions:
+  contents: write # gh release create
+  actions: write # gh workflow run pages.yml
+
+concurrency:
+  group: release-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: xcodegen github:rorkai/App-Store-Connect-CLI
+      - name: Archive, sign, upload to TestFlight
+        id: upload
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DISTRIBUTION_CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+        run: |
+          build=$(mise run ios:testflight | tail -n 1)
+          echo "build=$build" >>"$GITHUB_OUTPUT"
+          echo "Uploaded AirClipboard iOS $build to TestFlight" >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          IOS_BUILD: ${{ steps.upload.outputs.build }}
+        run: |
+          v=${TAG#ios-v}
+          prev_tag=$(gh api --paginate "repos/$REPO/releases?per_page=100" | jq -rs --arg cur "$TAG" '
+            add // [] | map(select((.draft | not) and (.prerelease | not)
+              and (.tag_name | test("^ios-v[0-9]+\\.[0-9]+\\.[0-9]+$")) and .tag_name != $cur))
+            | .[].tag_name' | sort -V | tail -n 1)
+          gh api -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" \
+            ${prev_tag:+-f previous_tag_name="$prev_tag"} --jq .body >RELEASE_NOTES.md
+          printf '\nDistributed via TestFlight (%s).\n' "$IOS_BUILD" >>RELEASE_NOTES.md
+          gh release create "$TAG" --verify-tag --latest=false --title "AirClipboard iOS $v" \
+            --notes-file RELEASE_NOTES.md
+      - name: Publish latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
