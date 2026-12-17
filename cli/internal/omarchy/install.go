@@ -107,7 +107,10 @@ func Install(ctx context.Context, paths Paths, runner Runner, opts InstallOption
 	}
 
 	// 2. Desktop entry + app icon
-	if !opts.NoDesktop {
+	// On upgrade, only refresh a launcher that is already installed, so an
+	// earlier install with --no-desktop is not undone by airclipboard upgrade.
+	refreshDesktop := !opts.Upgrade || fileExists(paths.DesktopFilePath()) || fileExists(paths.IconPath())
+	if !opts.NoDesktop && refreshDesktop {
 		if err := installDesktopEntry(paths, AppIconPNG()); err != nil {
 			return err
 		}
@@ -131,7 +134,10 @@ func Install(ctx context.Context, paths Paths, runner Runner, opts InstallOption
 	}
 
 	// 4. systemd user service
-	if !opts.NoSystemd {
+	// On upgrade, only refresh an existing unit, so an earlier install with
+	// --no-systemd is not undone by airclipboard upgrade.
+	refreshSystemd := !opts.Upgrade || fileExists(paths.SystemdUnitPath())
+	if !opts.NoSystemd && refreshSystemd {
 		if err := installSystemdService(ctx, paths, runner, opts.BinaryPath, opts.Upgrade, out); err != nil {
 			return err
 		}
@@ -387,6 +393,11 @@ func quoteSystemdArg(s string) string {
 	escaped := strings.ReplaceAll(s, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
 	return `"` + escaped + `"`
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func removeIfExists(path string) error {

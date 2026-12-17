@@ -222,6 +222,43 @@ func TestUpgradeRefreshesManagedInstall(t *testing.T) {
 	}
 }
 
+func TestUpgradeKeepsDesktopAndSystemdOptOut(t *testing.T) {
+	if !Supported {
+		t.Skip("omarchy upgrade tests require linux build")
+	}
+
+	paths := tempPaths(t)
+	runner := &fakeRunner{bins: map[string]bool{"omarchy-shell": true, "systemctl": true}}
+
+	if err := Install(context.Background(), paths, runner, InstallOptions{
+		NoDesktop: true,
+		NoSystemd: true,
+		Version:   "1.0.0",
+	}); err != nil {
+		t.Fatalf("initial install failed: %v", err)
+	}
+
+	runner.calls = nil
+	if err := Install(context.Background(), paths, runner, InstallOptions{Upgrade: true, Version: "1.1.0"}); err != nil {
+		t.Fatalf("upgrade install failed: %v", err)
+	}
+
+	for _, p := range []string{paths.DesktopFilePath(), paths.IconPath(), paths.SystemdUnitPath()} {
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Errorf("upgrade recreated opted-out %s (err=%v)", p, err)
+		}
+	}
+	for _, c := range runner.calls {
+		if c[0] == "systemctl" {
+			t.Errorf("upgrade touched systemd for opted-out unit: %v", c)
+		}
+	}
+	managed, ver := IsManagedInstall(paths)
+	if !managed || ver != "1.1.0" {
+		t.Fatalf("after upgrade IsManagedInstall = (%v, %q), want (true, 1.1.0)", managed, ver)
+	}
+}
+
 func TestEmbeddedAssetsInSync(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("embedded assets are only compiled on linux")
