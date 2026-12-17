@@ -107,28 +107,121 @@ for line in "${RELEASE_LINES[@]}"; do
   fi
 done
 
-echo ""
-selected_raw="$(
-  gum choose --no-limit --show-help \
-    --cursor-prefix="[ ] " \
-    --unselected-prefix="[ ] " \
-    --selected-prefix="[✓] " \
-    --cursor.foreground="63" \
-    --selected.foreground="42" \
-    --header "Select release line(s) (x / Tab to toggle, Enter to confirm):" \
-    "${CHOICES[@]}"
-)" || exit 0
+# Interactive multi-select supporting Space/Tab toggle, arrows/jk navigation, a=all, Enter=submit.
+# Writes selected indices (0-based) to SELECTED_INDICES.
+choose_multi() {
+  local header="$1"
+  shift
+  local items=("$@")
+  local count=${#items[@]}
+  local cursor=0
+  local selected=()
+  local i key rest
 
-if [[ -z "$selected_raw" ]]; then
+  for ((i = 0; i < count; i++)); do
+    selected+=(0)
+  done
+
+  local rendered=0
+  draw_multi() {
+    if ((rendered)); then
+      printf '\033[%dA' $((count + 2)) >&2
+    fi
+    printf '\033[2K\033[38;5;99m%s\033[0m\n' "$header" >&2
+    for ((i = 0; i < count; i++)); do
+      local ptr="  " box="[ ]" color="" reset=$'\033[0m'
+      if ((i == cursor)); then
+        ptr=$'\033[38;5;63m> \033[0m'
+      fi
+      if ((selected[i] == 1)); then
+        box="[✓]"
+        color=$'\033[38;5;42m'
+      elif ((i == cursor)); then
+        color=$'\033[38;5;63m'
+      fi
+      printf '\033[2K%s%s%s %s%s\n' "$ptr" "$color" "$box" "${items[$i]}" "$reset" >&2
+    done
+    printf '\033[2K\033[2mspace toggle • ↑↓ navigate • a all • enter submit • esc cancel\033[0m\n' >&2
+    rendered=1
+  }
+
+  local restore_cursor='printf "\033[?25h" >&2'
+  trap "$restore_cursor; exit 130" INT TERM
+  printf '\033[?25l' >&2
+  draw_multi
+
+  while true; do
+    IFS= read -rsn1 key || { eval "$restore_cursor"; return 1; }
+    case "$key" in
+      " "|$'\t')
+        selected[$cursor]=$((1 - selected[$cursor]))
+        ;;
+      "")
+        break
+        ;;
+      k|K)
+        cursor=$(((cursor - 1 + count) % count))
+        ;;
+      j|J)
+        cursor=$(((cursor + 1) % count))
+        ;;
+      a|A)
+        local all_on=1
+        for ((i = 0; i < count; i++)); do
+          ((selected[i] == 0)) && all_on=0 && break
+        done
+        local target=$((1 - all_on))
+        for ((i = 0; i < count; i++)); do
+          selected[$i]=$target
+        done
+        ;;
+      q|Q)
+        eval "$restore_cursor"
+        trap - INT TERM
+        return 1
+        ;;
+      $'\x1b')
+        if IFS= read -rsn2 -t 0.05 rest; then
+          case "$rest" in
+            "[A") cursor=$(((cursor - 1 + count) % count)) ;;
+            "[B") cursor=$(((cursor + 1) % count)) ;;
+          esac
+        else
+          eval "$restore_cursor"
+          trap - INT TERM
+          return 1
+        fi
+        ;;
+    esac
+    draw_multi
+  done
+
+  eval "$restore_cursor"
+  trap - INT TERM
+
+  SELECTED_INDICES=()
+  for ((i = 0; i < count; i++)); do
+    if ((selected[i] == 1)); then
+      SELECTED_INDICES+=("$i")
+    fi
+  done
+  return 0
+}
+
+echo ""
+if ! choose_multi "Select release line(s):" "${CHOICES[@]}"; then
+  exit 0
+fi
+
+if [[ ${#SELECTED_INDICES[@]} -eq 0 ]]; then
   ui_warn "No release lines selected."
   exit 0
 fi
 
 SELECTED_LINES=()
-while IFS= read -r row; do
-  [[ -n "$row" ]] || continue
-  SELECTED_LINES+=("${row%% *}")
-done <<<"$selected_raw"
+for idx in "${SELECTED_INDICES[@]}"; do
+  SELECTED_LINES+=("${RELEASE_LINES[$idx]}")
+done
 
 PLANNED_TAGS=()
 PLANNED_PREVS=()
