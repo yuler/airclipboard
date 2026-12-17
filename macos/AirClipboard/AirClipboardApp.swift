@@ -15,8 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        // Shared group history only: do not poll local NSPasteboard copies into history.
-        let historyStore = ClipboardHistoryStore(startMonitoring: false)
+        let historyStore = ClipboardHistoryStore(startMonitoring: !underTest)
         let hotKeyManager = HotKeyManager(registerSystemHotKey: !underTest)
         self.history = historyStore
         self.hotKey = hotKeyManager
@@ -28,13 +27,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
-        let panelController = HistoryPanelController(store: history) { [weak self] item in
-            if let remoteID = item.remoteID {
-                self?.model.deleteRecent(id: remoteID)
-            } else {
-                self?.history.delete(id: item.id)
+        let panelController = HistoryPanelController(
+            store: history,
+            model: model,
+            onBroadcast: { [weak self] item in
+                guard let self else {
+                    return .failure(NSError(domain: "AirClipboard", code: 0))
+                }
+                return await self.model.broadcastHistoryItem(item, store: self.history)
+            },
+            onDelete: { [weak self] item in
+                guard let self else { return }
+                if let remoteID = item.remoteID {
+                    self.history.removeMatchingLocalCopy(for: item)
+                    self.model.deleteRecent(id: remoteID)
+                } else {
+                    self.history.delete(id: item.id)
+                }
             }
-        }
+        )
         self.historyPanelController = panelController
 
         let hudController = BroadcastHUDController()

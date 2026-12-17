@@ -3,8 +3,12 @@
 package clipboard
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"testing"
 )
@@ -101,5 +105,28 @@ func TestPasteboardInvalidUTF8LeavesContentsAlone(t *testing.T) {
 	}
 	if got, _ := p.Read(); got != "keep" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestPasteboardImageRoundTrip(t *testing.T) {
+	p := newTestPasteboard(t)
+	img := image.NewRGBA(image.Rect(0, 0, 4, 3))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.WriteImage(buf.Bytes(), "image/png"); err != nil {
+		t.Fatalf("WriteImage: %v", err)
+	}
+	got, mime, err := p.ReadImage()
+	if err != nil {
+		t.Fatalf("ReadImage: %v", err)
+	}
+	if mime != "image/png" {
+		t.Fatalf("want image/png, got %q", mime)
+	}
+	if !bytes.Equal(got, buf.Bytes()) {
+		t.Fatalf("round-tripped PNG bytes differ (%d vs %d)", len(got), buf.Len())
 	}
 }

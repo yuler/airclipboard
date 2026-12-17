@@ -83,11 +83,62 @@ struct DaemonStatus: Codable, Equatable {
 
 struct RecentPayload: Codable, Equatable, Identifiable {
     var id: String
-    var text: String
+    var kind: String?
+    var text: String?
+    var mime: String?
+    var filename: String?
+    var byteSize: Int?
+    var width: Int?
+    var height: Int?
+    var savedPath: String?
     var sender: String
     var direction: String
     var route: String
     var ts: Int64
+
+    init(
+        id: String,
+        kind: String? = nil,
+        text: String? = nil,
+        mime: String? = nil,
+        filename: String? = nil,
+        byteSize: Int? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        savedPath: String? = nil,
+        sender: String,
+        direction: String,
+        route: String,
+        ts: Int64
+    ) {
+        self.id = id
+        self.kind = kind
+        self.text = text
+        self.mime = mime
+        self.filename = filename
+        self.byteSize = byteSize
+        self.width = width
+        self.height = height
+        self.savedPath = savedPath
+        self.sender = sender
+        self.direction = direction
+        self.route = route
+        self.ts = ts
+    }
+
+    var effectiveKind: String {
+        guard let kind, !kind.isEmpty else { return "text" }
+        return kind
+    }
+    var effectiveText: String { text ?? "" }
+    var isImage: Bool { effectiveKind == "image" }
+    var isFile: Bool { effectiveKind == "file" }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, text, mime, filename, width, height, sender, direction, route, ts
+        case byteSize = "byte_size"
+        case savedPath = "saved_path"
+    }
 }
 
 struct DaemonEvent: Codable, Equatable {

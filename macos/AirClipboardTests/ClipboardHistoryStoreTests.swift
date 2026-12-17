@@ -38,14 +38,19 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.items[0].id, topID)
     }
 
-    func testMaxFiftyItemsCap() {
+    func testMaxItemsCap() {
         let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
-        for i in 1...65 {
-            store.record(text: "item-\(i)", source: "Mac", isLocal: true)
+        for i in 1...115 {
+            store.record(
+                text: "item-\(i)",
+                source: "Mac",
+                isLocal: true,
+                timestamp: Date(timeIntervalSince1970: TimeInterval(1000 + i))
+            )
         }
 
         XCTAssertEqual(store.items.count, ClipboardHistoryStore.maxItems)
-        XCTAssertEqual(store.items.first?.text, "item-65")
+        XCTAssertEqual(store.items.first?.text, "item-115")
         XCTAssertEqual(store.items.last?.text, "item-16")
     }
 
@@ -100,7 +105,7 @@ final class ClipboardHistoryStoreTests: XCTestCase {
 
     func testMergeRemotePayloads() {
         let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
-        store.record(text: "local copy", source: "Mac", isLocal: true)
+        store.record(text: "local copy", source: "Mac", isLocal: true, timestamp: Date(timeIntervalSince1970: 50))
 
         let payloads = [
             RecentPayload(id: "r1", text: "from iphone", sender: "iPhone", direction: "in", route: "direct", ts: 100),
@@ -112,9 +117,88 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertFalse(store.items[0].isLocal)
 
         // Newer local copy followed by re-merging the same remote IDs should NOT re-promote old remotes
-        store.record(text: "newest local", source: "Mac", isLocal: true)
+        store.record(text: "newest local", source: "Mac", isLocal: true, timestamp: Date(timeIntervalSince1970: 300))
         store.mergeRemotePayloads(payloads)
         XCTAssertEqual(store.items.first?.text, "newest local")
+    }
+
+    func testSyncFromSharedGroupMergesAndDeduplicatesLocalHistory() {
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        store.record(text: "only local", source: "Mac", isLocal: true, timestamp: Date(timeIntervalSince1970: 100))
+        store.record(text: "shared text", source: "Mac", isLocal: true, timestamp: Date(timeIntervalSince1970: 200))
+
+        let groupA = [
+            RecentPayload(id: "g1", text: "shared text", sender: "Mac", direction: "sent", route: "relay", ts: 210),
+            RecentPayload(id: "g2", text: "from iphone", sender: "iPhone", direction: "received", route: "direct", ts: 300),
+        ]
+        store.syncFromSharedGroup(groupA)
+
+        // Deduplicated: "shared text" appears once as synced, plus "from iphone" (synced) and "only local" (localOnly)
+        XCTAssertEqual(store.items.map(\.text), ["from iphone", "shared text", "only local"])
+        XCTAssertEqual(store.items.map(\.origin), [.synced, .synced, .localOnly])
+
+        // Filter tabs
+        XCTAssertEqual(store.filteredItems(matching: "", filter: .all).count, 3)
+        XCTAssertEqual(store.filteredItems(matching: "", filter: .local).map(\.text), ["shared text", "only local"])
+        XCTAssertEqual(store.filteredItems(matching: "", filter: .group).map(\.text), ["from iphone", "shared text"])
+
+        // Switching to an empty group preserves all local items as localOnly
+        store.syncFromSharedGroup([])
+        XCTAssertEqual(store.items.map(\.text), ["shared text", "only local"])
+        XCTAssertEqual(store.items.map(\.origin), [.localOnly, .localOnly])
+    }
+
+    func testImageRecordingPersistenceAndMemoryOnly() throws {
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let pngData = try makeTestPNGData(width: 8, height: 6)
+
+        store.recordImage(data: pngData, mime: "image/png", source: "Mac")
+        XCTAssertEqual(store.items.count, 1)
+        let item = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(item.kind, .image)
+        XCTAssertEqual(item.width, 8)
+        XCTAssertEqual(item.height, 6)
+        XCTAssertEqual(item.origin, .localOnly)
+        let savedPath = try XCTUnwrap(item.imagePath)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: savedPath))
+        XCTAssertNotNil(store.image(for: item))
+
+        // Reloading from disk preserves image metadata and file
+        let reloaded = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        XCTAssertEqual(reloaded.items.count, 1)
+        XCTAssertEqual(reloaded.items.first?.kind, .image)
+        XCTAssertNotNil(reloaded.image(for: reloaded.items[0]))
+
+        // Toggling memoryOnly removes disk files but keeps image readable in memory
+        store.memoryOnly = true
+        XCTAssertFalse(FileManager.default.fileExists(atPath: savedPath))
+        let memItem = try XCTUnwrap(store.items.first)
+        XCTAssertNil(memItem.imagePath)
+        XCTAssertEqual(store.imageData(for: memItem), pngData)
+    }
+
+    func testFinderFileCopySkipped() {
+        XCTAssertTrue(ClipboardHistoryStore.isFinderFileCopy([.fileURL, .tiff, .string]))
+        XCTAssertFalse(ClipboardHistoryStore.isFinderFileCopy([.png]))
+        XCTAssertFalse(ClipboardHistoryStore.isFinderFileCopy([.string]))
+    }
+
+    private func makeTestPNGData(width: Int, height: Int) throws -> Data {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let png = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "Test", code: 1)
+        }
+        return png
     }
 
     func testPrivacyFilter() {
