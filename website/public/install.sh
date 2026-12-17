@@ -138,10 +138,27 @@ if [ -n "${AIRCLIPBOARD_DOWNLOAD_BASE:-}" ] || [ -n "$version" ]; then
 else
   step "Checking latest AirClipboard ($release_line) release..."
   info "Source: $LATEST_URL"
-  latest=$(curl -fsSL "$LATEST_URL") || die "could not fetch the latest release from $LATEST_URL"
+  latest=$(curl -fsSL "$LATEST_URL") || latest=
   version=$(printf '%s\n' "$latest" | json_get version)
   asset_url=$(printf '%s\n' "$latest" | json_get "$asset_key")
   sums_url=$(printf '%s\n' "$latest" | json_get sha256sums)
+  # Transition: until the first cli-v* release, Linux CLI binaries only exist on
+  # desktop releases, so fall back to desktop/latest.json while cli/latest.json is missing.
+  if [ "$release_line" = cli ] && [ "$os" = Linux ] && [ -z "${AIRCLIPBOARD_LATEST_URL:-}" ] &&
+    { [ -z "$version" ] || [ -z "$asset_url" ] || [ -z "$sums_url" ]; }; then
+    legacy_url=https://airclipboard.yuler.dev/releases/desktop/latest.json
+    info "No cli release yet; falling back to $legacy_url"
+    legacy=$(curl -fsSL "$legacy_url") || legacy=
+    legacy_asset=$(printf '%s\n' "$legacy" | json_get "$asset_key")
+    if [ -n "$legacy_asset" ]; then
+      LATEST_URL=$legacy_url
+      latest=$legacy
+      version=$(printf '%s\n' "$latest" | json_get version)
+      asset_url=$legacy_asset
+      sums_url=$(printf '%s\n' "$latest" | json_get sha256sums)
+    fi
+  fi
+  [ -n "$latest" ] || die "could not fetch the latest release from $LATEST_URL"
   [ -n "$version" ] && [ -n "$asset_url" ] && [ -n "$sums_url" ] ||
     die "$LATEST_URL has no $asset_key asset"
 fi
