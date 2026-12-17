@@ -90,41 +90,46 @@ enum AirClipboardService {
 
     /// Broadcasts the current clipboard (text or image). Requires "Paste from Other Apps: Allow" when not in foreground.
     static func pushClipboard() async throws -> String {
-        let (text, imageData, width, height): (String?, Data?, Int?, Int?) = await MainActor.run {
+        let (text, prepared): (String?, (data: Data, mime: String, width: Int, height: Int)?) = await MainActor.run {
             if let str = UIPasteboard.general.string, !str.isEmpty {
-                return (str, nil, nil, nil)
+                return (str, nil)
             }
             if let img = UIPasteboard.general.image {
-                let encoded = encodeUIImageForSync(img)
-                return (nil, encoded?.data, encoded?.width, encoded?.height)
+                return (nil, prepareImage(img))
             }
-            return (nil, nil, nil, nil)
+            return (nil, nil)
         }
         if let text, !text.isEmpty {
             return try await push(text)
         }
-        if let imageData {
-            let mime = imageData.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            return try await pushImage(imageData, mime: mime, filename: "Clipboard.\(ext)", width: width, height: height)
+        if let prepared {
+            let ext = prepared.mime == "image/png" ? "png" : "jpg"
+            return try await pushImage(
+                prepared.data,
+                mime: prepared.mime,
+                filename: "Clipboard.\(ext)",
+                width: prepared.width,
+                height: prepared.height
+            )
         }
         throw ClipError.emptyText
     }
 
-    private static func encodeUIImageForSync(_ image: UIImage) -> (data: Data, width: Int, height: Int)? {
+    static let targetImageBytes = 3 * 1024 * 1024 // 3 MiB auto-compression target
+
+    static func prepareImage(_ image: UIImage) -> (data: Data, mime: String, width: Int, height: Int)? {
         let w = Int((image.size.width * image.scale).rounded())
         let h = Int((image.size.height * image.scale).rounded())
-        let targetBytes = 3 * 1024 * 1024
-        if let png = image.pngData(), png.count <= targetBytes {
-            return (png, w, h)
+        if let png = image.pngData(), png.count <= targetImageBytes {
+            return (png, "image/png", w, h)
         }
         for quality in [0.85, 0.7, 0.5] as [CGFloat] {
-            if let jpg = image.jpegData(compressionQuality: quality), jpg.count <= targetBytes {
-                return (jpg, w, h)
+            if let jpg = image.jpegData(compressionQuality: quality), jpg.count <= targetImageBytes {
+                return (jpg, "image/jpeg", w, h)
             }
         }
         if let jpg = image.jpegData(compressionQuality: 0.35), jpg.count <= ClipClient.maxMediaBytes {
-            return (jpg, w, h)
+            return (jpg, "image/jpeg", w, h)
         }
         return nil
     }

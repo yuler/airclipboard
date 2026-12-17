@@ -1,9 +1,23 @@
+import AirClipboardKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Pushes the first shared plain-text or URL item immediately: no compose UI, never touches UIPasteboard.
+/// Pushes the first shared text, link, image, or file immediately: no compose UI, never touches UIPasteboard.
 final class ShareViewController: UIViewController {
+    enum SharedPayload: Sendable {
+        case text(String)
+        case image(data: Data, mime: String, filename: String, width: Int?, height: Int?)
+        case file(data: Data, mime: String, filename: String)
+    }
+
+    private enum MediaLoadResult: Sendable {
+        case image(data: Data, mime: String, filename: String, width: Int?, height: Int?)
+        case file(data: Data, mime: String, filename: String)
+        case tooLarge(bytes: Int)
+        case unsupported
+    }
+
     private let state = ShareState()
 
     override func viewDidLoad() {
@@ -22,11 +36,32 @@ final class ShareViewController: UIViewController {
 
     private func run(_ items: [NSExtensionItem]) async {
         do {
-            guard let text = await Self.firstText(items) else {
-                state.phase = .failed(String(localized: "Only text and links can be pushed."))
+            guard let payload = try await Self.firstPayload(items) else {
+                state.phase = .failed(String(localized: "Only text, links, images, and files can be pushed."))
                 return
             }
-            state.phase = .done(try await AirClipboardService.push(text, source: .shared))
+            let message: String
+            switch payload {
+            case .text(let text):
+                message = try await AirClipboardService.push(text, source: .shared)
+            case .image(let data, let mime, let filename, let width, let height):
+                message = try await AirClipboardService.pushImage(
+                    data,
+                    mime: mime,
+                    filename: filename,
+                    width: width,
+                    height: height,
+                    source: .shared
+                )
+            case .file(let data, let mime, let filename):
+                message = try await AirClipboardService.pushFile(
+                    data,
+                    mime: mime,
+                    filename: filename,
+                    source: .shared
+                )
+            }
+            state.phase = .done(message)
             try? await Task.sleep(for: .milliseconds(900))
             finish()
         } catch {
@@ -38,35 +73,60 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil)
     }
 
-    /// Extracts the first web URL or plain-text payload from shared items, falling back across
-    /// `loadTransferable`, `loadItem(forTypeIdentifier:)`, and `attributedContentText`.
-    static func firstText(_ items: [NSExtensionItem]) async -> String? {
+    /// Extracts the first web URL, image, plain-text, or file payload from shared items.
+    static func firstPayload(_ items: [NSExtensionItem]) async throws -> SharedPayload? {
         let providers = items.flatMap { $0.attachments ?? [] }
         for p in providers {
             if p.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 if let url = await load(URL.self, from: p), !url.isFileURL {
-                    return url.absoluteString
+                    return .text(url.absoluteString)
                 }
                 if let extracted = await loadURLString(from: p) {
-                    return extracted
+                    return .text(extracted)
                 }
             }
-            for typeID in [UTType.plainText.identifier, UTType.utf8PlainText.identifier, UTType.text.identifier] {
-                guard p.hasItemConformingToTypeIdentifier(typeID) else { continue }
-                if let text = await load(String.self, from: p), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return text
+            if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                switch await loadImage(from: p) {
+                case .image(let data, let mime, let filename, let width, let height):
+                    return .image(data: data, mime: mime, filename: filename, width: width, height: height)
+                case .file(let data, let mime, let filename):
+                    return .file(data: data, mime: mime, filename: filename)
+                case .tooLarge(let bytes):
+                    throw ClipError.tooLarge(bytes: bytes)
+                case .unsupported:
+                    break
                 }
-                if let extracted = await loadTextString(typeIdentifier: typeID, from: p),
-                   !extracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return extracted
+            }
+            if !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                for typeID in [UTType.plainText.identifier, UTType.utf8PlainText.identifier, UTType.text.identifier] {
+                    guard p.hasItemConformingToTypeIdentifier(typeID) else { continue }
+                    if let text = await load(String.self, from: p), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return .text(text)
+                    }
+                    if let extracted = await loadTextString(typeIdentifier: typeID, from: p),
+                       !extracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return .text(extracted)
+                    }
+                }
+            }
+            if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                switch await loadFile(from: p) {
+                case .image(let data, let mime, let filename, let width, let height):
+                    return .image(data: data, mime: mime, filename: filename, width: width, height: height)
+                case .file(let data, let mime, let filename):
+                    return .file(data: data, mime: mime, filename: filename)
+                case .tooLarge(let bytes):
+                    throw ClipError.tooLarge(bytes: bytes)
+                case .unsupported:
+                    break
                 }
             }
         }
         for item in items {
             if let text = item.attributedContentText?.string,
                !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return text
+                return .text(text)
             }
         }
         return nil
@@ -96,6 +156,35 @@ final class ShareViewController: UIViewController {
         }
     }
 
+    private static func loadImage(from provider: NSItemProvider) async -> MediaLoadResult {
+        let suggestedName = provider.suggestedName
+        let fromItem: MediaLoadResult = await withCheckedContinuation { cont in
+            provider.loadItem(forTypeIdentifier: UTType.image.identifier, options: nil) { item, _ in
+                let result = item.map { Self.extractImage(from: $0, suggestedName: suggestedName) } ?? .unsupported
+                cont.resume(returning: result)
+            }
+        }
+        if case .unsupported = fromItem {
+            return await withCheckedContinuation { cont in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    let result = data.map { Self.prepareImageData($0, suggestedName: suggestedName) } ?? .unsupported
+                    cont.resume(returning: result)
+                }
+            }
+        }
+        return fromItem
+    }
+
+    private static func loadFile(from provider: NSItemProvider) async -> MediaLoadResult {
+        let suggestedName = provider.suggestedName
+        return await withCheckedContinuation { cont in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let result = item.map { Self.extractFile(from: $0, suggestedName: suggestedName) } ?? .unsupported
+                cont.resume(returning: result)
+            }
+        }
+    }
+
     nonisolated private static func extractURLString(from item: NSSecureCoding) -> String? {
         if let url = item as? URL, !url.isFileURL {
             return url.absoluteString
@@ -117,6 +206,86 @@ final class ShareViewController: UIViewController {
         if let url = item as? URL, !url.isFileURL { return url.absoluteString }
         if let data = item as? Data { return String(data: data, encoding: .utf8) }
         return nil
+    }
+
+    nonisolated private static func extractImage(from item: NSSecureCoding, suggestedName: String?) -> MediaLoadResult {
+        if let image = item as? UIImage {
+            return Self.prepareUIImage(image, suggestedName: suggestedName)
+        }
+        if let url = item as? URL, url.isFileURL {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { return .unsupported }
+            return Self.prepareImageData(data, suggestedName: url.lastPathComponent)
+        }
+        if let data = item as? Data, !data.isEmpty {
+            return Self.prepareImageData(data, suggestedName: suggestedName)
+        }
+        return .unsupported
+    }
+
+    nonisolated private static func extractFile(from item: NSSecureCoding, suggestedName: String?) -> MediaLoadResult {
+        let fileURL: URL?
+        if let url = item as? URL, url.isFileURL {
+            fileURL = url
+        } else if let data = item as? Data,
+                  let url = URL(dataRepresentation: data, relativeTo: nil),
+                  url.isFileURL {
+            fileURL = url
+        } else {
+            fileURL = nil
+        }
+        guard let url = fileURL else { return .unsupported }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return .unsupported }
+
+        let filename = url.lastPathComponent.isEmpty ? (suggestedName ?? "file.bin") : url.lastPathComponent
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        if mime.hasPrefix("image/") {
+            let prepared = Self.prepareImageData(data, suggestedName: filename)
+            if case .unsupported = prepared {
+                // Fall through to sending as a regular file if UIImage can't decode (e.g., SVG).
+            } else {
+                return prepared
+            }
+        }
+        guard data.count <= ClipClient.maxMediaBytes else {
+            return .tooLarge(bytes: data.count)
+        }
+        return .file(data: data, mime: mime, filename: filename)
+    }
+
+    nonisolated private static func prepareImageData(_ data: Data, suggestedName: String?) -> MediaLoadResult {
+        guard let image = UIImage(data: data) else { return .unsupported }
+        return Self.prepareUIImage(image, suggestedName: suggestedName, fallbackByteCount: data.count)
+    }
+
+    nonisolated private static func prepareUIImage(
+        _ image: UIImage,
+        suggestedName: String?,
+        fallbackByteCount: Int = ClipClient.maxMediaBytes + 1
+    ) -> MediaLoadResult {
+        guard let prepared = AirClipboardService.prepareImage(image) else {
+            return .tooLarge(bytes: max(fallbackByteCount, ClipClient.maxMediaBytes + 1))
+        }
+        let ext = prepared.mime == "image/png" ? "png" : "jpg"
+        let filename = Self.imageFilename(suggestedName: suggestedName, ext: ext)
+        return .image(
+            data: prepared.data,
+            mime: prepared.mime,
+            filename: filename,
+            width: prepared.width,
+            height: prepared.height
+        )
+    }
+
+    nonisolated private static func imageFilename(suggestedName: String?, ext: String) -> String {
+        let trimmed = (suggestedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Photo.\(ext)" }
+        let base = URL(fileURLWithPath: trimmed).deletingPathExtension().lastPathComponent
+        let stem = base.isEmpty ? "Photo" : base
+        return "\(stem).\(ext)"
     }
 }
 
