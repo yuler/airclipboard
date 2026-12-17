@@ -16,6 +16,10 @@ xcodegen = { version = "latest", os = ["macos"], bin = "asc" }
 description = "Interactive task launcher (gum)"
 run = "./scripts/menu.sh"
 
+[tasks.release]
+description = "Interactive release tagger for desktop / cli / ios (pass -- --dry-run to preview)"
+run = "./scripts/release.sh"
+
 [tasks.check]
 description = "Run lint + test checks across all modules"
 run = "./scripts/check.sh"
