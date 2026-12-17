@@ -77,7 +77,7 @@ function formatBytes(text) {
 function maskPairingUri(uri) {
   var s = String(uri || "")
   if (!s) return ""
-  return s.replace(/([?&](?:k|key|secret|t|token)=)[^&]+/gi, "$1••••")
+  return s.replace(/([?&](?:s|k|key|secret|t|token)=)[^&]+/gi, "$1••••")
 }
 
 function routeLabel(route, strings) {
