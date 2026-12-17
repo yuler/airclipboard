@@ -19,6 +19,7 @@ BarWidget {
   readonly property bool popoutSwitchClosing: panelLoader.item ? panelLoader.item.popoutSwitchClosing === true : false
 
   function open() {
+    if (overlayLoader.item) overlayLoader.item.close()
     if (panelLoader.item) panelLoader.item.open()
   }
 
@@ -27,7 +28,28 @@ BarWidget {
   }
 
   function togglePanel() {
+    if (overlayLoader.item && overlayLoader.item.shown) overlayLoader.item.close()
     if (panelLoader.item) panelLoader.item.toggle()
+  }
+
+  function openOverlay() {
+    if (panelLoader.item) panelLoader.item.close()
+    if (overlayLoader.item) overlayLoader.item.open()
+  }
+
+  function closeOverlay() {
+    if (overlayLoader.item) overlayLoader.item.close()
+  }
+
+  function toggleOverlay() {
+    if (overlayLoader.item) {
+      if (overlayLoader.item.shown) {
+        overlayLoader.item.close()
+      } else {
+        if (panelLoader.item) panelLoader.item.close()
+        overlayLoader.item.open()
+      }
+    }
   }
 
   function closeForPopoutSwitch() {
@@ -45,10 +67,21 @@ BarWidget {
     if ("strings" in target) target.strings = strings
   }
 
+  function injectOverlay() {
+    var target = overlayLoader.item
+    if (!target) return
+    if ("bar" in target) target.bar = root.bar
+    if ("daemon" in target) target.daemon = daemonClient
+    if ("strings" in target) target.strings = strings
+  }
+
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  onBarChanged: injectPanel()
+  onBarChanged: {
+    injectPanel()
+    injectOverlay()
+  }
   onSettingsChanged: injectPanel()
 
   Commons.Translations {
@@ -74,6 +107,24 @@ BarWidget {
     }
   }
 
+  Connections {
+    target: panelLoader.item
+    ignoreUnknownSignals: true
+    function onOpenOverlayRequested() {
+      root.openOverlay()
+    }
+  }
+
+  Loader {
+    id: overlayLoader
+    active: true
+    source: Qt.resolvedUrl("HistoryOverlay.qml")
+    onLoaded: {
+      root.injectOverlay()
+      Qt.callLater(root.injectOverlay)
+    }
+  }
+
   IpcHandler {
     target: "airclipboard"
 
@@ -82,6 +133,9 @@ BarWidget {
     function show() { root.open() }
     function hide() { root.close() }
     function toggle() { root.togglePanel() }
+    function overlay() { root.toggleOverlay() }
+    function openOverlay() { root.openOverlay() }
+    function closeOverlay() { root.closeOverlay() }
     function push() { daemonClient.pushClipboard() }
     function pull() { daemonClient.pullClipboard() }
     function togglePause() { daemonClient.togglePause() }

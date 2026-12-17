@@ -29,7 +29,10 @@ Item {
   property string broadcastNotice: ""
   property string configError: ""
   property string configSavedNotice: ""
-  // Systemd & UFW firewall helpers (see SystemServiceHelper.qml)
+  // Systemd, UFW, and relay-probe helpers (see SystemServiceHelper.qml)
+  readonly property bool relayTesting: sysHelper.relayTesting
+  property alias relayTestMessage: sysHelper.relayTestMessage
+  readonly property bool relayTestOk: sysHelper.relayTestOk
   readonly property bool systemdEnabled: sysHelper.systemdEnabled
   readonly property bool systemdBusy: sysHelper.systemdBusy
   readonly property string systemdError: sysHelper.systemdError
@@ -326,6 +329,24 @@ Item {
     })
   }
 
+  function broadcastText(text, onDone) {
+    root.actionError = ""
+    root.broadcastNotice = ""
+    rpc("POST", "/push", { text: String(text || "") }, function(r) {
+      if (!r.ok) {
+        root.actionError = String(r.error || "broadcast failed")
+        if (typeof onDone === "function") onDone(false)
+      } else {
+        root.broadcastNotice = root.strings
+          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+          : ("Sent to " + root.activeGroupName)
+        broadcastNoticeTimer.restart()
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      }
+    })
+  }
+
   function pushClipboard() {
     root.broadcast()
   }
@@ -472,9 +493,25 @@ Item {
     })
   }
 
+  function joinGroup(uri, onDone) {
+    var trimmed = String(uri || "").trim()
+    if (!trimmed) return
+    root.actionError = ""
+    rpc("POST", "/groups", { uri: trimmed }, function(r) {
+      if (r.ok) {
+        root.pairingURI = ""
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      } else {
+        root.actionError = String(r.error || "join group failed")
+        if (typeof onDone === "function") onDone(false)
+      }
+    })
+  }
+
   function createGuest(mode) {
     root.guestError = ""
-    rpc("POST", "/guest", { mode: mode, ttl_seconds: 600 }, function(r) {
+    rpc("POST", "/guest", { mode: mode, ttl_seconds: 300 }, function(r) {
       if (r.ok) {
         root.refreshGuests()
       } else {
@@ -493,6 +530,8 @@ Item {
       }
     })
   }
+
+  function testRelay(url, token, onDone) { sysHelper.testRelay(url, token, onDone) }
 
   // Copy helper via daemon_bridge.py copy (never puts sensitive URIs in argv)
   Process {

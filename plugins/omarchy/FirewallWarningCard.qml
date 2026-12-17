@@ -4,8 +4,8 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Warning card shown when UFW is enabled on Linux and the active LAN Direct TCP port is not allowed.
-BorderSurface {
+// Flat left-accent warning banner shown when UFW blocks the active LAN Direct TCP port.
+Item {
   id: root
 
   property var daemon: null
@@ -19,10 +19,7 @@ BorderSurface {
 
   property bool copied: false
 
-  implicitHeight: fwCol.implicitHeight + Style.space(16)
-  color: Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.10)
-  borderSpec: Border.controlSpec("normal", root.urgent, root.urgent)
-  radius: Style.cornerRadius
+  implicitHeight: fwCol.implicitHeight + Style.space(12)
 
   function t(key) {
     return strings ? strings.t(key) : key
@@ -35,13 +32,28 @@ BorderSurface {
     onTriggered: root.copied = false
   }
 
+  Rectangle {
+    anchors.fill: parent
+    radius: Math.min(2, Style.cornerRadius)
+    color: Qt.rgba(root.urgent.r, root.urgent.g, root.urgent.b, 0.08)
+  }
+
+  Rectangle {
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    anchors.left: parent.left
+    width: 2
+    color: root.urgent
+  }
+
   Column {
     id: fwCol
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    anchors.margins: Style.space(8)
-    spacing: Style.space(6)
+    anchors.leftMargin: Style.space(10)
+    anchors.rightMargin: Style.space(8)
+    spacing: Style.space(5)
 
     RowLayout {
       width: parent.width
@@ -61,11 +73,11 @@ BorderSurface {
       IconButton {
         visible: root.dismissible
         iconName: "x"
-        iconSize: Style.space(12)
+        iconSize: Style.space(11)
         foreground: root.dim
         accent: root.urgent
         horizontalPadding: Style.space(4)
-        verticalPadding: Style.space(3)
+        verticalPadding: Style.space(2)
         onClicked: if (daemon) daemon.dismissFirewallWarning()
       }
     }
@@ -78,18 +90,8 @@ BorderSurface {
         : ("UFW is enabled and TCP port " + (daemon ? daemon.firewallBlockedPort : 47890) + " is not allowed.")
       color: root.dim
       font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
-      wrapMode: Text.WordWrap
-    }
-
-    Text {
-      width: parent.width
-      textFormat: Text.PlainText
-      text: daemon ? daemon.firewallCommand : ""
-      color: root.foreground
-      font.family: root.fontFamily
       font.pixelSize: Math.max(10, Style.font.caption - 1)
-      wrapMode: Text.WrapAnywhere
+      wrapMode: Text.WordWrap
     }
 
     Text {
@@ -99,7 +101,7 @@ BorderSurface {
       text: daemon ? daemon.firewallError : ""
       color: root.urgent
       font.family: root.fontFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Math.max(10, Style.font.caption - 1)
       wrapMode: Text.WordWrap
     }
 
@@ -115,9 +117,9 @@ BorderSurface {
         foreground: root.foreground
         accent: root.accent
         fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
-        verticalPadding: Style.space(4)
+        fontSize: Math.max(10, Style.font.caption - 1)
+        horizontalPadding: Style.space(6)
+        verticalPadding: Style.space(3)
         opacity: (daemon && daemon.firewallBusy) ? 0.55 : 1.0
         onClicked: if (daemon) daemon.allowFirewallPort()
       }
@@ -129,9 +131,9 @@ BorderSurface {
         foreground: root.foreground
         accent: root.accent
         fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
-        verticalPadding: Style.space(4)
+        fontSize: Math.max(10, Style.font.caption - 1)
+        horizontalPadding: Style.space(6)
+        verticalPadding: Style.space(3)
         onClicked: {
           if (daemon && daemon.firewallCommand) {
             daemon.copyText(daemon.firewallCommand)

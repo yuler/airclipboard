@@ -3,12 +3,15 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Helpers.js" as Helpers
 
+// Flat Pair / Invite QR view matching prototypes/04-omarchy-redesign/screens/04-pair-qr.js.
 Column {
   id: root
 
   property var daemon: null
   property var strings: null
+  property bool showHints: false
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
   property color urgent: Commons.Color.urgent
@@ -19,8 +22,9 @@ Column {
   property bool confirmingReset: false
 
   signal backRequested()
+  signal toggleHints()
 
-  spacing: Style.space(10)
+  spacing: Style.space(8)
 
   function t(key) {
     return strings ? strings.t(key) : key
@@ -28,6 +32,45 @@ Column {
 
   function alpha(c, a) {
     return Qt.rgba(c.r, c.g, c.b, a)
+  }
+
+  function copyUri() {
+    if (!daemon || !daemon.pairingURI) return
+    daemon.copyText(daemon.pairingURI)
+    root.copied = true
+    copiedTimer.restart()
+  }
+
+  function handleEscape() {
+    if (root.confirmingReset) {
+      root.confirmingReset = false
+      return true
+    }
+    return false
+  }
+
+  function handleKey(event) {
+    var shift = (event.modifiers & Qt.ShiftModifier) !== 0
+    var text = String(event.text || "")
+
+    if (root.confirmingReset) {
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        root.confirmingReset = false
+        if (daemon) daemon.resetKey()
+        return true
+      }
+      return false
+    }
+
+    if (text === "c") {
+      root.copyUri()
+      return true
+    }
+    if (shift && (event.key === Qt.Key_R || text === "R")) {
+      if (daemon && daemon.pairingURI !== "") root.confirmingReset = true
+      return true
+    }
+    return false
   }
 
   onVisibleChanged: {
@@ -44,208 +87,335 @@ Column {
     onTriggered: root.copied = false
   }
 
-  // Header row
+  // ---------- Single-row flat header ----------
   RowLayout {
     width: parent.width
-    spacing: Style.space(8)
+    spacing: Style.space(6)
 
-    Text {
-      Layout.fillWidth: true
-      textFormat: Text.PlainText
-      text: root.t("pair.title")
-      color: root.foreground
-      font.family: root.fontFamily
-      font.pixelSize: Style.font.body
-      font.bold: true
+    Item {
+      implicitWidth: backRow.implicitWidth + Style.space(6)
+      implicitHeight: Style.space(24)
+
+      Rectangle {
+        anchors.fill: parent
+        radius: Math.min(2, Style.cornerRadius)
+        color: backMouse.containsMouse ? root.alpha(root.foreground, 0.08) : "transparent"
+      }
+
+      Row {
+        id: backRow
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: Style.space(2)
+        spacing: Style.space(6)
+
+        SvgIcon {
+          anchors.verticalCenter: parent.verticalCenter
+          name: "arrow-left"
+          size: Style.space(12)
+          color: backMouse.containsMouse ? root.foreground : root.dim
+        }
+
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: strings
+            ? strings.t("pair.inviteTo", "Invite to %1").arg(daemon ? daemon.activeGroupName : "Personal")
+            : ("Invite to " + (daemon ? daemon.activeGroupName : "Personal"))
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: true
+        }
+      }
+
+      HotkeyBadge {
+        label: "Esc"
+        shown: root.showHints
+        mode: "corner"
+        accent: root.accent
+        fontFamily: root.fontFamily
+      }
+
+      MouseArea {
+        id: backMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.backRequested()
+      }
     }
 
-    IconButton {
-      iconName: "arrow-left"
-      iconSize: Style.space(12)
-      text: root.t("action.back")
-      foreground: root.dim
-      accent: root.accent
-      fontFamily: root.fontFamily
-      fontSize: Style.font.caption
-      horizontalPadding: Style.space(6)
-      verticalPadding: Style.space(3)
-      onClicked: root.backRequested()
+    Item { Layout.fillWidth: true }
+
+    Row {
+      spacing: Style.space(4)
+
+      SvgIcon {
+        anchors.verticalCenter: parent.verticalCenter
+        name: "shield"
+        size: Style.space(11)
+        color: root.accent
+      }
+
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: "AES-256-GCM"
+        color: root.accent
+        font.family: root.fontFamily
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+      }
     }
   }
 
-  // Loaded pairing URI + QR
+  PanelSeparator {
+    width: parent.width
+    foreground: root.foreground
+  }
+
+  // ---------- Loaded QR + masked URI row ----------
   Column {
     visible: daemon !== null && daemon.pairingURI !== ""
     width: parent.width
-    spacing: Style.space(10)
+    spacing: Style.space(8)
 
     Item {
       width: parent.width
-      height: qr.height
+      height: qr.height + Style.space(4)
 
       QRCodeView {
         id: qr
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.centerIn: parent
         value: daemon ? daemon.pairingURI : ""
-        qrSize: Style.space(216)
+        qrSize: Style.space(184)
       }
     }
 
-    BorderSurface {
+    Column {
       width: parent.width
-      implicitHeight: uriPreview.implicitHeight + Style.space(12)
-      color: root.alpha(root.foreground, 0.05)
-      borderSpec: Border.controlSpec("normal", root.foreground, root.accent)
-      radius: Style.cornerRadius
+      spacing: Style.space(2)
 
       Text {
-        id: uriPreview
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Style.space(6)
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
-        text: daemon ? daemon.pairingURI : ""
-        color: root.dim
+        text: root.t("pair.scanSubtitle")
+        color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
-        maximumLineCount: 2
-        wrapMode: Text.WrapAnywhere
-        elide: Text.ElideMiddle
       }
-    }
-
-    // Master Secret warning card
-    BorderSurface {
-      width: parent.width
-      implicitHeight: warnText.implicitHeight + Style.space(14)
-      color: root.alpha(root.accent, 0.12)
-      borderSpec: Border.controlSpec("normal", root.accent, root.accent)
-      radius: Style.cornerRadius
 
       Text {
-        id: warnText
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Style.space(7)
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText
-        text: root.t("pair.secretWarning")
-        color: root.accent
+        text: root.t("pair.secretSubtitle")
+        color: root.urgent
+        opacity: 0.88
         font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
         wrapMode: Text.WordWrap
       }
     }
 
-    // Reset confirmation box
-    BorderSurface {
-      visible: root.confirmingReset
+    // Hoverable single-line URI + Copy URI [c]
+    Item {
       width: parent.width
-      implicitHeight: resetCol.implicitHeight + Style.space(16)
-      color: root.alpha(root.urgent, 0.12)
-      borderSpec: Border.controlSpec("normal", root.urgent, root.urgent)
-      radius: Style.cornerRadius
+      implicitHeight: uriRow.implicitHeight + Style.space(12)
 
-      Column {
-        id: resetCol
+      Rectangle {
+        anchors.fill: parent
+        radius: Math.min(2, Style.cornerRadius)
+        color: uriMouse.containsMouse
+          ? root.alpha(root.foreground, 0.10)
+          : root.alpha(root.foreground, 0.05)
+      }
+
+      RowLayout {
+        id: uriRow
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.margins: Style.space(8)
-        spacing: Style.space(6)
+        anchors.leftMargin: Style.space(8)
+        anchors.rightMargin: Style.space(8)
+        spacing: Style.space(8)
 
         Text {
-          width: parent.width
+          Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: root.t("pair.resetConfirmTitle")
-          color: root.urgent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: true
-        }
-
-        Text {
-          width: parent.width
-          textFormat: Text.PlainText
-          text: root.t("pair.resetConfirmBody")
+          text: daemon ? Helpers.maskPairingUri(daemon.pairingURI) : ""
           color: root.dim
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
+          font.pixelSize: Math.max(10, Style.font.caption - 1)
+          elide: Text.ElideRight
         }
 
-        RowLayout {
-          width: parent.width
-          spacing: Style.space(8)
+        Row {
+          spacing: Style.space(4)
 
-          Button {
-            Layout.fillWidth: true
-            text: root.t("action.cancel")
-            bordered: true
-            foreground: root.foreground
-            accent: root.accent
-            fontFamily: root.fontFamily
-            fontSize: Style.font.caption
-            onClicked: root.confirmingReset = false
+          SvgIcon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: "copy"
+            size: Style.space(11)
+            color: root.accent
           }
 
-          Button {
-            Layout.fillWidth: true
-            text: root.t("pair.resetKey")
-            bordered: true
-            selected: true
-            foreground: root.urgent
-            accent: root.urgent
-            fontFamily: root.fontFamily
-            fontSize: Style.font.caption
-            onClicked: {
-              root.confirmingReset = false
-              if (daemon) daemon.resetKey()
-            }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: root.copied ? root.t("action.copied") : root.t("pair.copyUriShort")
+            color: root.accent
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(10, Style.font.caption - 1)
+            font.bold: true
+          }
+        }
+      }
+
+      HotkeyBadge {
+        label: "c"
+        shown: root.showHints
+        mode: "row"
+        accent: root.accent
+        fontFamily: root.fontFamily
+      }
+
+      MouseArea {
+        id: uriMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.copyUri()
+      }
+    }
+
+    PanelSeparator {
+      width: parent.width
+      foreground: root.foreground
+    }
+
+    // Inline reset confirmation
+    Column {
+      visible: root.confirmingReset
+      width: parent.width
+      spacing: Style.space(6)
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: root.t("pair.resetConfirmTitle") + " — " + root.t("pair.resetConfirmBody")
+        color: root.urgent
+        font.family: root.fontFamily
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+        wrapMode: Text.WordWrap
+      }
+
+      RowLayout {
+        width: parent.width
+        spacing: Style.space(6)
+
+        Button {
+          Layout.fillWidth: true
+          text: root.t("action.cancel")
+          bordered: true
+          foreground: root.foreground
+          accent: root.accent
+          fontFamily: root.fontFamily
+          fontSize: Style.font.caption
+          onClicked: root.confirmingReset = false
+        }
+
+        Button {
+          Layout.fillWidth: true
+          text: root.t("pair.resetKey")
+          bordered: true
+          selected: true
+          foreground: root.urgent
+          accent: root.urgent
+          fontFamily: root.fontFamily
+          fontSize: Style.font.caption
+          onClicked: {
+            root.confirmingReset = false
+            if (daemon) daemon.resetKey()
           }
         }
       }
     }
 
-    // Normal action buttons
+    // Footer: Reset Key [Shift+R] + ?
     RowLayout {
       visible: !root.confirmingReset
       width: parent.width
       spacing: Style.space(8)
 
-      Button {
-        Layout.fillWidth: true
-        text: root.copied ? root.t("action.copied") : root.t("pair.copyUri")
-        bordered: true
-        selected: root.copied
-        foreground: root.foreground
-        accent: root.accent
-        fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        onClicked: {
-          if (daemon && daemon.pairingURI) {
-            daemon.copyText(daemon.pairingURI)
-            root.copied = true
-            copiedTimer.restart()
+      Item {
+        implicitWidth: resetRow.implicitWidth + Style.space(8)
+        implicitHeight: resetRow.implicitHeight + Style.space(6)
+
+        Row {
+          id: resetRow
+          anchors.centerIn: parent
+          spacing: Style.space(4)
+
+          SvgIcon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: "refresh"
+            size: Style.space(11)
+            color: root.urgent
           }
+
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: root.t("pair.resetKeyEllipsis")
+            color: root.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(10, Style.font.caption - 1)
+          }
+        }
+
+        HotkeyBadge {
+          label: "Shift+R"
+          shown: root.showHints
+          mode: "above"
+          accent: root.accent
+          fontFamily: root.fontFamily
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.confirmingReset = true
         }
       }
 
-      Button {
-        Layout.fillWidth: true
-        text: root.t("pair.resetKey")
-        bordered: true
-        foreground: root.urgent
-        accent: root.urgent
-        fontFamily: root.fontFamily
-        fontSize: Style.font.caption
-        onClicked: root.confirmingReset = true
+      Item { Layout.fillWidth: true }
+
+      HelpTrigger {
+        active: root.showHints
+        foreground: root.foreground
+        accent: root.accent
+        dim: root.dim
+        onToggled: root.toggleHints()
       }
+    }
+
+    HotkeyTipBar {
+      width: parent.width
+      shown: root.showHints
+      foreground: root.foreground
+      accent: root.accent
+      dim: root.dim
+      fontFamily: root.fontFamily
+      hideLabel: root.t("hint.hide")
+      leftItems: [
+        { key: "Tab", text: root.t("hint.nextPanel") }
+      ]
     }
   }
 
-  // Error or loading state
+  // ---------- Loading or error state ----------
   Column {
     visible: !daemon || daemon.pairingURI === ""
     width: parent.width
