@@ -127,7 +127,8 @@ row_next_ver() {
 }
 
 cycle_mode() {
-  local idx="$1" delta="$2" cur="${ROW_MODE[$idx]}" pos=0
+  local idx="$1" delta="$2"
+  local cur="${ROW_MODE[$idx]}" pos=0
   case "$cur" in
     patch) pos=0 ;;
     minor) pos=1 ;;
@@ -152,7 +153,7 @@ run_release_table() {
     if ((rendered)); then
       printf '\033[%dA' "$table_lines" >&2
     fi
-    printf '\033[2K  \033[1;38;5;99m%-10s %-16s %-18s %s\033[0m\n' "LINE" "CURRENT" "NEXT" "BUMP" >&2
+    printf '\033[2K      \033[1;38;5;99m%-10s %-16s %-18s %s\033[0m\n' "LINE" "CURRENT" "NEXT" "BUMP" >&2
     for ((i = 0; i < count; i++)); do
       local line="${RELEASE_LINES[$i]}"
       local cur="${PREV_TAGS[$i]:-none}"
@@ -170,7 +171,7 @@ run_release_table() {
       elif ((i == cursor)); then
         color=$'\033[38;5;63m'
       fi
-      printf '\033[2K%s%s%s %-7s %-16s %-18s %s%s\n' "$ptr" "$color" "$box" "$line" "$cur" "$next" "$mode_lbl" "$reset" >&2
+      printf '\033[2K%s%s%s %-10s %-16s %-18s %s%s\n' "$ptr" "$color" "$box" "$line" "$cur" "$next" "$mode_lbl" "$reset" >&2
     done
     if [[ -n "$status_msg" ]]; then
       printf '\033[2K\033[38;5;203m  %s\033[0m\n' "$status_msg" >&2
@@ -183,6 +184,7 @@ run_release_table() {
   }
 
   local restore_cursor='printf "\033[?25h" >&2'
+  trap "$restore_cursor" EXIT
   trap "$restore_cursor; exit 130" INT TERM
   printf '\033[?25l' >&2
   draw_table
