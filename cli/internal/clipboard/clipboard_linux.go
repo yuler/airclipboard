@@ -5,6 +5,7 @@ package clipboard
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -55,8 +56,15 @@ func wlPasteTypes(wlPastePath string) (string, error) {
 	return string(out), nil
 }
 
+// waylandUsable reports whether wl-clipboard tools should be tried first.
+// wl-paste/wl-copy are commonly installed on X11 desktops too, where they
+// cannot connect to a compositor; in that case fall back to X11 tools.
+func waylandUsable() bool {
+	return os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
 func (s *systemProvider) Read() (string, error) {
-	if path, err := exec.LookPath("wl-paste"); err == nil {
+	if path, err := exec.LookPath("wl-paste"); err == nil && waylandUsable() {
 		typesOut, err := wlPasteTypes(path)
 		if err != nil {
 			// Empty clipboard or no selection owner.
@@ -74,6 +82,18 @@ func (s *systemProvider) Read() (string, error) {
 		return "", nil
 	}
 	if path, err := exec.LookPath("xclip"); err == nil {
+		if targets, err := exec.Command(path, "-selection", "clipboard", "-t", "TARGETS", "-o").Output(); err == nil {
+			textMime := matchPreferredMime(string(targets), preferredTextMimes)
+			if textMime == "" {
+				// Clipboard holds non-text data (e.g. an image); do not dump raw binary as text.
+				return "", nil
+			}
+			out, err := exec.Command(path, "-selection", "clipboard", "-t", textMime, "-o").Output()
+			if err == nil {
+				return string(out), nil
+			}
+			return "", nil
+		}
 		out, err := exec.Command(path, "-o", "-selection", "clipboard").Output()
 		if err == nil {
 			return string(out), nil
@@ -89,7 +109,7 @@ func (s *systemProvider) Read() (string, error) {
 }
 
 func (s *systemProvider) Write(text string) error {
-	if path, err := exec.LookPath("wl-copy"); err == nil {
+	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
 		cmd := exec.Command(path)
 		cmd.Stdin = bytes.NewBufferString(text)
 		return cmd.Run()
@@ -108,7 +128,7 @@ func (s *systemProvider) Write(text string) error {
 }
 
 func (s *systemProvider) ReadImage() ([]byte, string, error) {
-	if path, err := exec.LookPath("wl-paste"); err == nil {
+	if path, err := exec.LookPath("wl-paste"); err == nil && waylandUsable() {
 		typesOut, err := wlPasteTypes(path)
 		if err == nil {
 			imgMime := matchPreferredMime(typesOut, preferredImageMimes)
@@ -122,7 +142,21 @@ func (s *systemProvider) ReadImage() ([]byte, string, error) {
 		return nil, "", errors.New("no image in clipboard")
 	}
 	if path, err := exec.LookPath("xclip"); err == nil {
-		for _, mime := range []string{"image/png", "image/jpeg"} {
+		available := preferredImageMimes
+		if targets, err := exec.Command(path, "-selection", "clipboard", "-t", "TARGETS", "-o").Output(); err == nil {
+			// xclip silently falls back to another target when the requested
+			// type is unavailable, so only request image types actually offered.
+			available = nil
+			for _, mime := range preferredImageMimes {
+				if matchPreferredMime(string(targets), []string{mime}) != "" {
+					available = append(available, mime)
+				}
+			}
+			if len(available) == 0 {
+				return nil, "", errors.New("no image in clipboard")
+			}
+		}
+		for _, mime := range available {
 			out, err := exec.Command(path, "-selection", "clipboard", "-t", mime, "-o").Output()
 			if err == nil && len(out) > 0 {
 				return out, mime, nil
@@ -137,7 +171,7 @@ func (s *systemProvider) WriteImage(data []byte, mime string) error {
 	if normMime == "" {
 		normMime = "image/png"
 	}
-	if path, err := exec.LookPath("wl-copy"); err == nil {
+	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
 		cmd := exec.Command(path, "--type", normMime)
 		cmd.Stdin = bytes.NewReader(normData)
 		return cmd.Run()
