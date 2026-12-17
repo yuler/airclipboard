@@ -87,10 +87,11 @@ type Event struct {
 }
 
 type Daemon struct {
-	clip       clipboard.Provider
-	socketPath string
-	configPath string
-	inboxDir   string
+	clip          clipboard.Provider
+	socketPath    string
+	configPath    string
+	inboxDir      string
+	mediaCacheDir string
 
 	connected atomic.Bool
 	paused    atomic.Bool
@@ -103,6 +104,7 @@ type Daemon struct {
 	client           *transport.Client
 	seenIDs          map[string]time.Time
 	lastClipHash     string
+	lastImageHashes  [2]string
 	latestEnvelope   *crypto.WireEnvelope
 	historyEnvelopes []crypto.WireEnvelope
 	deletedIDs       map[string]struct{}
@@ -183,7 +185,11 @@ func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
 	d.lastRoute = ""
 	d.directError = ""
 	d.peers = make(map[string]PeerInfo)
+	for _, item := range d.recent {
+		d.removeMediaCacheFileLocked(item.SavedPath)
+	}
 	d.recent = nil
+	d.lastImageHashes = [2]string{}
 	d.cancelAllGuestsLocked()
 	return nil
 }
@@ -383,7 +389,7 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	autoWrite := cfg.ShouldAutoWriteClipboard()
 
 	if kind == crypto.KindImage || kind == crypto.KindFile {
-		savedPath, byteSize, err := d.applyIncomingMedia(payload, env.ID, autoWrite)
+		savedPath, byteSize, width, height, err := d.applyIncomingMedia(payload, env.ID, autoWrite)
 		if err != nil {
 			return err
 		}
@@ -406,8 +412,8 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 			Mime:      payload.Mime,
 			Filename:  payload.Filename,
 			ByteSize:  byteSize,
-			Width:     payload.Width,
-			Height:    payload.Height,
+			Width:     width,
+			Height:    height,
 			SavedPath: savedPath,
 			Sender:    payload.Sender,
 			Direction: "received",
@@ -548,7 +554,7 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 	nowUnix := time.Now().UTC().Unix()
 	kind := payload.EffectiveKind()
 	if kind == crypto.KindImage || kind == crypto.KindFile {
-		savedPath, byteSize, err := d.applyIncomingMedia(payload, env.ID, true)
+		savedPath, byteSize, width, height, err := d.applyIncomingMedia(payload, env.ID, true)
 		if err != nil {
 			return nil, route, err
 		}
@@ -562,8 +568,8 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 			Mime:      payload.Mime,
 			Filename:  payload.Filename,
 			ByteSize:  byteSize,
-			Width:     payload.Width,
-			Height:    payload.Height,
+			Width:     width,
+			Height:    height,
 			SavedPath: savedPath,
 			Sender:    payload.Sender,
 			Direction: "received",
@@ -703,6 +709,12 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 		d.mu.Lock()
 		d.lastClipHash = clipboard.HashText(initial)
 		d.mu.Unlock()
+	} else if imgClip, ok := d.clip.(clipboard.ImageProvider); ok {
+		if raw, mime, err := imgClip.ReadImage(); err == nil && len(raw) > 0 {
+			d.mu.Lock()
+			d.recordLastImageHashLocked(raw, mime)
+			d.mu.Unlock()
+		}
 	}
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
@@ -727,11 +739,36 @@ func (d *Daemon) watchClipboard(ctx context.Context) {
 						lastSkippedHash = ""
 						d.emit(Event{Type: "payload_skipped", Reason: "concealed"})
 					}
+					continue
 				}
-				continue
 			}
 			lastWasConcealed = false
 			if text == "" {
+				if imgClip, ok := d.clip.(clipboard.ImageProvider); ok {
+					if raw, mime, imgErr := imgClip.ReadImage(); imgErr == nil && len(raw) > 0 {
+						imgHash := clipboard.HashBytes(raw)
+						d.mu.Lock()
+						sameImg := d.isLastImageHashLocked(imgHash)
+						d.mu.Unlock()
+						if sameImg {
+							continue
+						}
+						prepared, outMime, w, h, prepErr := PrepareImageForSend(raw, mime)
+						if prepErr != nil {
+							if errors.Is(prepErr, errImageTooLarge) && imgHash != lastSkippedHash {
+								lastSkippedHash = imgHash
+								d.emit(Event{Type: "payload_skipped", Reason: "too_large", Size: len(raw)})
+							}
+							continue
+						}
+						lastSkippedHash = ""
+						d.mu.Lock()
+						d.recordLastImageHashLocked(raw, mime)
+						d.mu.Unlock()
+						_, _ = d.PushImage(ctx, prepared, outMime, "", w, h)
+						continue
+					}
+				}
 				lastSkippedHash = ""
 				continue
 			}
@@ -906,6 +943,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.syncMu.Lock()
 	d.stopSyncLoopsLocked()
 	d.syncMu.Unlock()
+	d.mu.Lock()
+	for _, item := range d.recent {
+		d.removeMediaCacheFileLocked(item.SavedPath)
+	}
+	d.mu.Unlock()
 	if sockSrv != nil {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

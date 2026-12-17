@@ -103,6 +103,10 @@
   "overlay.rebroadcast": "重新广播",
   "overlay.broadcasted": "已广播",
 
+  "media.image": "图片",
+  "media.file": "文件",
+  "media.previewUnavailable": "图片预览不可用",
+
   "hint.nextPanel": "切面板",
   "hint.close": "关闭",
   "hint.hide": "隐藏",

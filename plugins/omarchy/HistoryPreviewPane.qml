@@ -81,11 +81,16 @@ Item {
         textFormat: Text.PlainText
         text: {
           if (!root.currentItem) return ""
+          var parts = []
           var rel = daemon
             ? Helpers.formatRelativeSeconds(root.currentItem.ts, daemon.nowSec, strings || { t: function(k) { return k } })
             : ""
-          var sz = Helpers.formatBytes(root.currentItem.text || "")
-          return rel ? (rel + " · " + sz) : sz
+          if (rel) parts.push(rel)
+          var dims = Helpers.itemDimensionsLabel(root.currentItem)
+          if (dims) parts.push(dims)
+          var sz = Helpers.itemSizeLabel(root.currentItem)
+          if (sz) parts.push(sz)
+          return parts.join(" · ")
         }
         color: root.dim
         font.family: root.fontFamily
@@ -93,7 +98,7 @@ Item {
       }
     }
 
-    // Full-text preview box
+    // Full preview box (image or text)
     Rectangle {
       Layout.fillWidth: true
       Layout.fillHeight: true
@@ -103,7 +108,50 @@ Item {
       radius: Math.min(2, Style.cornerRadius)
       clip: true
 
+      readonly property bool showingImage: Helpers.isImageItem(root.currentItem)
+      readonly property string previewImageUrl: Helpers.itemImageUrl(root.currentItem)
+
+      Item {
+        visible: parent.showingImage
+        anchors.fill: parent
+        anchors.margins: Style.space(8)
+
+        Image {
+          id: previewImage
+          anchors.fill: parent
+          source: parent.parent.previewImageUrl
+          fillMode: Image.PreserveAspectFit
+          asynchronous: true
+          cache: false
+          smooth: true
+          visible: status === Image.Ready
+        }
+
+        Column {
+          visible: previewImage.status !== Image.Ready
+          anchors.centerIn: parent
+          spacing: Style.space(6)
+
+          SvgIcon {
+            anchors.horizontalCenter: parent.horizontalCenter
+            name: "image"
+            size: Style.space(24)
+            color: root.dim
+          }
+
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
+            text: root.t("media.previewUnavailable")
+            color: root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+        }
+      }
+
       Flickable {
+        visible: !parent.showingImage
         anchors.fill: parent
         anchors.margins: Style.space(10)
         contentWidth: width
@@ -116,7 +164,15 @@ Item {
           id: previewText
           width: parent.width
           textFormat: Text.PlainText
-          text: root.currentItem ? String(root.currentItem.text || "") : ""
+          text: {
+            if (!root.currentItem) return ""
+            if (Helpers.isFileItem(root.currentItem)) {
+              var fname = String(root.currentItem.filename || root.t("media.file"))
+              var sp = String(root.currentItem.saved_path || "")
+              return sp ? (fname + "\n" + sp) : fname
+            }
+            return String(root.currentItem.text || "")
+          }
           color: root.foreground
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

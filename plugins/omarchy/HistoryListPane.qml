@@ -64,6 +64,8 @@ Item {
       required property int index
       readonly property bool isSel: index === root.selectedIndex
       readonly property bool isSent: String(modelData.direction || "") === "sent"
+      readonly property bool isImage: Helpers.isImageItem(modelData)
+      readonly property string imageUrl: Helpers.itemImageUrl(modelData)
 
       width: listView.width
       height: Style.space(34)
@@ -87,10 +89,42 @@ Item {
           color: rowItem.isSent ? root.dim : root.accent
         }
 
+        Rectangle {
+          visible: rowItem.isImage
+          Layout.preferredWidth: Style.space(22)
+          Layout.preferredHeight: Style.space(22)
+          radius: Math.min(2, Style.cornerRadius)
+          color: root.alpha(root.foreground, 0.08)
+          border.width: 1
+          border.color: root.alpha(root.foreground, 0.14)
+          clip: true
+
+          Image {
+            id: listThumb
+            anchors.fill: parent
+            source: rowItem.imageUrl
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+            smooth: true
+            sourceSize.width: 48
+            sourceSize.height: 48
+            visible: status === Image.Ready
+          }
+
+          SvgIcon {
+            anchors.centerIn: parent
+            visible: listThumb.status !== Image.Ready
+            name: "image"
+            size: Style.space(11)
+            color: root.dim
+          }
+        }
+
         Text {
           Layout.fillWidth: true
           textFormat: Text.PlainText
-          text: Helpers.singleLinePreview(modelData.text, 80)
+          text: Helpers.itemSummaryLabel(modelData, 80, strings)
           color: root.foreground
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption

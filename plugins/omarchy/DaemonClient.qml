@@ -366,6 +366,24 @@ Item {
     })
   }
 
+  function rebroadcastRecent(id, onDone) {
+    root.actionError = ""
+    root.broadcastNotice = ""
+    rpc("POST", "/recent/" + encodeURIComponent(String(id)) + "/rebroadcast", null, function(r) {
+      if (!r.ok) {
+        root.actionError = String(r.error || "rebroadcast failed")
+        if (typeof onDone === "function") onDone(false)
+      } else {
+        root.broadcastNotice = root.strings
+          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+          : ("Sent to " + root.activeGroupName)
+        broadcastNoticeTimer.restart()
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      }
+    })
+  }
+
   function deleteRecent(id) {
     root.actionError = ""
     rpc("DELETE", "/recent/" + encodeURIComponent(String(id)), null, function(r) {

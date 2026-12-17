@@ -3,6 +3,9 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,6 +37,7 @@ func newTestDaemonForMedia(t *testing.T, relayURL string) (*Daemon, *clipboard.M
 		t.Fatalf("daemon.New: %v", err)
 	}
 	d.SetInboxDir(t.TempDir())
+	d.SetMediaCacheDir(t.TempDir())
 	chID, encKey, err := cfg.DerivedKeys()
 	if err != nil {
 		t.Fatalf("derived keys: %v", err)
@@ -130,5 +134,149 @@ func TestPushFileRoundTrip(t *testing.T) {
 	recent := d.Recent()
 	if len(recent) != 1 || recent[0].Kind != crypto.KindFile || recent[0].Filename != "report.txt" {
 		t.Fatalf("unexpected recent item after PushFile: %+v", recent)
+	}
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8((x*7 + y*13) & 0xff),
+				G: uint8((x*17 + y*3) & 0xff),
+				B: uint8((x*5 + y*19) & 0xff),
+				A: 255,
+			})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestWriteRecentAndRebroadcastAndDeleteImageCache(t *testing.T) {
+	var pushed int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pushed++
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	d, clip, chID, encKey := newTestDaemonForMedia(t, srv.URL)
+	imgBytes := makeTestPNG(t, 16, 12)
+
+	env, err := crypto.EncryptMediaEnvelope(encKey, chID, "ios-1", "iPhone 16", crypto.KindImage, "image/png", "photo.png", imgBytes, 0, 0)
+	if err != nil {
+		t.Fatalf("encrypt image: %v", err)
+	}
+	if err := d.handleIncoming(encKey, chID, env, "direct"); err != nil {
+		t.Fatalf("handleIncoming: %v", err)
+	}
+
+	recent := d.Recent()
+	if len(recent) != 1 {
+		t.Fatalf("expected 1 recent item, got %d", len(recent))
+	}
+	cachePath := recent[0].SavedPath
+	if cachePath == "" {
+		t.Fatal("expected cached image SavedPath to be set")
+	}
+	if recent[0].Width != 16 || recent[0].Height != 12 {
+		t.Fatalf("expected auto-detected dimensions 16x12, got %dx%d", recent[0].Width, recent[0].Height)
+	}
+
+	// Overwrite clipboard with something else, then WriteRecent should restore the image.
+	if err := clip.WriteImage([]byte("other"), "image/png"); err != nil {
+		t.Fatalf("overwrite clipboard: %v", err)
+	}
+	if err := d.WriteRecent(recent[0].ID); err != nil {
+		t.Fatalf("WriteRecent image: %v", err)
+	}
+	got, gotMime, err := clip.ReadImage()
+	if err != nil || !bytes.Equal(got, imgBytes) || gotMime != "image/png" {
+		t.Fatalf("WriteRecent did not restore image: err=%v mime=%s len=%d", err, gotMime, len(got))
+	}
+
+	// RebroadcastRecent should push the image again.
+	if _, err := d.RebroadcastRecent(context.Background(), recent[0].ID); err != nil {
+		t.Fatalf("RebroadcastRecent image: %v", err)
+	}
+	if pushed == 0 {
+		t.Fatal("expected RebroadcastRecent to push to relay")
+	}
+
+	// DeleteRecent should remove the cached preview file.
+	if err := d.DeleteRecent(context.Background(), recent[0].ID); err != nil {
+		t.Fatalf("DeleteRecent: %v", err)
+	}
+	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
+		t.Fatalf("expected cache file %s to be removed on delete, err=%v", cachePath, err)
+	}
+}
+
+func TestPushClipboardImageFallback(t *testing.T) {
+	var pushed int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pushed++
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	d, clip, _, _ := newTestDaemonForMedia(t, srv.URL)
+	imgBytes := makeTestPNG(t, 20, 10)
+	if err := clip.WriteImage(imgBytes, "image/png"); err != nil {
+		t.Fatalf("WriteImage: %v", err)
+	}
+	res, err := d.PushClipboard(context.Background())
+	if err != nil {
+		t.Fatalf("PushClipboard: %v", err)
+	}
+	if !res.RelayOK || pushed != 1 {
+		t.Fatalf("expected relay push, got res=%+v pushed=%d", res, pushed)
+	}
+	recent := d.Recent()
+	if len(recent) != 1 || recent[0].Kind != crypto.KindImage || recent[0].Width != 20 || recent[0].Height != 10 {
+		t.Fatalf("unexpected recent after PushClipboard image: %+v", recent)
+	}
+}
+
+func TestPrepareImageForSendCompressesOversizedPNG(t *testing.T) {
+	// Generate a noisy PNG that exceeds the 3 MiB target.
+	img := image.NewRGBA(image.Rect(0, 0, 1400, 1400))
+	var x uint32 = 0x12345678
+	for i := 0; i < len(img.Pix); i += 4 {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		img.Pix[i] = byte(x)
+		img.Pix[i+1] = byte(x >> 8)
+		img.Pix[i+2] = byte(x >> 16)
+		img.Pix[i+3] = 255
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode large png: %v", err)
+	}
+	if pngBuf.Len() <= targetImageBytes {
+		t.Fatalf("expected generated PNG > %d bytes, got %d", targetImageBytes, pngBuf.Len())
+	}
+
+	out, mime, w, h, err := PrepareImageForSend(pngBuf.Bytes(), "image/png")
+	if err != nil {
+		t.Fatalf("PrepareImageForSend: %v", err)
+	}
+	if mime != "image/jpeg" {
+		t.Fatalf("expected compressed mime image/jpeg, got %q", mime)
+	}
+	if len(out) > crypto.MaxMediaBytes {
+		t.Fatalf("expected compressed size <= %d, got %d", crypto.MaxMediaBytes, len(out))
+	}
+	if w != 1400 || h != 1400 {
+		t.Fatalf("expected 1400x1400, got %dx%d", w, h)
 	}
 }

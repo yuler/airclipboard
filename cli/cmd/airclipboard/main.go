@@ -190,14 +190,31 @@ func main() {
 					}
 					text = string(b)
 				} else {
-					text, err = clipboard.NewSystemProvider().Read()
+					clip := clipboard.NewSystemProvider()
+					text, err = clip.Read()
 					if err != nil {
 						return err
 					}
+					if text == "" {
+						if imgClip, ok := clip.(clipboard.ImageProvider); ok {
+							if raw, mime, imgErr := imgClip.ReadImage(); imgErr == nil && len(raw) > 0 {
+								prepared, outMime, w, h, prepErr := daemon.PrepareImageForSend(raw, mime)
+								if prepErr != nil {
+									return prepErr
+								}
+								env, err = crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, crypto.KindImage, outMime, "", prepared, w, h)
+								if err != nil {
+									return err
+								}
+							}
+						}
+					}
 				}
-				env, err = crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
-				if err != nil {
-					return err
+				if env.ID == "" {
+					env, err = crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
+					if err != nil {
+						return err
+					}
 				}
 			}
 			client := transport.NewClient(cfg.RelayURL, cfg.RelayToken, cfg.DirectEndpoints)
@@ -241,6 +258,24 @@ func main() {
 			payload, err := crypto.DecryptEnvelope(encKey, chID, *env)
 			if err != nil {
 				return err
+			}
+			if payload.EffectiveKind() == crypto.KindImage {
+				raw, err := payload.DecodeMediaData()
+				if err != nil {
+					return err
+				}
+				if pullWrite {
+					clip := clipboard.NewSystemProvider()
+					imgClip, ok := clip.(clipboard.ImageProvider)
+					if !ok {
+						return errors.New("image clipboard is not supported on this platform")
+					}
+					if err := imgClip.WriteImage(raw, payload.Mime); err != nil {
+						return err
+					}
+				}
+				fmt.Printf("Image (%s, %d bytes)\n", payload.Mime, len(raw))
+				return nil
 			}
 			if pullWrite {
 				if err := clipboard.NewSystemProvider().Write(payload.Text); err != nil {
