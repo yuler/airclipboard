@@ -29,6 +29,10 @@ const (
 // Version is reported as daemon_version in GET /status; override at build time via -ldflags.
 var Version = "dev"
 
+// Channel records which release line built this binary ("cli", "desktop", or "dev");
+// override at build time via -ldflags.
+var Channel = "dev"
+
 var ErrNotPaired = errors.New("device is not paired")
 
 type PeerInfo struct {

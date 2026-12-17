@@ -9,7 +9,7 @@ permissions:
   actions: write # gh workflow run pages.yml
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-desktop-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -51,8 +51,7 @@ jobs:
           v=${TAG#desktop-v}
           # RELEASE_NOTES.md (from macos-appcast.sh) is the same text the appcast embeds.
           gh release create "$TAG" --verify-tag --latest --title "AirClipboard Desktop $v" --notes-file RELEASE_NOTES.md \
-            "AirClipboard-$v.dmg" "airclipboard-$v-linux-amd64" "airclipboard-$v-linux-arm64" SHA256SUMS \
-            appcast.xml *.delta
+            "AirClipboard-$v.dmg" SHA256SUMS appcast.xml *.delta
       - name: Publish latest.json
         env:
           GH_TOKEN: ${{ github.token }}

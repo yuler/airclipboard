@@ -1,10 +1,13 @@
 #!/bin/sh
 # AirClipboard installer.
 #   curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
-# macOS: installs AirClipboard.app into /Applications and links the bundled airclipboard CLI.
-# Linux: installs the airclipboard CLI.
+#   curl -fsSL https://airclipboard.yuler.dev/install.sh | sh -s -- --cli
+# macOS (default): installs AirClipboard.app into /Applications and links the bundled airclipboard CLI.
+# macOS (--cli or AIRCLIPBOARD_CLI_ONLY=1): installs the standalone airclipboard CLI.
+# Linux: installs the standalone airclipboard CLI.
 # The CLI lands in ~/.local/bin. Re-running upgrades in place.
-# Env: AIRCLIPBOARD_VERSION=X.Y.Z pins a desktop release (default: releases/desktop/latest.json).
+# Env: AIRCLIPBOARD_VERSION=X.Y.Z pins a release on the selected line (desktop-v* or cli-v*),
+#      AIRCLIPBOARD_CLI_ONLY=1 installs standalone CLI only (same as --cli).
 set -eu
 
 REPO=yuler/airclipboard
@@ -62,13 +65,41 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+cli_only=${AIRCLIPBOARD_CLI_ONLY:-0}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --cli) cli_only=1 ;;
+    -h | --help)
+      printf 'Usage: install.sh [--cli]\n'
+      printf '  --cli  Install standalone airclipboard CLI only (default on Linux)\n'
+      exit 0
+      ;;
+    *) die "unknown option: $1 (try --help)" ;;
+  esac
+  shift
+done
+
 need curl
 os=$(uname -s)
 arch=$(uname -m)
 case $os in
   Darwin)
-    platform_label="macOS ($arch)"
-    asset_key=macos-dmg
+    case $arch in
+      x86_64 | amd64) arch=amd64 ;;
+      aarch64 | arm64) arch=arm64 ;;
+      *) die "unsupported macOS architecture: $arch (supported: arm64, x86_64)" ;;
+    esac
+    if [ "$cli_only" = 1 ]; then
+      release_line=cli
+      tag_prefix=cli-v
+      platform_label="macOS CLI ($arch)"
+      asset_key=darwin-$arch
+    else
+      release_line=desktop
+      tag_prefix=desktop-v
+      platform_label="macOS ($arch)"
+      asset_key=macos-dmg
+    fi
     ;;
   Linux)
     case $arch in
@@ -76,6 +107,8 @@ case $os in
       aarch64 | arm64) arch=arm64 ;;
       *) die "unsupported Linux architecture: $arch (supported: x86_64, aarch64)" ;;
     esac
+    release_line=cli
+    tag_prefix=cli-v
     platform_label="Linux ($arch)"
     asset_key=linux-$arch
     ;;
@@ -83,7 +116,7 @@ case $os in
 esac
 
 # AIRCLIPBOARD_LATEST_URL / AIRCLIPBOARD_DOWNLOAD_BASE: undocumented overrides for testing.
-LATEST_URL=${AIRCLIPBOARD_LATEST_URL:-https://airclipboard.yuler.dev/releases/desktop/latest.json}
+LATEST_URL=${AIRCLIPBOARD_LATEST_URL:-https://airclipboard.yuler.dev/releases/$release_line/latest.json}
 
 # json_get KEY < latest.json: string value of KEY (the file has one key per line).
 json_get() {
@@ -92,22 +125,40 @@ json_get() {
 
 version=${AIRCLIPBOARD_VERSION:-}
 version=${version#desktop-}
+version=${version#cli-}
 version=${version#v}
 if [ -n "${AIRCLIPBOARD_DOWNLOAD_BASE:-}" ] || [ -n "$version" ]; then
   [ -n "$version" ] || die "AIRCLIPBOARD_DOWNLOAD_BASE requires AIRCLIPBOARD_VERSION"
-  base=${AIRCLIPBOARD_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/desktop-v$version}
-  case $os in
-    Darwin) asset_url=$base/AirClipboard-$version.dmg ;;
-    Linux) asset_url=$base/airclipboard-$version-linux-$arch ;;
+  base=${AIRCLIPBOARD_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/${tag_prefix}$version}
+  case $release_line in
+    desktop) asset_url=$base/AirClipboard-$version.dmg ;;
+    cli) asset_url=$base/airclipboard-$version-$asset_key ;;
   esac
   sums_url=$base/SHA256SUMS
 else
-  step "Checking latest AirClipboard release..."
+  step "Checking latest AirClipboard ($release_line) release..."
   info "Source: $LATEST_URL"
-  latest=$(curl -fsSL "$LATEST_URL") || die "could not fetch the latest release from $LATEST_URL"
+  latest=$(curl -fsSL "$LATEST_URL") || latest=
   version=$(printf '%s\n' "$latest" | json_get version)
   asset_url=$(printf '%s\n' "$latest" | json_get "$asset_key")
   sums_url=$(printf '%s\n' "$latest" | json_get sha256sums)
+  # Transition: until the first cli-v* release, Linux CLI binaries only exist on
+  # desktop releases, so fall back to desktop/latest.json while cli/latest.json is missing.
+  if [ "$release_line" = cli ] && [ "$os" = Linux ] && [ -z "${AIRCLIPBOARD_LATEST_URL:-}" ] &&
+    { [ -z "$version" ] || [ -z "$asset_url" ] || [ -z "$sums_url" ]; }; then
+    legacy_url=https://airclipboard.yuler.dev/releases/desktop/latest.json
+    info "No cli release yet; falling back to $legacy_url"
+    legacy=$(curl -fsSL "$legacy_url") || legacy=
+    legacy_asset=$(printf '%s\n' "$legacy" | json_get "$asset_key")
+    if [ -n "$legacy_asset" ]; then
+      LATEST_URL=$legacy_url
+      latest=$legacy
+      version=$(printf '%s\n' "$latest" | json_get version)
+      asset_url=$legacy_asset
+      sums_url=$(printf '%s\n' "$latest" | json_get sha256sums)
+    fi
+  fi
+  [ -n "$latest" ] || die "could not fetch the latest release from $LATEST_URL"
   [ -n "$version" ] && [ -n "$asset_url" ] && [ -n "$sums_url" ] ||
     die "$LATEST_URL has no $asset_key asset"
 fi
@@ -427,7 +478,7 @@ install_macos() {
   fi
 }
 
-install_linux() {
+install_cli() {
   step "Downloading $asset"
   info "URL: $asset_url"
   fetch_quiet "$sums_url" SHA256SUMS
@@ -437,10 +488,11 @@ install_linux() {
   step "Installing airclipboard to $BIN_DIR/airclipboard"
   mkdir -p "$BIN_DIR"
   chmod 755 "$tmp/$asset"
+  rm -f "$BIN_DIR/airclipboard"
   mv -f "$tmp/$asset" "$BIN_DIR/airclipboard"
   ok "Installed $BIN_DIR/airclipboard"
 
-  if [ -z "${AIRCLIPBOARD_NO_OMARCHY:-}" ] && command -v omarchy-shell >/dev/null 2>&1; then
+  if [ "$os" = Linux ] && [ -z "${AIRCLIPBOARD_NO_OMARCHY:-}" ] && command -v omarchy-shell >/dev/null 2>&1; then
     step "Configuring Omarchy Shell plugin, app launcher, and daemon"
     if "$BIN_DIR/airclipboard" omarchy install; then
       ok "Configured Omarchy integration"
@@ -450,16 +502,16 @@ install_linux() {
   fi
 }
 
-case $os in
-  Darwin) install_macos ;;
-  Linux) install_linux ;;
+case $release_line in
+  desktop) install_macos ;;
+  cli) install_cli ;;
 esac
 
 installed_version=$("$BIN_DIR/airclipboard" --version 2>/dev/null || printf 'airclipboard %s' "$version")
 printf '\n'
 ok "AirClipboard installation complete ($installed_version)"
-case $os in
-  Darwin)
+case $release_line in
+  desktop)
     info "App:  $APP_DIR"
     info "CLI:  $BIN_DIR/airclipboard"
     if [ "$was_running" = 0 ]; then
@@ -468,7 +520,7 @@ case $os in
       info "Next: run  airclipboard --help"
     fi
     ;;
-  Linux)
+  cli)
     info "CLI:  $BIN_DIR/airclipboard"
     info "Next: run  airclipboard --help"
     ;;

@@ -113,3 +113,23 @@ func TestPathFlagUsage(t *testing.T) {
 		}
 	})
 }
+
+func TestFormatVersion(t *testing.T) {
+	tests := []struct {
+		version string
+		channel string
+		exe     string
+		want    string
+	}{
+		{"0.1.0", "cli", "/home/yule/.local/bin/airclipboard", "0.1.0 (cli, standalone)"},
+		{"0.0.9", "desktop", "/Applications/AirClipboard.app/Contents/Helpers/airclipboard", "0.0.9 (desktop, bundled)"},
+		{"0.0.9", "desktop", "/usr/local/bin/airclipboard", "0.0.9 (desktop, standalone)"},
+		{"dev", "dev", "/usr/local/bin/airclipboard", "dev (standalone)"},
+		{"dev", "dev", "/Applications/AirClipboard.app/Contents/Helpers/airclipboard", "dev (bundled)"},
+	}
+	for _, tc := range tests {
+		if got := formatVersion(tc.version, tc.channel, tc.exe); got != tc.want {
+			t.Errorf("formatVersion(%q, %q, %q) = %q, want %q", tc.version, tc.channel, tc.exe, got, tc.want)
+		}
+	}
+}

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Archives the iOS app, signs it for App Store Connect, and uploads it to TestFlight.
-# Shared by `mise run ios:testflight` and .github/workflows/testflight.yml.
-# Version: MARKETING_VERSION in ios/project.yml. Build number: Beijing time YYYYMMDDHHMM.
+# Shared by `mise run ios:testflight`, .github/workflows/testflight.yml, and .github/workflows/release-ios.yml.
+# Version: VERSION env (X.Y.Z or ios-vX.Y.Z), falling back to MARKETING_VERSION in ios/project.yml.
+# Build number: Beijing time YYYYMMDDHHMM.
 # Credentials come from the environment or <repo>/.env (see .env.example).
 # Signing: the Apple Distribution .p12 goes into a temporary keychain; `asc signing fetch`
 # fetches (or creates) the App Store profiles; the archive is signed manually with them.
 # Needs asc (mise.toml) and the App Group group.dev.yuler.airclipboard on all three bundle ids.
-# Env: BUILD_NUMBER (default: TZ=Asia/Shanghai date +%Y%m%d%H%M), ENV_FILE (default <repo>/.env),
+# Env: VERSION (X.Y.Z or ios-vX.Y.Z; default: MARKETING_VERSION in ios/project.yml),
+#      BUILD_NUMBER (default: TZ=Asia/Shanghai date +%Y%m%d%H%M), ENV_FILE (default <repo>/.env),
 #      DESTINATION=upload|export (default upload; both leave the .ipa in ios/.build/testflight).
 set -euo pipefail
 
@@ -38,8 +40,10 @@ DESTINATION=${DESTINATION:-upload}
 [[ $DESTINATION == upload || $DESTINATION == export ]] || die "DESTINATION must be upload or export"
 BUILD_NUMBER=${BUILD_NUMBER:-$(TZ=Asia/Shanghai date +%Y%m%d%H%M)}
 [[ $BUILD_NUMBER =~ ^[0-9]+$ ]] || die "BUILD_NUMBER must be digits (got '$BUILD_NUMBER')"
-VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' "$IOS_DIR/project.yml" | head -n 1)
-[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "MARKETING_VERSION in ios/project.yml must be X.Y.Z (got '$VERSION')"
+VERSION=${VERSION:-$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' "$IOS_DIR/project.yml" | head -n 1)}
+VERSION=${VERSION#ios-}
+VERSION=${VERSION#v}
+[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be X.Y.Z (got '$VERSION')"
 
 # No "//" in the path: xcconfig files treat it as a comment.
 TMP=${TMPDIR:-/tmp}
@@ -116,7 +120,7 @@ APPLE_TEAM_ID=$APPLE_TEAM_ID "$ROOT/scripts/ios-project.sh" >/dev/null
 ARCHIVE=$WORK/AirClipboard.xcarchive
 xcodebuild -quiet -project "$IOS_DIR/AirClipboard.xcodeproj" -scheme AirClipboard -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -xcconfig "$XCCONFIG" \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
+  MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
 
 # ── Export ────────────────────────────────────────────────────────────────────
 cat >"$WORK/ExportOptions.plist" <<PLIST

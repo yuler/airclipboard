@@ -21,6 +21,7 @@ import (
 	"github.com/yuler/airclipboard/cli/internal/crypto"
 	"github.com/yuler/airclipboard/cli/internal/daemon"
 	"github.com/yuler/airclipboard/cli/internal/transport"
+	"github.com/yuler/airclipboard/cli/internal/upgrade"
 )
 
 func main() {
@@ -31,7 +32,7 @@ func main() {
 		Use:   "airclipboard",
 		Short: "Zero-account E2EE cross-device plain-text clipboard sync",
 	}
-	root.Version = daemon.Version
+	root.Version = formatVersion(daemon.Version, daemon.Channel, resolvedExecutable())
 	root.PersistentFlags().StringVar(&cfgPath, "config", "", pathFlagUsage("config file path", "AIRCLIPBOARD_CONFIG", config.DefaultConfigPath, os.UserHomeDir))
 	root.PersistentFlags().StringVar(&sockPath, "socket", "", pathFlagUsage("daemon unix socket path", "AIRCLIPBOARD_SOCKET", config.DefaultSocketPath, os.UserHomeDir))
 
@@ -392,6 +393,28 @@ func main() {
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}
+}
+
+func resolvedExecutable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		return real
+	}
+	return exe
+}
+
+func formatVersion(version, channel, exe string) string {
+	mode := "standalone"
+	if upgrade.InsideAppBundle(exe) {
+		mode = "bundled"
+	}
+	if channel == "" || channel == "dev" {
+		return fmt.Sprintf("%s (%s)", version, mode)
+	}
+	return fmt.Sprintf("%s (%s, %s)", version, channel, mode)
 }
 
 func shortenHome(path, home string) string {

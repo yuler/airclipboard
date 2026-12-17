@@ -13,6 +13,7 @@ MACOS_DIR="$ROOT_DIR/macos"
 BUILD_DIR="$MACOS_DIR/.build"
 DEST="${DEST:-$BUILD_DIR/stage}"
 VERSION="${VERSION:-dev}"
+CHANNEL="${CHANNEL:-$([[ $VERSION == dev ]] && echo dev || echo desktop)}"
 
 export CGO_ENABLED=1
 export CGO_CFLAGS="-mmacosx-version-min=14.0"
@@ -20,7 +21,7 @@ export CGO_LDFLAGS="-mmacosx-version-min=14.0"
 
 mkdir -p "$DEST/Helpers" "$DEST/Library/LaunchAgents" "$BUILD_DIR"
 
-LDFLAGS="-X github.com/yuler/airclipboard/cli/internal/daemon.Version=${VERSION}"
+LDFLAGS="-X github.com/yuler/airclipboard/cli/internal/daemon.Version=${VERSION} -X github.com/yuler/airclipboard/cli/internal/daemon.Channel=${CHANNEL}"
 
 (
   cd "$ROOT_DIR/cli"

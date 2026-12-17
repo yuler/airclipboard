@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the release artifacts into macos/.build/release:
-#   AirClipboard-<v>.dmg, airclipboard-<v>-linux-{amd64,arm64}, SHA256SUMS.
-# Shared by `mise run macos:release` and .github/workflows/release.yml.
+# Builds the desktop release artifacts into macos/.build/release:
+#   AirClipboard-<v>.dmg, SHA256SUMS.
+# Shared by `mise run macos:release` and .github/workflows/release-desktop.yml.
 # Credentials come from the environment or <repo>/.env (see .env.example).
 # With all of them: Developer ID signing + notarization + stapling.
 # Without any: ad-hoc signing, notarization skipped.
@@ -15,7 +15,6 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 MACOS_DIR=$ROOT/macos
 OUT=$MACOS_DIR/.build/release
 DD=$MACOS_DIR/.build/release-dd
-GO_PKG=github.com/yuler/airclipboard/cli/internal/daemon
 CRED_VARS=(MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD MACOS_DEVELOPER_ID_G2_CA_BASE64
   APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64 APPLE_TEAM_ID)
 
@@ -132,7 +131,7 @@ log "Building AirClipboard $VERSION ($BUILD_NUMBER, $([[ $SIGNED == 1 ]] && echo
 # Xcode signing is off; the bundle is signed below, inside-out.
 xcodebuild -quiet -project "$MACOS_DIR/AirClipboard.xcodeproj" -scheme AirClipboard -configuration Release \
   -derivedDataPath "$DD" -destination 'generic/platform=macOS' \
-  MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" VERSION="$VERSION" \
+  MARKETING_VERSION="$BUNDLE_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" VERSION="$VERSION" CHANNEL=desktop \
   SPARKLE_PUBLIC_ED_KEY="${SPARKLE_PUBLIC_ED_KEY:-}" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
 
@@ -169,15 +168,5 @@ if ((SIGNED)); then
   xcrun stapler staple -q "$DMG"
 fi
 
-# ── Linux CLI ─────────────────────────────────────────────────────────────────
-log "Bundling Omarchy plugin archive"
-(cd "$ROOT/cli" && go generate ./internal/omarchy)
-for arch in amd64 arm64; do
-  log "Building airclipboard-$VERSION-linux-$arch"
-  (cd "$ROOT/cli" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X $GO_PKG.Version=$VERSION" -o "$OUT/airclipboard-$VERSION-linux-$arch" ./cmd/airclipboard)
-done
-
-(cd "$OUT" && shasum -a 256 "AirClipboard-$VERSION.dmg" "airclipboard-$VERSION-linux-amd64" \
-  "airclipboard-$VERSION-linux-arm64" >SHA256SUMS)
+(cd "$OUT" && shasum -a 256 "AirClipboard-$VERSION.dmg" >SHA256SUMS)
 log "Done: $OUT"
