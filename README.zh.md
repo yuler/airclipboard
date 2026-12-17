@@ -70,7 +70,7 @@ curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 
 ## 发布
 
-每条发版线独立打 tag、独立递增版本号：
+每条发版线独立打 tag、独立递增版本号（完整发版流程与版本关系见 [`docs/RELEASING.md`](./docs/RELEASING.md)，也可直接运行 `mise run release` 交互式打 tag）：
 
 | 发版线    | Tag              | 产物                                                                          |
 | --------- | ---------------- | ----------------------------------------------------------------------------- |
