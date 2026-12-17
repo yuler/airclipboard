@@ -115,7 +115,7 @@ selected_raw="$(
     --selected-prefix="[✓] " \
     --cursor.foreground="63" \
     --selected.foreground="42" \
-    --header "Select release line(s) (Space/Tab to toggle, Enter to confirm):" \
+    --header "Select release line(s) (x / Tab to toggle, Enter to confirm):" \
     "${CHOICES[@]}"
 )" || exit 0
 
