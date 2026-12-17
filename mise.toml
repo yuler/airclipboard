@@ -42,18 +42,26 @@ run = "./scripts/prototypes.sh"
 description = "Run airclipboard daemon (or pass args to airclipboard, e.g. `mise run cli:dev -- status`)"
 run = "./scripts/cli-dev.sh"
 
+[tasks."cli:bundle-omarchy"]
+description = "Pack plugins/omarchy and app icon into gitignored cli/internal/omarchy/bundle.zip"
+dir = "cli"
+run = "go generate ./internal/omarchy"
+
 [tasks."cli:build"]
 description = "Build airclipboard binary into cli/build/airclipboard"
+depends = ["cli:bundle-omarchy"]
 dir = "cli"
 run = "mkdir -p build && go build -o build/airclipboard ./cmd/airclipboard"
 
 [tasks."cli:test"]
 description = "Run Go unit tests with race detector"
+depends = ["cli:bundle-omarchy"]
 dir = "cli"
 run = "go test -race ./..."
 
 [tasks."cli:lint"]
 description = "Check gofmt and run go vet"
+depends = ["cli:bundle-omarchy"]
 dir = "cli"
 run = '''
 test -z "$(gofmt -l . | tee /dev/stderr)"
@@ -209,7 +217,3 @@ run = "./scripts/omarchy-plugin.sh reload"
 [tasks."plugin:omarchy:check"]
 description = "Validate Omarchy plugin manifest, i18n JSON, Python bridge, and QML lint"
 run = "./scripts/omarchy-plugin.sh check"
-
-[tasks."plugin:omarchy:sync"]
-description = "Sync plugins/omarchy and app icon into cli/internal/omarchy/assets for go:embed"
-run = "./scripts/omarchy-plugin.sh sync"

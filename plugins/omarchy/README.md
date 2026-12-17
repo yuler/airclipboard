@@ -32,7 +32,7 @@ Open the AirClipboard panel from the bar icon, from the **Apps** launcher (`Supe
    mise run plugin:omarchy:dev
    ```
 
-   Other helper tasks: `plugin:omarchy:link`, `plugin:omarchy:unlink`, `plugin:omarchy:reload` (or `mise run plugin:omarchy:reload -- --restart`), `plugin:omarchy:sync` (refresh embedded CLI assets after editing plugin files), and `plugin:omarchy:check`.
+   Other helper tasks: `plugin:omarchy:link`, `plugin:omarchy:unlink`, `plugin:omarchy:reload` (or `mise run plugin:omarchy:reload -- --restart`), and `plugin:omarchy:check`.
 
 ## Features
 

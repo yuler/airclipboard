@@ -170,6 +170,8 @@ if ((SIGNED)); then
 fi
 
 # ── Linux CLI ─────────────────────────────────────────────────────────────────
+log "Bundling Omarchy plugin archive"
+(cd "$ROOT/cli" && go generate ./internal/omarchy)
 for arch in amd64 arm64; do
   log "Building airclipboard-$VERSION-linux-$arch"
   (cd "$ROOT/cli" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \

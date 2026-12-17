@@ -1,5 +1,7 @@
 package omarchy
 
+//go:generate go run ./gen_bundle.go
+
 import (
 	"errors"
 	"os"

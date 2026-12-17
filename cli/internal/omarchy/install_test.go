@@ -287,16 +287,16 @@ func TestEmbeddedAssetsInSync(t *testing.T) {
 	for name, want := range srcFiles {
 		got, ok := embeddedFiles[name]
 		if !ok {
-			t.Errorf("embedded assets missing %s (run `mise run plugin:omarchy:sync`)", name)
+			t.Errorf("embedded bundle.zip missing %s (run `go generate ./internal/omarchy`)", name)
 			continue
 		}
 		if !bytes.Equal(got, want) {
-			t.Errorf("embedded asset %s is out of sync with plugins/omarchy/%s (run `mise run plugin:omarchy:sync`)", name, name)
+			t.Errorf("embedded bundle.zip entry %s is out of sync with plugins/omarchy/%s (run `go generate ./internal/omarchy`)", name, name)
 		}
 	}
 	for name := range embeddedFiles {
 		if _, ok := srcFiles[name]; !ok {
-			t.Errorf("extra embedded asset %s not present in plugins/omarchy (run `mise run plugin:omarchy:sync`)", name)
+			t.Errorf("extra embedded bundle.zip entry %s not present in plugins/omarchy (run `go generate ./internal/omarchy`)", name)
 		}
 	}
 
@@ -307,6 +307,6 @@ func TestEmbeddedAssetsInSync(t *testing.T) {
 		t.Fatalf("read source icon: %v", err)
 	}
 	if !bytes.Equal(AppIconPNG(), wantIcon) {
-		t.Errorf("embedded airclipboard.png is out of sync with %s (run `mise run plugin:omarchy:sync`)", srcIcon)
+		t.Errorf("embedded airclipboard.png is out of sync with %s (run `go generate ./internal/omarchy`)", srcIcon)
 	}
 }

@@ -207,22 +207,9 @@ PY
   fi
 }
 
-cmd_sync() {
-  local assets_dir="$ROOT_DIR/cli/internal/omarchy/assets"
-  local icon_src="$ROOT_DIR/macos/AirClipboard/Assets.xcassets/AppIcon.appiconset/icon_256x256@1x.png"
-
-  ui_step "Syncing plugins/omarchy and app icon into cli/internal/omarchy/assets..."
-  rm -rf "$assets_dir/plugin"
-  mkdir -p "$assets_dir/plugin/i18n"
-  cp "$PLUGIN_SRC"/*.qml "$PLUGIN_SRC"/*.js "$PLUGIN_SRC/daemon_bridge.py" "$PLUGIN_SRC/manifest.json" "$assets_dir/plugin/"
-  cp "$PLUGIN_SRC"/i18n/*.json "$assets_dir/plugin/i18n/"
-  cp "$icon_src" "$assets_dir/airclipboard.png"
-  ui_ok "Synced embedded Omarchy assets"
-}
-
 subcommand="${1:-}"
 if [[ -z "$subcommand" ]]; then
-  ui_err "Usage: $0 <dev|link|unlink|reload|check|sync> [args...]"
+  ui_err "Usage: $0 <dev|link|unlink|reload|check> [args...]"
   exit 1
 fi
 shift
@@ -233,9 +220,8 @@ case "$subcommand" in
   unlink) cmd_unlink "$@" ;;
   reload) cmd_reload "$@" ;;
   check) cmd_check "$@" ;;
-  sync) cmd_sync "$@" ;;
   *)
-    ui_err "Unknown subcommand: $subcommand (expected: dev, link, unlink, reload, check, sync)"
+    ui_err "Unknown subcommand: $subcommand (expected: dev, link, unlink, reload, check)"
     exit 1
     ;;
 esac
