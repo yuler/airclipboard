@@ -17,6 +17,7 @@ vendor/
 go.work.sum
 *.exe
 *.test
+cli/internal/omarchy/bundle.zip
 
 # ── Swift / Xcode (macOS, iOS) ─────────────────────────────────────────────────
 .build/

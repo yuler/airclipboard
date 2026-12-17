@@ -10,6 +10,22 @@ Native [Omarchy](https://omarchy.org/) Shell (Quickshell) bar widget for `aircli
 
 ## Install
 
+### Recommended (via `airclipboard` CLI)
+
+If you installed `airclipboard` on Omarchy via `curl -fsSL https://airclipboard.yuler.dev/install.sh | sh`, the Omarchy plugin, app launcher entry (with the AirClipboard icon), and `systemd --user` daemon are configured automatically.
+
+You can also manage them directly at any time:
+
+```bash
+airclipboard omarchy install     # Install plugin, enable bar widget, add .desktop launcher, enable systemd daemon
+airclipboard omarchy status      # Inspect plugin, bar widget, launcher, and daemon status
+airclipboard omarchy uninstall   # Remove plugin, bar widget, launcher, and systemd service
+```
+
+Open the AirClipboard panel from the bar icon, from the **Apps** launcher (`Super + Space` → `AirClipboard`), or via `omarchy-shell shell summon airclipboard`.
+
+### Local development (symlink from repo)
+
 1. Run the mise dev setup task (symlinks the plugin, enables it in the bar, rescans Omarchy Shell, and runs preflight checks):
 
    ```bash
@@ -17,33 +33,6 @@ Native [Omarchy](https://omarchy.org/) Shell (Quickshell) bar widget for `aircli
    ```
 
    Other helper tasks: `plugin:omarchy:link`, `plugin:omarchy:unlink`, `plugin:omarchy:reload` (or `mise run plugin:omarchy:reload -- --restart`), and `plugin:omarchy:check`.
-
-Or install manually:
-
-1. Symlink the plugin into your Omarchy plugins directory:
-
-   ```bash
-   ln -sfn "$(pwd)/plugins/omarchy" ~/.config/omarchy/plugins/airclipboard
-   ```
-
-2. Add the widget to the bar in `~/.config/omarchy/shell.json` (under `bar.layout.right`):
-
-   ```json
-   {
-     "id": "airclipboard"
-   }
-   ```
-
-   Omarchy Shell hot-reloads `shell.json` and plugin files on save. If needed, trigger a rescan with `omarchy-shell shell rescanPlugins`.
-
-## Optional: Autostart daemon with systemd
-
-```bash
-mkdir -p ~/.config/systemd/user
-cp plugins/omarchy/systemd/airclipboard.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now airclipboard.service
-```
 
 ## Features
 

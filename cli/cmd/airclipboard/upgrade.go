@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/yuler/airclipboard/cli/internal/daemon"
+	"github.com/yuler/airclipboard/cli/internal/omarchy"
 	"github.com/yuler/airclipboard/cli/internal/upgrade"
 )
 
@@ -68,6 +70,21 @@ func newUpgradeCmd() *cobra.Command {
 			}
 			if err := upgrade.Install(ctx, c, latest, key, exe, rep); err != nil {
 				return err
+			}
+			if runtime.GOOS == "linux" {
+				if paths, perr := omarchy.DefaultPaths(); perr == nil {
+					if managed, _ := omarchy.IsManagedInstall(paths); managed {
+						syncCmd := exec.CommandContext(ctx, exe, "omarchy", "install", "--upgrade")
+						syncCmd.Stdout = os.Stdout
+						syncCmd.Stderr = os.Stderr
+						if serr := syncCmd.Run(); serr != nil {
+							fmt.Fprintf(os.Stderr, "Warning: failed to refresh Omarchy plugin: %v\n", serr)
+						} else {
+							fmt.Printf("Upgraded %s to %s (Omarchy plugin synced).\n", exe, latest.Version)
+							return nil
+						}
+					}
+				}
 			}
 			fmt.Printf("Upgraded %s to %s. Restart the daemon to use it.\n", exe, latest.Version)
 			return nil

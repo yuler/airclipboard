@@ -439,6 +439,15 @@ install_linux() {
   chmod 755 "$tmp/$asset"
   mv -f "$tmp/$asset" "$BIN_DIR/airclipboard"
   ok "Installed $BIN_DIR/airclipboard"
+
+  if [ -z "${AIRCLIPBOARD_NO_OMARCHY:-}" ] && command -v omarchy-shell >/dev/null 2>&1; then
+    step "Configuring Omarchy Shell plugin, app launcher, and daemon"
+    if "$BIN_DIR/airclipboard" omarchy install; then
+      ok "Configured Omarchy integration"
+    else
+      warn "Omarchy setup failed; retry manually with: $BIN_DIR/airclipboard omarchy install"
+    fi
+  fi
 }
 
 case $os in

@@ -39,8 +39,10 @@ jobs:
               - *shared
               - 'cli/**'
               - 'macos/**'
+              - 'plugins/omarchy/**'
               - 'scripts/cli-*'
               - 'scripts/macos-*'
+              - 'scripts/omarchy-*'
             relay:
               - *shared
               - 'relay/**'
