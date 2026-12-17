@@ -75,7 +75,13 @@ OverlayWindow {
       if (root.filterMode === "received" && isSent) continue
       if (root.filterMode === "sent" && !isSent) continue
       if (q !== "") {
-        var hay = (String(item.text || "") + " " + String(item.sender || "")).toLowerCase()
+        var hay = (
+          String(item.text || "") + " " +
+          String(item.sender || "") + " " +
+          String(item.filename || "") + " " +
+          String(item.kind || "") + " " +
+          String(item.mime || "")
+        ).toLowerCase()
         if (hay.indexOf(q) === -1) continue
       }
       out.push(item)
@@ -124,12 +130,17 @@ OverlayWindow {
 
   function rebroadcastSelected() {
     if (!currentItem || !daemon || daemon.busy) return
-    daemon.broadcastText(currentItem.text || "", function(ok) {
+    var onDone = function(ok) {
       if (ok) {
         root.rebroadcastSent = true
         rebroadcastTimer.restart()
       }
-    })
+    }
+    if (currentItem.id) {
+      daemon.rebroadcastRecent(currentItem.id, onDone)
+    } else {
+      daemon.broadcastText(currentItem.text || "", onDone)
+    }
   }
 
   function deleteSelected() {

@@ -104,7 +104,15 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 			Text string `json:"text"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		res, err := d.PushText(r.Context(), body.Text)
+		var (
+			res any
+			err error
+		)
+		if body.Text != "" {
+			res, err = d.PushText(r.Context(), body.Text)
+		} else {
+			res, err = d.PushClipboard(r.Context())
+		}
 		if err != nil {
 			writeErr(w, err, http.StatusBadGateway)
 			return
@@ -215,6 +223,15 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "id": id})
+	})
+	mux.HandleFunc("POST /recent/{id}/rebroadcast", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		res, err := d.RebroadcastRecent(r.Context(), id)
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, res)
 	})
 	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)

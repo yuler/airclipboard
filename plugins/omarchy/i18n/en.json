@@ -103,6 +103,10 @@
   "overlay.rebroadcast": "Re-broadcast",
   "overlay.broadcasted": "Broadcasted",
 
+  "media.image": "Image",
+  "media.file": "File",
+  "media.previewUnavailable": "Image preview unavailable",
+
   "hint.nextPanel": "next panel",
   "hint.close": "close",
   "hint.hide": "hide",

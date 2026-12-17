@@ -299,10 +299,12 @@ Column {
         required property var modelData
         required property int index
         readonly property bool isSent: String(modelData.direction || "") === "sent"
+        readonly property bool isImage: Helpers.isImageItem(modelData)
+        readonly property string imageUrl: Helpers.itemImageUrl(modelData)
         readonly property bool justCopied: root.copiedItemId !== "" && root.copiedItemId === String(modelData.id || "")
 
         width: parent.width
-        implicitHeight: recentRowLayout.implicitHeight + Style.space(10)
+        implicitHeight: Math.max(recentRowLayout.implicitHeight + Style.space(10), recentRow.isImage ? Style.space(28) : 0)
 
         Rectangle {
           anchors.fill: parent
@@ -327,12 +329,44 @@ Column {
             color: recentRow.isSent ? root.dim : root.accent
           }
 
+          Rectangle {
+            visible: recentRow.isImage
+            Layout.preferredWidth: Style.space(20)
+            Layout.preferredHeight: Style.space(20)
+            radius: Math.min(2, Style.cornerRadius)
+            color: root.alpha(root.foreground, 0.08)
+            border.width: 1
+            border.color: root.alpha(root.foreground, 0.14)
+            clip: true
+
+            Image {
+              id: recentThumb
+              anchors.fill: parent
+              source: recentRow.imageUrl
+              fillMode: Image.PreserveAspectCrop
+              asynchronous: true
+              cache: false
+              smooth: true
+              sourceSize.width: 48
+              sourceSize.height: 48
+              visible: status === Image.Ready
+            }
+
+            SvgIcon {
+              anchors.centerIn: parent
+              visible: recentThumb.status !== Image.Ready
+              name: "image"
+              size: Style.space(11)
+              color: root.dim
+            }
+          }
+
           Text {
             Layout.fillWidth: true
             textFormat: Text.PlainText
             text: recentRow.justCopied
               ? root.t("action.copied")
-              : Helpers.singleLinePreview(modelData.text, 90)
+              : Helpers.itemSummaryLabel(modelData, 90, strings)
             color: recentRow.justCopied ? root.accent : root.foreground
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption

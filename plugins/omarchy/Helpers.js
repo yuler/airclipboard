@@ -67,11 +67,68 @@ function utf8ByteLength(text) {
   return bytes
 }
 
+function formatByteCount(b) {
+  var n = Math.max(0, Number(b || 0))
+  if (n < 1024) return n + " B"
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB"
+  return (n / (1024 * 1024)).toFixed(1) + " MB"
+}
+
 function formatBytes(text) {
-  var b = utf8ByteLength(text)
-  if (b < 1024) return b + " B"
-  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB"
-  return (b / (1024 * 1024)).toFixed(1) + " MB"
+  return formatByteCount(utf8ByteLength(text))
+}
+
+function isImageItem(item) {
+  return !!item && String(item.kind || "") === "image"
+}
+
+function isFileItem(item) {
+  return !!item && String(item.kind || "") === "file"
+}
+
+function itemImageUrl(item) {
+  if (!isImageItem(item)) return ""
+  var p = String(item.saved_path || "")
+  if (!p) return ""
+  if (p.indexOf("file://") === 0) return p
+  return "file://" + p
+}
+
+function itemDimensionsLabel(item) {
+  if (!item) return ""
+  var w = Number(item.width || 0)
+  var h = Number(item.height || 0)
+  if (w > 0 && h > 0) return w + "×" + h
+  return ""
+}
+
+function itemSizeLabel(item) {
+  if (!item) return "0 B"
+  if (isImageItem(item) || isFileItem(item)) {
+    return formatByteCount(item.byte_size || 0)
+  }
+  return formatBytes(item.text || "")
+}
+
+function itemSummaryLabel(item, maxLen, strings) {
+  if (!item) return ""
+  if (isImageItem(item)) {
+    var parts = []
+    var name = String(item.filename || "").trim()
+    parts.push(name || (strings ? strings.t("media.image") : "Image"))
+    var dims = itemDimensionsLabel(item)
+    if (dims) parts.push(dims)
+    if (Number(item.byte_size || 0) > 0) parts.push(formatByteCount(item.byte_size))
+    return truncateText(parts.join(" · "), maxLen || 90)
+  }
+  if (isFileItem(item)) {
+    var fParts = []
+    var fname = String(item.filename || "").trim()
+    fParts.push(fname || (strings ? strings.t("media.file") : "File"))
+    if (Number(item.byte_size || 0) > 0) fParts.push(formatByteCount(item.byte_size))
+    return truncateText(fParts.join(" · "), maxLen || 90)
+  }
+  return singleLinePreview(item.text, maxLen || 90)
 }
 
 function maskPairingUri(uri) {

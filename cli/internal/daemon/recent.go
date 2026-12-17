@@ -1,12 +1,16 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"os"
 	"time"
 
 	"github.com/yuler/airclipboard/cli/internal/clipboard"
 	"github.com/yuler/airclipboard/cli/internal/crypto"
+	"github.com/yuler/airclipboard/cli/internal/transport"
 )
 
 const (
@@ -57,10 +61,14 @@ func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope
 			if existing.ID != item.ID {
 				replacedIDs = append(replacedIDs, existing.ID)
 			}
+			if existing.SavedPath != "" && existing.SavedPath != item.SavedPath {
+				d.removeMediaCacheFileLocked(existing.SavedPath)
+			}
 			continue
 		}
 		if len(next) >= maxRecentPayloads {
-			break
+			d.removeMediaCacheFileLocked(existing.SavedPath)
+			continue
 		}
 		next = append(next, existing)
 	}
@@ -110,6 +118,7 @@ func (d *Daemon) applyDeleteLocked(targetID string) bool {
 	for _, item := range d.recent {
 		if item.ID == targetID {
 			changed = true
+			d.removeMediaCacheFileLocked(item.SavedPath)
 			continue
 		}
 		nextRecent = append(nextRecent, item)
@@ -146,6 +155,7 @@ func (d *Daemon) applyClearLocked(beforeTS int64) bool {
 	for _, item := range d.recent {
 		if item.TS <= beforeTS {
 			changed = true
+			d.removeMediaCacheFileLocked(item.SavedPath)
 			continue
 		}
 		nextRecent = append(nextRecent, item)
@@ -179,13 +189,41 @@ func (d *Daemon) Recent() []RecentPayload {
 	return out
 }
 
+func (d *Daemon) loadRecentMediaBytes(item RecentPayload) ([]byte, error) {
+	if item.SavedPath != "" {
+		if raw, err := os.ReadFile(item.SavedPath); err == nil && len(raw) > 0 {
+			return raw, nil
+		}
+	}
+	d.mu.Lock()
+	var match *crypto.WireEnvelope
+	for i := range d.historyEnvelopes {
+		if d.historyEnvelopes[i].ID == item.ID {
+			c := d.historyEnvelopes[i]
+			match = &c
+			break
+		}
+	}
+	chID := d.channelID
+	encKey := d.encKey
+	d.mu.Unlock()
+	if match == nil || len(encKey) == 0 {
+		return nil, ErrRecentNotFound
+	}
+	payload, err := crypto.DecryptEnvelope(encKey, chID, *match)
+	if err != nil {
+		return nil, err
+	}
+	return payload.DecodeMediaData()
+}
+
 func (d *Daemon) WriteRecent(id string) error {
 	d.mu.Lock()
-	var text string
+	var target RecentPayload
 	found := false
 	for _, item := range d.recent {
 		if item.ID == id {
-			text = item.Text
+			target = item
 			found = true
 			break
 		}
@@ -194,11 +232,72 @@ func (d *Daemon) WriteRecent(id string) error {
 		d.mu.Unlock()
 		return ErrRecentNotFound
 	}
+	if target.Kind == crypto.KindImage {
+		d.mu.Unlock()
+		imgClip, ok := d.clip.(clipboard.ImageProvider)
+		if !ok {
+			return errors.New("image clipboard is not supported on this platform")
+		}
+		raw, err := d.loadRecentMediaBytes(target)
+		if err != nil {
+			return err
+		}
+		mime := target.Mime
+		if mime == "" {
+			mime = "image/png"
+		}
+		d.mu.Lock()
+		d.recordLastImageHashLocked(raw, mime)
+		d.mu.Unlock()
+		return imgClip.WriteImage(raw, mime)
+	}
+	if target.Kind == crypto.KindFile {
+		text := target.SavedPath
+		if text == "" {
+			text = target.Filename
+		}
+		d.lastClipHash = clipboard.HashText(text)
+		d.mu.Unlock()
+		return d.clip.Write(text)
+	}
 	// Set lastClipHash before writing so watchClipboard does not re-push this payload.
-	d.lastClipHash = clipboard.HashText(text)
+	d.lastClipHash = clipboard.HashText(target.Text)
 	d.mu.Unlock()
 
-	return d.clip.Write(text)
+	return d.clip.Write(target.Text)
+}
+
+func (d *Daemon) RebroadcastRecent(ctx context.Context, id string) (transport.PushResult, error) {
+	d.mu.Lock()
+	var target RecentPayload
+	found := false
+	for _, item := range d.recent {
+		if item.ID == id {
+			target = item
+			found = true
+			break
+		}
+	}
+	d.mu.Unlock()
+	if !found {
+		return transport.PushResult{}, ErrRecentNotFound
+	}
+	switch target.Kind {
+	case crypto.KindImage:
+		raw, err := d.loadRecentMediaBytes(target)
+		if err != nil {
+			return transport.PushResult{}, err
+		}
+		return d.PushImage(ctx, raw, target.Mime, target.Filename, target.Width, target.Height)
+	case crypto.KindFile:
+		raw, err := d.loadRecentMediaBytes(target)
+		if err != nil {
+			return transport.PushResult{}, err
+		}
+		return d.PushMedia(ctx, crypto.KindFile, target.Mime, target.Filename, raw, 0, 0)
+	default:
+		return d.PushText(ctx, target.Text)
+	}
 }
 
 // DeleteRecent removes a history item locally, purges it from Relay, and broadcasts
@@ -332,6 +431,17 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 		if it.payload.Data != "" {
 			if raw, err := it.payload.DecodeMediaData(); err == nil {
 				rp.ByteSize = len(raw)
+				if it.payload.EffectiveKind() == crypto.KindImage {
+					if rp.Width == 0 || rp.Height == 0 {
+						if imgCfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(raw)); cfgErr == nil {
+							rp.Width = imgCfg.Width
+							rp.Height = imgCfg.Height
+						}
+					}
+					if cached, cacheErr := saveMediaCacheFile(d.mediaCacheDirLocked(), it.env.ID, it.payload.Mime, raw); cacheErr == nil {
+						rp.SavedPath = cached
+					}
+				}
 			}
 		}
 		d.recordRecentLocked(rp, &envCopy)
