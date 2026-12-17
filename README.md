@@ -70,7 +70,7 @@ curl -fsSL https://airclipboard.yuler.dev/install.sh | sh
 
 ## Releases
 
-Each release line is tagged and versioned independently:
+Each release line is tagged and versioned independently (see [`docs/RELEASING.md`](./docs/RELEASING.md) for the full release workflow and versioning guide, or run `mise run release`):
 
 | Release Line | Tag              | Artifacts                                                                           |
 | ------------ | ---------------- | ----------------------------------------------------------------------------------- |
