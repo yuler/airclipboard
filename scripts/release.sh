@@ -359,28 +359,38 @@ done
 
 echo ""
 ui_header "Release Summary"
-printf 'Target: origin/main (%s) %s\n' "$TARGET_SHA" "$TARGET_SUBJECT"
+printf 'Target: origin/main (%s) %s\n\n' "$TARGET_SHA" "$TARGET_SUBJECT"
 
+OLDEST_PREV=""
 for i in "${!PLANNED_TAGS[@]}"; do
   tag="${PLANNED_TAGS[$i]}"
   prev="${PLANNED_PREVS[$i]}"
-  echo ""
   if [[ -n "$prev" ]]; then
-    gum style --bold --foreground 63 "${tag} (previous: ${prev})"
-    total="$(git -C "$ROOT_DIR" rev-list --count "${prev}..origin/main")"
-    if [[ "$total" -eq 0 ]]; then
-      printf '  (no new commits since %s)\n' "$prev"
-    else
-      git -C "$ROOT_DIR" log --oneline -n "$MAX_COMMITS" "${prev}..origin/main" | sed 's/^/  /'
-      if [[ "$total" -gt "$MAX_COMMITS" ]]; then
-        printf '  ... and %d more commit(s)\n' $((total - MAX_COMMITS))
-      fi
+    printf '  \033[1;38;5;63m%-18s\033[0m (previous: %s)\n' "$tag" "$prev"
+    if [[ -z "$OLDEST_PREV" ]] || git -C "$ROOT_DIR" merge-base --is-ancestor "$prev" "$OLDEST_PREV" 2>/dev/null; then
+      OLDEST_PREV="$prev"
     fi
   else
-    gum style --bold --foreground 63 "${tag} (first release)"
-    git -C "$ROOT_DIR" log --oneline -n 5 origin/main | sed 's/^/  /'
+    printf '  \033[1;38;5;63m%-18s\033[0m (first release)\n' "$tag"
   fi
 done
+
+echo ""
+if [[ -n "$OLDEST_PREV" ]]; then
+  total="$(git -C "$ROOT_DIR" rev-list --count "${OLDEST_PREV}..origin/main")"
+  printf 'Changes since %s (%s commit(s)):\n' "$OLDEST_PREV" "$total"
+  if [[ "$total" -eq 0 ]]; then
+    printf '  (no new commits)\n'
+  else
+    git -C "$ROOT_DIR" log --oneline -n "$MAX_COMMITS" "${OLDEST_PREV}..origin/main" | sed 's/^/  /'
+    if [[ "$total" -gt "$MAX_COMMITS" ]]; then
+      printf '  ... and %d more commit(s)\n' $((total - MAX_COMMITS))
+    fi
+  fi
+else
+  printf 'Recent commits on origin/main:\n'
+  git -C "$ROOT_DIR" log --oneline -n "$MAX_COMMITS" origin/main | sed 's/^/  /'
+fi
 
 echo ""
 if [[ "$DRY_RUN" == "true" ]]; then
