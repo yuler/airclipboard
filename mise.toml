@@ -209,3 +209,7 @@ run = "./scripts/omarchy-plugin.sh reload"
 [tasks."plugin:omarchy:check"]
 description = "Validate Omarchy plugin manifest, i18n JSON, Python bridge, and QML lint"
 run = "./scripts/omarchy-plugin.sh check"
+
+[tasks."plugin:omarchy:sync"]
+description = "Sync plugins/omarchy and app icon into cli/internal/omarchy/assets for go:embed"
+run = "./scripts/omarchy-plugin.sh sync"

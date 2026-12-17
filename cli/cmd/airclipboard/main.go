@@ -387,6 +387,7 @@ func main() {
 	})
 
 	root.AddCommand(newUpgradeCmd())
+	root.AddCommand(newOmarchyCmd())
 
 	if err := root.Execute(); err != nil {
 		os.Exit(1)

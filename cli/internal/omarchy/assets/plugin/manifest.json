@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "airclipboard",
+  "name": "AirClipboard",
+  "version": "0.1.0",
+  "author": "Yu Le",
+  "license": "MIT",
+  "description": "Zero-account E2EE cross-device clipboard sync status, pairing QR, and guest share in the Omarchy bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "AirClipboard",
+    "description": "Encrypted cross-device clipboard sync with pairing QR and temporary guest links.",
+    "category": "Productivity",
+    "defaultSection": "right",
+    "allowMultiple": false,
+    "defaults": {
+      "notifyOnReceive": true,
+      "notifyOnPeer": true
+    },
+    "schema": [
+      {
+        "key": "notifyOnReceive",
+        "type": "boolean",
+        "label": "Notify when clipboard is received",
+        "defaultValue": true
+      },
+      {
+        "key": "notifyOnPeer",
+        "type": "boolean",
+        "label": "Notify when a device connects",
+        "defaultValue": true
+      }
+    ]
+  }
+}
