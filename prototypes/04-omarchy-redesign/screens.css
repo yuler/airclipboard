@@ -1,0 +1,628 @@
+/* AirClipboard · Omarchy Shell Redesign v2 (Tokyo Night · Inline ? Hotkey Hints) */
+
+:root {
+  /* Exact Omarchy Tokyo Night tokens (/usr/share/omarchy/themes/tokyo-night/colors.toml) */
+  --tn-bg: #1a1b26;
+  --tn-bg-dark: #13141c;
+  --tn-bg-darker: #0e0e14;
+  --tn-bg-light: #24283b;
+  --tn-sel: #292e42;
+  --tn-muted: #414868;
+  --tn-fg: #a9b1d6;
+  --tn-fg-bright: #c0caf5;
+  --tn-fg-dark: #565f89;
+  --tn-acc: #7aa2f7;
+  --tn-green: #9ece6a;
+  --tn-yellow: #e0af68;
+  --tn-red: #f7768e;
+  --tn-cyan: #449dab;
+  --tn-line: rgba(169, 177, 214, 0.12);
+  --tn-line-hi: rgba(169, 177, 214, 0.22);
+  --tn-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---------- Omarchy KeyboardPanel frame (Tokyo Night) ---------- */
+.om-panel {
+  position: relative;
+  width: 368px;
+  padding: 14px 16px 12px;
+  background: var(--tn-bg);
+  color: var(--tn-fg);
+  border: 2px solid var(--tn-acc);
+  border-radius: 2px;
+  font-family: var(--tn-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 18px 44px var(--shadow);
+}
+
+/* ---------- Omarchy Overlay frame (Row 02) ---------- */
+.om-overlay-stage {
+  position: relative;
+  width: 720px;
+  padding: 22px;
+  background: radial-gradient(circle at 22% 14%, rgba(122, 162, 247, 0.12), transparent 55%),
+              rgba(14, 14, 20, 0.78);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 18px 44px var(--shadow);
+}
+
+body.light .om-overlay-stage {
+  background: radial-gradient(circle at 22% 14%, rgba(122, 162, 247, 0.16), transparent 55%),
+              rgba(19, 20, 28, 0.22);
+}
+
+.om-overlay {
+  position: relative;
+  background: var(--tn-bg);
+  color: var(--tn-fg);
+  border: 2px solid var(--tn-acc);
+  border-radius: 2px;
+  font-family: var(--tn-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+}
+
+/* ---------- Standard Lucide SVG icon ---------- */
+.ic {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.ic-sm {
+  width: 12px;
+  height: 12px;
+}
+
+.ic-xs {
+  width: 11px;
+  height: 11px;
+}
+
+/* ---------- Floating Top-Right Corner Hotkey Badge (only when ? toggle is ON) ---------- */
+.hkd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-family: var(--tn-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--tn-acc);
+  background: var(--tn-bg-dark);
+  border: 1px solid var(--tn-acc);
+  border-radius: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 5px rgba(14, 14, 20, 0.72);
+  pointer-events: none;
+}
+
+.hkd-corner {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  z-index: 3;
+}
+
+.hkd-above {
+  position: absolute;
+  top: -13px;
+  right: 0;
+  z-index: 3;
+}
+
+.hkd-row {
+  position: absolute;
+  top: -5px;
+  right: 2px;
+  z-index: 3;
+}
+
+/* ---------- Common Omarchy UI primitives ---------- */
+.om-sep {
+  height: 1px;
+  background: var(--tn-line);
+  margin: 10px 0;
+}
+
+.om-sec {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tn-fg-dark);
+  margin: 10px 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.om-sec:first-child {
+  margin-top: 0;
+}
+
+.om-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 2px;
+}
+
+.om-row.hover {
+  background: var(--tn-bg-light);
+}
+
+.om-row.sel {
+  background: var(--tn-sel);
+}
+
+.om-row-between {
+  justify-content: space-between;
+}
+
+.om-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.om-trunc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.om-bold {
+  font-weight: 700;
+  color: var(--tn-fg-bright);
+}
+
+.om-dim {
+  color: var(--tn-fg-dark);
+}
+
+.om-muted {
+  color: var(--tn-muted);
+}
+
+.om-acc {
+  color: var(--tn-acc);
+}
+
+.om-ok {
+  color: var(--tn-green);
+}
+
+.om-warn {
+  color: var(--tn-yellow);
+}
+
+.om-urg {
+  color: var(--tn-red);
+}
+
+.om-sm {
+  font-size: 11px;
+}
+
+.om-xs {
+  font-size: 10px;
+}
+
+.om-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tn-acc);
+  flex-shrink: 0;
+}
+
+.om-dot.ok {
+  background: var(--tn-green);
+}
+
+.om-dot.urg {
+  background: var(--tn-red);
+}
+
+/* Flat borderless header */
+.om-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+}
+
+.om-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 2px;
+  color: var(--tn-fg-dark);
+}
+
+.om-icon-btn.hover {
+  background: var(--tn-bg-light);
+  color: var(--tn-fg-bright);
+}
+
+.om-icon-btn.active {
+  background: var(--tn-sel);
+  color: var(--tn-acc);
+}
+
+/* Subtle ? trigger & expandable bottom hotkey tip bar */
+.om-foot-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.om-help-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  color: var(--tn-muted);
+}
+
+.om-help-trigger.on {
+  color: var(--tn-acc);
+  background: var(--tn-sel);
+}
+
+.om-tip-bar {
+  position: relative;
+  margin: 8px -16px -12px;
+  padding: 7px 14px;
+  background: var(--tn-bg-dark);
+  border-top: 1px solid var(--tn-line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 10px;
+  color: var(--tn-fg-dark);
+}
+
+.om-tip-bar kbd {
+  display: inline-block;
+  padding: 0 4px;
+  font-family: var(--tn-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--tn-acc);
+  background: var(--tn-bg-light);
+  border: 1px solid var(--tn-muted);
+  border-radius: 2px;
+  margin-right: 3px;
+}
+
+/* Flat toggle indicator */
+.om-toggle {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border: 1px solid var(--tn-muted);
+  border-radius: 2px;
+  background: var(--tn-bg-dark);
+  flex-shrink: 0;
+}
+
+.om-toggle.on {
+  border-color: var(--tn-acc);
+  background: var(--tn-sel);
+}
+
+.om-toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  background: var(--tn-fg-dark);
+  border-radius: 1px;
+}
+
+.om-toggle.on::after {
+  left: 16px;
+  background: var(--tn-acc);
+}
+
+/* Underlined flat tabs */
+.om-tabs {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  border-bottom: 1px solid var(--tn-line);
+  margin: 6px 0 10px;
+}
+
+.om-tab {
+  padding: 4px 2px 7px;
+  font-size: 11px;
+  color: var(--tn-fg-dark);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.om-tab.on {
+  color: var(--tn-fg-bright);
+  font-weight: 700;
+  border-bottom-color: var(--tn-acc);
+}
+
+/* Flat text input */
+.om-input {
+  padding: 6px 8px;
+  border: 1px solid var(--tn-muted);
+  border-radius: 2px;
+  background: var(--tn-bg-dark);
+  color: var(--tn-fg-bright);
+  font-family: var(--tn-mono);
+  font-size: 11px;
+}
+
+.om-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  border: 1px solid var(--tn-muted);
+  border-radius: 2px;
+  background: var(--tn-bg-light);
+  color: var(--tn-fg-bright);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.om-btn.pri {
+  border-color: var(--tn-acc);
+  background: var(--tn-sel);
+  color: var(--tn-acc);
+}
+
+.om-btn.urg {
+  border-color: rgba(247, 118, 142, 0.45);
+  background: rgba(247, 118, 142, 0.08);
+  color: var(--tn-red);
+}
+
+/* QR visual placeholder */
+.om-qr {
+  width: 152px;
+  height: 152px;
+  margin: 8px auto;
+  padding: 10px;
+  background: #ffffff;
+  border-radius: 2px;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  grid-template-rows: repeat(9, 1fr);
+  gap: 2px;
+}
+
+.om-qr i {
+  display: block;
+  background: #13141c;
+}
+
+.om-qr i.w {
+  background: transparent;
+}
+
+/* Overlay search + split pane */
+.ov-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--tn-bg-dark);
+  border-bottom: 1px solid var(--tn-line);
+}
+
+.ov-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--tn-line);
+  font-size: 11px;
+}
+
+.ov-chip {
+  padding: 2px 8px;
+  color: var(--tn-fg-dark);
+  border-radius: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ov-chip.on {
+  background: var(--tn-sel);
+  color: var(--tn-acc);
+  font-weight: 700;
+}
+
+.ov-split {
+  display: grid;
+  grid-template-columns: 44% 56%;
+  min-height: 276px;
+}
+
+.ov-pane-l {
+  border-right: 1px solid var(--tn-line);
+  padding: 6px 0;
+}
+
+.ov-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.ov-item.sel {
+  background: var(--tn-sel);
+}
+
+.ov-pane-r {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ov-preview-box {
+  flex: 1;
+  padding: 10px 12px;
+  background: var(--tn-bg-dark);
+  border: 1px solid var(--tn-line);
+  border-radius: 2px;
+  color: var(--tn-fg-bright);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ov-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--tn-bg-dark);
+  border-top: 1px solid var(--tn-line);
+  font-size: 10px;
+  color: var(--tn-fg-dark);
+}
+
+.ov-foot kbd {
+  display: inline-block;
+  padding: 0 4px;
+  font-family: var(--tn-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--tn-acc);
+  background: var(--tn-bg-light);
+  border: 1px solid var(--tn-muted);
+  border-radius: 2px;
+  margin-right: 3px;
+}
+
+/* Countdown progress bar (Guest) */
+.om-bar-track {
+  height: 4px;
+  background: var(--tn-bg-light);
+  border-radius: 1px;
+  overflow: hidden;
+  margin: 6px 0 10px;
+}
+
+.om-bar-fill {
+  height: 100%;
+  width: 78%;
+  background: var(--tn-acc);
+}
+
+/* Selectable code snippet inside frames */
+.om-code {
+  display: block;
+  padding: 7px 9px;
+  background: var(--tn-bg-dark);
+  border: 1px solid var(--tn-line);
+  border-radius: 2px;
+  font-family: var(--tn-mono);
+  font-size: 10.5px;
+  color: var(--tn-fg-bright);
+  word-break: break-all;
+}
+
+/* Below-frame numbered note list */
+.note-list {
+  margin: 10px 0 0;
+  padding: 0 0 0 18px;
+  max-width: 376px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.note-list.wide {
+  max-width: 720px;
+}
+
+.note-list li {
+  margin-bottom: 3px;
+}
+
+/* ---------- Numbered annotation pins ---------- */
+.pin {
+  position: absolute;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pri);
+  color: var(--pri-fg);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 2px 8px var(--shadow);
+}
+
+.pin.on,
+body.inline-notes .pin {
+  z-index: 8;
+}
+
+.pin-r {
+  flex-direction: row-reverse;
+}
+
+.pin-r.on::after,
+body.inline-notes .pin-r::after {
+  padding: 0 6px 0 10px;
+}
