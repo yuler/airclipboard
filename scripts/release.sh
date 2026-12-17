@@ -9,7 +9,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ui.sh
 source "$ROOT_DIR/scripts/lib/ui.sh"
 
-LINES=(desktop cli ios)
+RELEASE_LINES=(desktop cli ios)
 DRY_RUN=false
 MAX_COMMITS=10
 
@@ -98,7 +98,7 @@ TARGET_SUBJECT="$(git -C "$ROOT_DIR" log -1 --format=%s origin/main)"
 ui_step "Target commit: origin/main ($TARGET_SHA) $TARGET_SUBJECT"
 
 CHOICES=()
-for line in "${LINES[@]}"; do
+for line in "${RELEASE_LINES[@]}"; do
   prev="$(latest_tag_for "$line")"
   if [[ -n "$prev" ]]; then
     CHOICES+=("$(printf '%-9s (current: %s)' "$line" "$prev")")
