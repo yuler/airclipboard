@@ -4,25 +4,80 @@ import Foundation
 struct HistoryItem: Identifiable, Codable, Equatable {
     let id: UUID
     let remoteID: String?
+    let kind: String
     let text: String
+    let mime: String?
+    let filename: String?
+    let byteSize: Int?
+    let width: Int?
+    let height: Int?
+    let savedPath: String?
     let source: String
     let isLocal: Bool
     let timestamp: Date
 
+    var isImage: Bool { kind == "image" }
+    var isFile: Bool { kind == "file" }
+
+    var mediaSummary: String {
+        if isImage {
+            return MediaFormatters.imageSummary(mime: mime, width: width, height: height, byteSize: byteSize)
+        }
+        if isFile {
+            let name = (filename?.isEmpty == false) ? filename! : String(localized: "File")
+            if let size = MediaFormatters.formattedByteSize(byteSize) {
+                return "\(name) · \(size)"
+            }
+            return name
+        }
+        return text
+    }
+
     init(
         id: UUID = UUID(),
         remoteID: String? = nil,
+        kind: String = "text",
         text: String,
+        mime: String? = nil,
+        filename: String? = nil,
+        byteSize: Int? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        savedPath: String? = nil,
         source: String,
         isLocal: Bool,
         timestamp: Date = Date()
     ) {
         self.id = id
         self.remoteID = remoteID
+        self.kind = kind.isEmpty ? "text" : kind
         self.text = text
+        self.mime = mime
+        self.filename = filename
+        self.byteSize = byteSize
+        self.width = width
+        self.height = height
+        self.savedPath = savedPath
         self.source = source
         self.isLocal = isLocal
         self.timestamp = timestamp
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        remoteID = try c.decodeIfPresent(String.self, forKey: .remoteID)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "text"
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        mime = try c.decodeIfPresent(String.self, forKey: .mime)
+        filename = try c.decodeIfPresent(String.self, forKey: .filename)
+        byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        savedPath = try c.decodeIfPresent(String.self, forKey: .savedPath)
+        source = try c.decode(String.self, forKey: .source)
+        isLocal = try c.decode(Bool.self, forKey: .isLocal)
+        timestamp = try c.decode(Date.self, forKey: .timestamp)
     }
 }
 
@@ -40,6 +95,7 @@ final class ClipboardHistoryStore: ObservableObject {
     ]
 
     @Published private(set) var items: [HistoryItem] = []
+    @Published private(set) var thumbnails: [String: NSImage] = [:]
 
     @Published var memoryOnly: Bool {
         didSet {
@@ -189,19 +245,46 @@ final class ClipboardHistoryStore: ObservableObject {
 
     /// Replaces the history list with the authoritative pure shared group history from the daemon.
     func syncFromSharedGroup(_ payloads: [RecentPayload]) {
+        let existingByRemoteID: [String: UUID] = Dictionary(
+            items.compactMap { item in item.remoteID.map { ($0, item.id) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         items = payloads.prefix(Self.maxItems).map { payload in
             let isLocal = payload.direction == "sent" || payload.direction == "out"
             let source = payload.sender.isEmpty
                 ? (isLocal ? localSourceName : String(localized: "Remote"))
                 : payload.sender
             return HistoryItem(
+                id: existingByRemoteID[payload.id] ?? UUID(),
                 remoteID: payload.id,
+                kind: payload.effectiveKind,
                 text: payload.text,
+                mime: payload.mime,
+                filename: payload.filename,
+                byteSize: payload.byteSize,
+                width: payload.width,
+                height: payload.height,
+                savedPath: payload.savedPath,
                 source: source,
                 isLocal: isLocal,
                 timestamp: Date(timeIntervalSince1970: TimeInterval(payload.ts))
             )
         }
+        let validIDs = Set(payloads.prefix(Self.maxItems).map(\.id))
+        pruneThumbnails(keeping: validIDs)
+    }
+
+    func thumbnail(for remoteID: String?) -> NSImage? {
+        guard let remoteID else { return nil }
+        return thumbnails[remoteID]
+    }
+
+    func storeThumbnail(_ image: NSImage, for remoteID: String) {
+        thumbnails[remoteID] = image
+    }
+
+    func pruneThumbnails(keeping validIDs: Set<String>) {
+        thumbnails = thumbnails.filter { validIDs.contains($0.key) }
     }
 
     /// Writes text to NSPasteboard without triggering a duplicate local monitor entry.
@@ -229,9 +312,23 @@ final class ClipboardHistoryStore: ObservableObject {
     func filteredItems(matching query: String) -> [HistoryItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return items }
-        return items.filter {
-            $0.text.localizedCaseInsensitiveContains(trimmed)
-                || $0.source.localizedCaseInsensitiveContains(trimmed)
+        return items.filter { item in
+            if item.text.localizedCaseInsensitiveContains(trimmed)
+                || item.source.localizedCaseInsensitiveContains(trimmed)
+                || (item.filename?.localizedCaseInsensitiveContains(trimmed) ?? false)
+                || (item.mime?.localizedCaseInsensitiveContains(trimmed) ?? false) {
+                return true
+            }
+            if item.isImage {
+                return "image".localizedCaseInsensitiveContains(trimmed)
+                    || "图片".localizedCaseInsensitiveContains(trimmed)
+                    || item.mediaSummary.localizedCaseInsensitiveContains(trimmed)
+            }
+            if item.isFile {
+                return "file".localizedCaseInsensitiveContains(trimmed)
+                    || "文件".localizedCaseInsensitiveContains(trimmed)
+            }
+            return false
         }
     }
 

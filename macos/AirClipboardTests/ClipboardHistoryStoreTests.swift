@@ -140,4 +140,48 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.filteredItems(matching: "example").map(\.text), ["https://example.com"])
         XCTAssertEqual(store.filteredItems(matching: "iphone").map(\.text), ["meeting notes"])
     }
+
+    func testSyncFromSharedGroupIncludesImagesAndThumbnails() {
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let payloads = [
+            RecentPayload(
+                id: "img-1",
+                kind: "image",
+                mime: "image/png",
+                filename: "screenshot.png",
+                byteSize: 4096,
+                width: 1280,
+                height: 720,
+                sender: "iPhone",
+                direction: "received",
+                route: "direct",
+                ts: 200
+            ),
+            RecentPayload(id: "txt-1", text: "hello", sender: "Mac", direction: "sent", route: "direct", ts: 100),
+        ]
+        store.syncFromSharedGroup(payloads)
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertTrue(store.items[0].isImage)
+        XCTAssertEqual(store.items[0].width, 1280)
+        XCTAssertEqual(store.items[0].height, 720)
+        XCTAssertEqual(store.filteredItems(matching: "image").map(\.remoteID), ["img-1"])
+        XCTAssertEqual(store.filteredItems(matching: "图片").map(\.remoteID), ["img-1"])
+        XCTAssertEqual(store.filteredItems(matching: "1280").map(\.remoteID), ["img-1"])
+
+        store.storeThumbnail(NSImage(size: NSSize(width: 10, height: 10)), for: "img-1")
+        XCTAssertNotNil(store.thumbnail(for: "img-1"))
+        store.syncFromSharedGroup([payloads[1]])
+        XCTAssertNil(store.thumbnail(for: "img-1"))
+    }
+
+    func testMediaFormattersSummaryAndUniqueURL() throws {
+        let summary = MediaFormatters.imageSummary(mime: "image/png", width: 800, height: 600, byteSize: 2048)
+        XCTAssertTrue(summary.contains("PNG"))
+        XCTAssertTrue(summary.contains("800×600"))
+
+        let first = tempDir.appendingPathComponent("photo.png")
+        try Data("a".utf8).write(to: first)
+        let unique = MediaFormatters.uniqueURL(in: tempDir, preferredFilename: "photo.png")
+        XCTAssertEqual(unique.lastPathComponent, "photo (2).png")
+    }
 }

@@ -4,6 +4,9 @@ struct HistoryPanelView: View {
     @ObservedObject var store: ClipboardHistoryStore
     @ObservedObject var state: HistoryPanelState
     let onSelect: (HistoryItem) -> Void
+    let onCopyOnly: (HistoryItem) -> Void
+    let onSave: (HistoryItem) -> Void
+    let onSaveAs: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
     let onClose: () -> Void
 
@@ -11,6 +14,11 @@ struct HistoryPanelView: View {
 
     private var filtered: [HistoryItem] {
         store.filteredItems(matching: state.query)
+    }
+
+    private var selectedItem: HistoryItem? {
+        guard filtered.indices.contains(state.selectedIndex) else { return nil }
+        return filtered[state.selectedIndex]
     }
 
     var body: some View {
@@ -84,12 +92,15 @@ struct HistoryPanelView: View {
                                     onSelect(item)
                                 }
                                 .contextMenu {
-                                    Button("Copy") { onSelect(item) }
-                                    Button("Delete from Group", role: .destructive) {
+                                    Button("Paste (⏎)") { onSelect(item) }
+                                    Button("Copy (⌘C)") { onCopyOnly(item) }
+                                    if item.isImage || item.isFile {
+                                        Button("Save to Downloads (⌘S)") { onSave(item) }
+                                        Button("Save As… (⇧⌘S)") { onSaveAs(item) }
+                                    }
+                                    Divider()
+                                    Button("Delete from Group (⌘⌫)", role: .destructive) {
                                         onDelete(item)
-                                        if state.selectedIndex >= filtered.count - 1 {
-                                            state.selectedIndex = max(0, filtered.count - 2)
-                                        }
                                     }
                                 }
                         }
@@ -109,12 +120,33 @@ struct HistoryPanelView: View {
 
     private func row(for item: HistoryItem, isSelected: Bool) -> some View {
         HStack(alignment: .center, spacing: 10) {
+            if item.isImage {
+                imageThumbnail(for: item, isSelected: isSelected)
+            } else if item.isFile {
+                Image(systemName: "doc.fill")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                    .frame(width: 40, height: 40)
+                    .background(
+                        isSelected ? Color.white.opacity(0.18) : Color.secondary.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+            }
+
             VStack(alignment: .leading, spacing: 3) {
-                Text(previewText(item.text))
-                    .font(.system(.callout))
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .foregroundStyle(isSelected ? .white : .primary)
+                if item.isImage || item.isFile {
+                    Text(item.mediaSummary)
+                        .font(.system(.callout, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .foregroundStyle(isSelected ? .white : .primary)
+                } else {
+                    Text(previewText(item.text))
+                        .font(.system(.callout))
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .foregroundStyle(isSelected ? .white : .primary)
+                }
 
                 HStack(spacing: 6) {
                     Text(item.source)
@@ -155,11 +187,36 @@ struct HistoryPanelView: View {
         .contentShape(Rectangle())
     }
 
+    @ViewBuilder
+    private func imageThumbnail(for item: HistoryItem, isSelected: Bool) -> some View {
+        if let thumb = store.thumbnail(for: item.remoteID) {
+            Image(nsImage: thumb)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isSelected ? Color.white.opacity(0.35) : Color.primary.opacity(0.1), lineWidth: 0.5)
+                )
+        } else {
+            Image(systemName: "photo")
+                .font(.title3)
+                .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                .frame(width: 40, height: 40)
+                .background(
+                    isSelected ? Color.white.opacity(0.18) : Color.secondary.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+        }
+    }
+
     private var footerBar: some View {
         HStack {
-            Text("↑↓ Navigate · ⏎ Paste/Copy · Esc Close")
+            Text(footerHintText)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             Spacer()
             if !store.items.isEmpty {
                 Text("\(filtered.count)/\(store.items.count)")
@@ -169,6 +226,13 @@ struct HistoryPanelView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private var footerHintText: String {
+        if let selected = selectedItem, selected.isImage || selected.isFile {
+            return String(localized: "⏎ Paste · ⌘C Copy · ⌘S Save · ⌘⌫ Delete · Esc")
+        }
+        return String(localized: "⏎ Paste · ⌘C Copy · ⌘⌫ Delete · Esc")
     }
 
     private func previewText(_ raw: String) -> String {

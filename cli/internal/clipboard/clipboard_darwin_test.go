@@ -3,8 +3,13 @@
 package clipboard
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"os"
 	"testing"
 )
@@ -101,5 +106,84 @@ func TestPasteboardInvalidUTF8LeavesContentsAlone(t *testing.T) {
 	}
 	if got, _ := p.Read(); got != "keep" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func makeTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func makeTestJPEG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 0, G: 128, B: 255, A: 255})
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestPasteboardImagePNGPoolRoundTrip(t *testing.T) {
+	p := newTestPasteboard(t)
+	want := makeTestPNG(t)
+	before := p.ChangeCount()
+	if err := p.WriteImage(want, "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	if p.ChangeCount() == before {
+		t.Fatal("change count did not advance after WriteImage")
+	}
+	got, mime, err := p.ReadImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mime != "image/png" {
+		t.Fatalf("mime = %q, want image/png", mime)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("round-trip PNG bytes differ (got %d bytes, want %d)", len(got), len(want))
+	}
+	// Image pasteboard must not leak as text.
+	if text, err := p.Read(); err != nil || text != "" {
+		t.Fatalf("Read() on image pasteboard = (%q, %v), want empty", text, err)
+	}
+}
+
+func TestPasteboardImageJPEGNormalizedToPNG(t *testing.T) {
+	p := newTestPasteboard(t)
+	jpg := makeTestJPEG(t)
+	if err := p.WriteImage(jpg, "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	got, mime, err := p.ReadImage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mime != "image/png" {
+		t.Fatalf("mime = %q, want image/png", mime)
+	}
+	if !bytes.HasPrefix(got, pngMagic) {
+		t.Fatal("expected normalized PNG output")
+	}
+}
+
+func TestPasteboardImageEmptyAndConcealed(t *testing.T) {
+	p := newTestPasteboard(t)
+	if _, _, err := p.ReadImage(); err == nil {
+		t.Fatal("expected error reading image from empty pasteboard")
+	}
+	if err := p.writeImage(makeTestPNG(t), "image/png", "org.nspasteboard.ConcealedType"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.ReadImage(); !errors.Is(err, ErrConcealed) {
+		t.Fatalf("want ErrConcealed, got %v", err)
 	}
 }
