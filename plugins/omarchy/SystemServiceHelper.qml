@@ -23,6 +23,13 @@ Item {
   property bool relayTestOk: false
   property var _relayTestCb: null
 
+  property var devInfo: null
+  property bool pluginReloading: false
+
+  onPluginDirChanged: {
+    if (root.pluginDir !== "") root.refreshDevInfo()
+  }
+
   readonly property string firewallCommand: firewallBlockedPort > 0
     ? ("sudo ufw allow " + firewallBlockedPort + "/tcp comment 'AirClipboard'")
     : ""
@@ -221,5 +228,42 @@ Item {
     relayTestProc.stdinEnabled = true
     relayTestProc.running = true
     relayTestProc.write(JSON.stringify({ url: trimmed, token: String(token || "") }) + "\n")
+  }
+
+  Process {
+    id: devInfoProc
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var trimmed = String(text || "").trim()
+        if (!trimmed) return
+        try {
+          root.devInfo = JSON.parse(trimmed)
+        } catch (e) {}
+      }
+    }
+  }
+
+  Process {
+    id: pluginReloadProc
+    command: ["omarchy-shell", "-q", "shell", "rescanPlugins"]
+    running: false
+    onExited: function(exitCode, exitStatus) {
+      root.pluginReloading = false
+      root.refreshDevInfo()
+    }
+  }
+
+  function refreshDevInfo() {
+    if (!root.pluginDir || devInfoProc.running) return
+    devInfoProc.command = ["python3", "-u", root.pluginDir + "/daemon_bridge.py", "dev-info"]
+    devInfoProc.running = true
+  }
+
+  function reloadPlugin() {
+    if (root.pluginReloading || pluginReloadProc.running) return
+    root.pluginReloading = true
+    pluginReloadProc.running = true
   }
 }

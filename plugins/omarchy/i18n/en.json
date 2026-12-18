@@ -203,5 +203,13 @@
   "notify.receivedBody": "From %1 via %2",
   "notify.aDevice": "A device",
   "notify.peerTitle": "Device connected",
-  "notify.peerBody": "%1 connected via %2"
+  "notify.peerBody": "%1 connected via %2",
+
+  "dev.badge": "DEV",
+  "dev.reload": "Reload",
+  "dev.reloading": "Reloading...",
+  "dev.dirty": "dirty",
+  "dev.pluginProd": "plugin: prod",
+  "dev.daemonOffline": "daemon: offline",
+  "dev.daemonProd": "prod"
 }
