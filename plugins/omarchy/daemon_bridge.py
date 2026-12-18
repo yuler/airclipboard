@@ -397,12 +397,65 @@ def cmd_test_relay():
         return 0
 
 
+def _git_output(cwd: str, args: list, timeout: float = 1.5):
+    try:
+        proc = subprocess.run(
+            ["git", "-C", cwd] + args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode("utf-8", errors="replace").strip()
+    except Exception:
+        return None
+
+
+def cmd_dev_info():
+    config_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if not config_home:
+        config_home = os.path.join(os.path.expanduser("~"), ".config")
+    installed_dir = os.path.join(config_home, "omarchy", "plugins", "airclipboard")
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+
+    linked = os.path.islink(installed_dir)
+    if linked:
+        real_dir = os.path.realpath(installed_dir)
+    else:
+        real_dir = os.path.realpath(script_dir)
+
+    managed_marker = os.path.join(real_dir, ".managed.json")
+    in_git = _git_output(real_dir, ["rev-parse", "--is-inside-work-tree"]) == "true"
+    plugin_dev = linked or os.path.islink(script_dir) or (in_git and not os.path.exists(managed_marker))
+
+    branch = ""
+    commit = ""
+    dirty = False
+    if plugin_dev and in_git:
+        branch = _git_output(real_dir, ["rev-parse", "--abbrev-ref", "HEAD"]) or ""
+        commit = _git_output(real_dir, ["rev-parse", "--short", "HEAD"]) or ""
+        porcelain = _git_output(real_dir, ["status", "--porcelain"])
+        dirty = bool(porcelain)
+
+    emit({
+        "plugin_dev": plugin_dev,
+        "linked": linked,
+        "branch": branch,
+        "commit": commit,
+        "dirty": dirty,
+        "target": real_dir if plugin_dev else "",
+    })
+    return 0
+
+
 def main():
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
     if len(sys.argv) < 2:
-        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy|ufw-check|test-relay>\n")
+        sys.stderr.write("usage: daemon_bridge.py <watch|call|copy|ufw-check|test-relay|dev-info>\n")
         return 2
     sub = sys.argv[1]
     if sub == "watch":
@@ -416,6 +469,8 @@ def main():
         return cmd_ufw_check(sys.argv[2:])
     if sub == "test-relay":
         return cmd_test_relay()
+    if sub == "dev-info":
+        return cmd_dev_info()
     sys.stderr.write(f"unknown subcommand: {sub}\n")
     return 2
 

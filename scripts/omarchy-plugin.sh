@@ -8,6 +8,8 @@ source "$ROOT_DIR/scripts/lib/ui.sh"
 PLUGIN_ID="airclipboard"
 PLUGIN_SRC="$ROOT_DIR/plugins/omarchy"
 PLUGIN_DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$PLUGIN_ID"
+BACKUP_DIR="${AIRCLIPBOARD_PROD_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/airclipboard/prod-backup}"
+BACKUP_PLUGIN="$BACKUP_DIR/omarchy-plugin"
 
 require_linux_omarchy() {
   if [[ "$(uname -s)" != "Linux" ]]; then
@@ -33,11 +35,45 @@ cmd_link() {
   require_linux_omarchy
   mkdir -p "$(dirname "$PLUGIN_DEST")"
   if [[ -e "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST" ]]; then
-    ui_err "$PLUGIN_DEST exists and is not a symlink. Remove or back it up first."
-    exit 1
+    mkdir -p "$BACKUP_DIR"
+    rm -rf "$BACKUP_PLUGIN"
+    mv "$PLUGIN_DEST" "$BACKUP_PLUGIN"
+    ui_ok "Backed up production plugin to $BACKUP_PLUGIN"
   fi
   ln -sfn "$PLUGIN_SRC" "$PLUGIN_DEST"
   ui_ok "Linked $PLUGIN_DEST -> $PLUGIN_SRC"
+
+  ui_step "Rescanning Omarchy Shell plugins..."
+  omarchy-shell -q shell rescanPlugins
+  ui_ok "Omarchy Shell rescanned plugins"
+}
+
+cmd_prod() {
+  require_linux_omarchy
+  mkdir -p "$(dirname "$PLUGIN_DEST")"
+
+  if [[ -e "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST" ]]; then
+    ui_ok "Plugin is already using production directory: $PLUGIN_DEST"
+    return 0
+  fi
+
+  if [[ -d "$BACKUP_PLUGIN" ]]; then
+    if [[ -L "$PLUGIN_DEST" ]]; then
+      rm -f "$PLUGIN_DEST"
+    fi
+    mv "$BACKUP_PLUGIN" "$PLUGIN_DEST"
+    ui_ok "Restored production plugin to $PLUGIN_DEST"
+  elif command -v airclipboard >/dev/null 2>&1; then
+    if [[ -L "$PLUGIN_DEST" ]]; then
+      rm -f "$PLUGIN_DEST"
+    fi
+    ui_warn "No plugin backup found at $BACKUP_PLUGIN; installing embedded plugin via airclipboard..."
+    airclipboard omarchy install --no-systemd --no-desktop
+    return 0
+  else
+    ui_err "No production plugin backup found at $BACKUP_PLUGIN and airclipboard is not on PATH."
+    exit 1
+  fi
 
   ui_step "Rescanning Omarchy Shell plugins..."
   omarchy-shell -q shell rescanPlugins
@@ -209,7 +245,7 @@ PY
 
 subcommand="${1:-}"
 if [[ -z "$subcommand" ]]; then
-  ui_err "Usage: $0 <dev|link|unlink|reload|check> [args...]"
+  ui_err "Usage: $0 <dev|link|prod|unlink|reload|check> [args...]"
   exit 1
 fi
 shift
@@ -217,11 +253,12 @@ shift
 case "$subcommand" in
   dev) cmd_dev "$@" ;;
   link) cmd_link "$@" ;;
+  prod) cmd_prod "$@" ;;
   unlink) cmd_unlink "$@" ;;
   reload) cmd_reload "$@" ;;
   check) cmd_check "$@" ;;
   *)
-    ui_err "Unknown subcommand: $subcommand (expected: dev, link, unlink, reload, check)"
+    ui_err "Unknown subcommand: $subcommand (expected: dev, link, prod, unlink, reload, check)"
     exit 1
     ;;
 esac

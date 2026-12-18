@@ -24,15 +24,22 @@ airclipboard omarchy uninstall   # Remove plugin, bar widget, launcher, and syst
 
 Open the AirClipboard panel from the bar icon, from the **Apps** launcher (`Super + Space` → `AirClipboard`), or via `omarchy-shell shell summon airclipboard`.
 
-### Local development (symlink from repo)
+### Local development (switch between local dev and production)
 
-1. Run the mise dev setup task (symlinks the plugin, enables it in the bar, rescans Omarchy Shell, and runs preflight checks):
+Switch both the CLI binary (`~/.local/bin/airclipboard`) and the Omarchy plugin (`~/.config/omarchy/plugins/airclipboard`) to the current repo/worktree (automatically backing up the existing production binary and plugin directory):
 
-   ```bash
-   mise run plugin:omarchy:dev
-   ```
+```bash
+mise run dev:local    # Build dev CLI + symlink plugin, restart systemd daemon, rescan Omarchy Shell
+mise run dev:status   # Show whether CLI, daemon, and plugin are running dev or prod
+mise run dev:prod     # Restore backed-up production CLI + plugin, restart daemon, rescan
+```
 
-   Other helper tasks: `plugin:omarchy:link`, `plugin:omarchy:unlink`, `plugin:omarchy:reload` (or `mise run plugin:omarchy:reload -- --restart`), and `plugin:omarchy:check`.
+Or switch each piece independently:
+
+- CLI only: `mise run cli:link` / `mise run cli:prod`
+- Plugin only: `mise run plugin:omarchy:link` / `mise run plugin:omarchy:prod` / `mise run plugin:omarchy:reload` (or `-- --restart`) / `mise run plugin:omarchy:check`
+
+When running in dev mode, the panel displays a compact **DEV** status strip with the linked git `branch@commit`, dirty state, connected daemon version, and a quick **Reload** button.
 
 ## Features
 

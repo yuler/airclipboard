@@ -40,6 +40,20 @@ depends = ["cli:fmt", "relay:fmt"]
 description = "Select a prototype under prototypes/ and open it in the browser (accepts optional name)"
 run = "./scripts/prototypes.sh"
 
+# ── Local Dev / Prod Switch ───────────────────────────────────────────────────
+
+[tasks."dev:local"]
+description = "Switch CLI binary + Omarchy plugin to local dev build/symlink (backs up prod, restarts daemon & rescans)"
+run = "./scripts/dev-switch.sh local"
+
+[tasks."dev:prod"]
+description = "Restore backed-up production CLI binary + Omarchy plugin (restarts daemon & rescans)"
+run = "./scripts/dev-switch.sh prod"
+
+[tasks."dev:status"]
+description = "Show whether CLI binary, systemd daemon, and Omarchy plugin are running dev or prod"
+run = "./scripts/dev-switch.sh status"
+
 # ── CLI (Go) ──────────────────────────────────────────────────────────────────
 
 [tasks."cli:dev"]
@@ -56,6 +70,14 @@ description = "Build airclipboard binary into cli/build/airclipboard"
 depends = ["cli:bundle-omarchy"]
 dir = "cli"
 run = "mkdir -p build && go build -o build/airclipboard ./cmd/airclipboard"
+
+[tasks."cli:link"]
+description = "Build local dev CLI, symlink ~/.local/bin/airclipboard (backing up prod), and restart daemon"
+run = "./scripts/dev-switch.sh cli-link"
+
+[tasks."cli:prod"]
+description = "Restore backed-up production ~/.local/bin/airclipboard and restart daemon"
+run = "./scripts/dev-switch.sh cli-prod"
 
 [tasks."cli:test"]
 description = "Run Go unit tests with race detector"
@@ -211,8 +233,12 @@ description = "Link Omarchy plugin, enable in bar, rescan shell, and run preflig
 run = "./scripts/omarchy-plugin.sh dev"
 
 [tasks."plugin:omarchy:link"]
-description = "Symlink plugins/omarchy into ~/.config/omarchy/plugins/airclipboard and rescan"
+description = "Symlink plugins/omarchy into ~/.config/omarchy/plugins/airclipboard (backing up prod) and rescan"
 run = "./scripts/omarchy-plugin.sh link"
+
+[tasks."plugin:omarchy:prod"]
+description = "Restore backed-up production Omarchy plugin directory and rescan"
+run = "./scripts/omarchy-plugin.sh prod"
 
 [tasks."plugin:omarchy:unlink"]
 description = "Disable Omarchy plugin, remove its symlink, and rescan"
