@@ -22,6 +22,41 @@ final class DaemonClientTests: XCTestCase {
         XCTAssertEqual(items[0].sender, "iPhone")
     }
 
+    func testRecentDecodesImageWithoutTextField() throws {
+        let json = """
+        [
+            {"id":"img-1","kind":"image","mime":"image/png","filename":"photo.png","byte_size":2048,"width":800,"height":600,"saved_path":"/tmp/img-1.png","sender":"iPhone","direction":"received","route":"direct","ts":100},
+            {"id":"txt-1","text":"hello","sender":"Mac","direction":"sent","route":"relay","ts":99}
+        ]
+        """
+        let s = try FakeSocketServer { _, fd in
+            FakeSocketServer.reply(fd, body: json)
+        }
+        let items = try DaemonClient(socketPath: s.path).recent()
+        XCTAssertEqual(items.count, 2)
+        XCTAssertTrue(items[0].isImage)
+        XCTAssertEqual(items[0].text, "")
+        XCTAssertEqual(items[0].mime, "image/png")
+        XCTAssertEqual(items[0].filename, "photo.png")
+        XCTAssertEqual(items[0].byteSize, 2048)
+        XCTAssertEqual(items[0].width, 800)
+        XCTAssertEqual(items[0].height, 600)
+        XCTAssertEqual(items[0].savedPath, "/tmp/img-1.png")
+        XCTAssertFalse(items[1].isImage)
+        XCTAssertEqual(items[1].text, "hello")
+    }
+
+    func testRecentMediaFetchesBytes() throws {
+        let payload = "PNGDATA123"
+        let s = try FakeSocketServer { _, fd in
+            FakeSocketServer.reply(fd, body: payload)
+        }
+        let data = try DaemonClient(socketPath: s.path).recentMedia(id: "img 1")
+        XCTAssertEqual(String(data: data, encoding: .utf8), payload)
+        XCTAssertEqual(s.requests.first?.method, "GET")
+        XCTAssertEqual(s.requests.first?.path, "/recent/img%201/media")
+    }
+
     func testPostsAndPaths() throws {
         let s = try FakeSocketServer { _, fd in FakeSocketServer.reply(fd, body: "{}") }
         let c = DaemonClient(socketPath: s.path)
