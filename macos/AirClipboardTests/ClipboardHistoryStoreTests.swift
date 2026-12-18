@@ -268,4 +268,84 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         let unique = MediaFormatters.uniqueURL(in: tempDir, preferredFilename: "photo.png")
         XCTAssertEqual(unique.lastPathComponent, "photo (2).png")
     }
+
+    func testRemoteImageCacheSurvivesSyncFromSharedGroupUUIDRegeneration() {
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let payload = RecentPayload(
+            id: "img-remote-1",
+            kind: "image",
+            mime: "image/png",
+            filename: "Photo.png",
+            byteSize: 1024,
+            width: 100,
+            height: 80,
+            savedPath: nil,
+            sender: "iPhone 14 Pro",
+            direction: "received",
+            route: "relay",
+            ts: 300
+        )
+        store.syncFromSharedGroup([payload])
+        XCTAssertNil(store.image(for: store.items[0]))
+
+        let img = NSImage(size: NSSize(width: 100, height: 80))
+        let prevRev = store.remoteImageRevision
+        store.storeRemoteImage(img, for: "img-remote-1")
+        XCTAssertNotEqual(store.remoteImageRevision, prevRev)
+        XCTAssertNotNil(store.image(for: store.items[0]))
+
+        // Re-sync creates a new UUID for the HistoryItem, but cache stays hit via remoteID.
+        let oldID = store.items[0].id
+        store.syncFromSharedGroup([payload])
+        XCTAssertNotEqual(store.items[0].id, oldID)
+        XCTAssertNotNil(store.image(for: store.items[0]))
+    }
+
+    func testLoadFullImageFallsBackToDaemonRecentMediaEndpoint() async throws {
+        // Build a minimal valid 1x1 PNG.
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 2,
+            pixelsHigh: 2,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let pngData = rep.representation(using: .png, properties: [:])!
+
+        let server = try FakeSocketServer { req, fd in
+            if req.method == "GET" && req.path == "/recent/img-42/media" {
+                FakeSocketServer.replyData(fd, body: pngData, contentType: "image/png")
+            } else {
+                FakeSocketServer.reply(fd, status: 404, body: "not found")
+            }
+        }
+
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let model = AppModel(client: DaemonClient(socketPath: server.path), history: store)
+        let loaded = await model.loadFullImage(id: "img-42", savedPath: "/nonexistent/path/img-42.png")
+        withExtendedLifetime(server) {}
+        XCTAssertNotNil(loaded)
+        XCTAssertNotNil(store.remoteImage(for: "img-42"))
+        XCTAssertNotNil(store.thumbnail(for: "img-42"))
+    }
+
+    func testDaemonVersionCheckAndRouteLabel() {
+        XCTAssertTrue(DaemonVersionCheck.isOlder(daemon: "0.1.0", than: "0.1.1"))
+        XCTAssertTrue(DaemonVersionCheck.isOlder(daemon: "cli-v0.1.0", than: "0.1.1"))
+        XCTAssertTrue(DaemonVersionCheck.isOlder(daemon: "v0.1.0", than: "0.2.0"))
+        XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: "0.1.1", than: "0.1.1"))
+        XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: "0.2.0", than: "0.1.1"))
+        XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: "dev", than: "0.1.1"))
+        XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: nil, than: "0.1.1"))
+
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct"), "LAN")
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "lan"), "LAN")
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay"), "Relay")
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: ""), "")
+    }
 }

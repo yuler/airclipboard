@@ -52,7 +52,7 @@ struct PopoverView: View {
             historyHintBar
         }
         .padding(14)
-        .frame(width: 360)
+        .frame(width: 380)
         .alert("New Device Group", isPresented: $showingNewGroup) {
             TextField("Group Name (e.g. Work)", text: $newGroupName)
             Button("Create") {
@@ -269,16 +269,14 @@ struct PopoverView: View {
         }
         .buttonStyle(.plain)
 
+        // Connected device pills live in Views/ConnectedPeersStrip.swift.
+        ConnectedPeersStrip(peers: model.status?.connectedPeers ?? [])
+
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Shared History")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                if let peers = model.status?.connectedPeers, !peers.isEmpty {
-                    Text("· \(peers.count + 1) devices")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
                 Spacer()
                 if !model.recent.isEmpty {
                     Button("Clear All") {
@@ -311,25 +309,31 @@ struct PopoverView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 240)
+                .frame(minHeight: 220, maxHeight: 360)
             }
         }
 
-        HStack {
+        HStack(spacing: 10) {
             Button {
                 model.screen = .pair
             } label: {
                 Label("Invite QR", systemImage: "qrcode")
+                    .font(.callout.weight(.medium))
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
+            .buttonStyle(.bordered)
             Button {
                 model.screen = .guest
             } label: {
                 Label(model.guests.isEmpty ? "Guest" : "Guest (Active)", systemImage: "link")
+                    .font(.callout.weight(.medium))
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
+            .buttonStyle(.bordered)
         }
-        .controlSize(.small)
+        .controlSize(.large)
     }
 
     private func historyRow(_ item: RecentPayload) -> some View {

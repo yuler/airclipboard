@@ -372,3 +372,46 @@ func TestSocketRecentMediaEndpoint(t *testing.T) {
 		t.Fatalf("missing ID status = %d, want 404", rec404.Code)
 	}
 }
+
+func TestRecentMediaRewritesDeletedCacheFile(t *testing.T) {
+	d, _, chID, encKey := newTestDaemonForMedia(t, "http://127.0.0.1:1")
+	imgBytes := makeTestPNG(t, 12, 9)
+	env, err := crypto.EncryptMediaEnvelope(encKey, chID, "ios-1", "iPhone", crypto.KindImage, "image/png", "pic.png", imgBytes, 12, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.handleIncoming(encKey, chID, env, "direct"); err != nil {
+		t.Fatal(err)
+	}
+	recent := d.Recent()
+	if len(recent) != 1 || recent[0].SavedPath == "" {
+		t.Fatalf("expected initial SavedPath, got %+v", recent)
+	}
+	origPath := recent[0].SavedPath
+	if err := os.Remove(origPath); err != nil {
+		t.Fatalf("remove cache file: %v", err)
+	}
+
+	mux := d.socketMux(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/recent/"+env.ID+"/media", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /recent/{id}/media after cache purge = %d, want 200", rec.Code)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), imgBytes) {
+		t.Fatalf("body mismatch: got %d bytes, want %d", rec.Body.Len(), len(imgBytes))
+	}
+
+	updated := d.Recent()
+	if len(updated) != 1 || updated[0].SavedPath == "" {
+		t.Fatalf("expected SavedPath to be restored, got %+v", updated)
+	}
+	restored, err := os.ReadFile(updated[0].SavedPath)
+	if err != nil {
+		t.Fatalf("expected rewritten cache file at %q: %v", updated[0].SavedPath, err)
+	}
+	if !bytes.Equal(restored, imgBytes) {
+		t.Fatalf("rewritten cache file mismatch")
+	}
+}

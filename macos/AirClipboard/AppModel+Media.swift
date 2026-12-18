@@ -1,7 +1,42 @@
 import AppKit
 import Foundation
 
+enum DaemonVersionCheck {
+    /// Returns true only when both versions parse as numeric semver (ignoring "dev")
+    /// and the running daemon version is strictly older than the bundled app version.
+    static func isOlder(daemon: String?, than app: String?) -> Bool {
+        guard let d = parseSemver(daemon), let a = parseSemver(app) else { return false }
+        return d < a
+    }
+
+    static func parseSemver(_ raw: String?) -> (Int, Int, Int)? {
+        guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        if s.caseInsensitiveCompare("dev") == .orderedSame { return nil }
+        if let vRange = s.range(of: "v", options: .caseInsensitive) {
+            let afterV = String(s[vRange.upperBound...])
+            if let first = afterV.first, first.isNumber {
+                s = afterV
+            }
+        }
+        if let dash = s.firstIndex(where: { $0 == "-" || $0 == "+" }) {
+            s = String(s[..<dash])
+        }
+        let parts = s.split(separator: ".")
+        guard parts.count == 2 || parts.count == 3,
+              let major = Int(parts[0]),
+              let minor = Int(parts[1]) else { return nil }
+        let patch = parts.count == 3 ? Int(parts[2]) : 0
+        guard let patch else { return nil }
+        return (major, minor, patch)
+    }
+}
+
 extension AppModel {
+    var isRunningOlderDaemon: Bool {
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        return DaemonVersionCheck.isOlder(daemon: status?.daemonVersion, than: appVersion)
+    }
+
     func writeRecentAndWait(id: String) async -> Bool {
         let c = client
         return await Task.detached { (try? c.writeRecent(id: id)) != nil }.value
@@ -48,6 +83,23 @@ extension AppModel {
             }
             return try? c.recentMedia(id: id)
         }.value
+    }
+
+    func loadFullImage(id: String, savedPath: String?) async -> NSImage? {
+        if let cached = history?.remoteImage(for: id) {
+            return cached
+        }
+        guard let data = await loadMediaData(id: id, savedPath: savedPath),
+              !data.isEmpty,
+              let image = NSImage(data: data) else {
+            return nil
+        }
+        history?.storeRemoteImage(image, for: id)
+        if history?.thumbnail(for: id) == nil,
+           let thumb = MediaFormatters.makeThumbnail(from: data) {
+            history?.storeThumbnail(thumb, for: id)
+        }
+        return image
     }
 
     func saveImageToDownloads(id: String, filename: String?, mime: String?, savedPath: String?) async {
