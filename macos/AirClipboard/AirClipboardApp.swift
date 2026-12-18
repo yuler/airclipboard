@@ -47,7 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return await self.model.writeRecentAndWait(id: remoteID)
             },
             onSaveItem: { [weak self] item in
-                guard let self, let remoteID = item.remoteID else { return }
+                guard let self else { return }
+                guard let remoteID = item.remoteID else {
+                    // Local-only history items have no daemon record; save from the local store.
+                    await self.model.saveLocalHistoryItemToDownloads(item, store: self.history)
+                    return
+                }
                 await self.model.saveImageToDownloads(
                     id: remoteID,
                     filename: item.filename,
@@ -56,7 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
             },
             onSaveItemAs: { [weak self] item in
-                guard let self, let remoteID = item.remoteID else { return }
+                guard let self else { return }
+                guard let remoteID = item.remoteID else {
+                    await self.model.saveLocalHistoryItemWithPanel(item, store: self.history)
+                    return
+                }
                 await self.model.saveImageWithPanel(
                     id: remoteID,
                     filename: item.filename,
