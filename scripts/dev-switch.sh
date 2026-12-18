@@ -92,7 +92,7 @@ cmd_cli_prod() {
   else
     ui_err "No production CLI backup found at $BACKUP_BIN."
     ui_warn "Reinstall the latest release or run 'airclipboard upgrade' to restore production."
-    exit 1
+    return 1
   fi
 }
 
@@ -115,7 +115,9 @@ cmd_local() {
 
 cmd_prod() {
   ui_header "Switch Back to Production"
-  cmd_cli_prod
+  # Keep going if the CLI cannot be restored so the plugin backup is still restored.
+  local cli_rc=0
+  cmd_cli_prod || cli_rc=$?
 
   if [[ "$(uname -s)" == "Linux" ]] && command -v omarchy-shell >/dev/null 2>&1; then
     "$ROOT_DIR/scripts/omarchy-plugin.sh" prod
@@ -125,6 +127,7 @@ cmd_prod() {
 
   echo ""
   cmd_status
+  return "$cli_rc"
 }
 
 describe_git_dir() {
@@ -210,8 +213,8 @@ PY
     fi
   elif [[ -d "$PLUGIN_DEST" ]]; then
     local marker_ver=""
-    if [[ -f "$PLUGIN_DEST/.managed.json" ]] && command -v python3 >/dev/null 2>&1; then
-      marker_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$PLUGIN_DEST/.managed.json" 2>/dev/null || true)"
+    if [[ -f "$PLUGIN_DEST/.airclipboard-managed" ]] && command -v python3 >/dev/null 2>&1; then
+      marker_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$PLUGIN_DEST/.airclipboard-managed" 2>/dev/null || true)"
     fi
     if [[ -n "$marker_ver" ]]; then
       printf 'Plugin     : PROD (%s, managed %s)\n' "$PLUGIN_DEST" "$marker_ver"

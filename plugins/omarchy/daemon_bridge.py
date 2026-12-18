@@ -426,7 +426,7 @@ def cmd_dev_info():
     else:
         real_dir = os.path.realpath(script_dir)
 
-    managed_marker = os.path.join(real_dir, ".managed.json")
+    managed_marker = os.path.join(real_dir, ".airclipboard-managed")
     in_git = _git_output(real_dir, ["rev-parse", "--is-inside-work-tree"]) == "true"
     plugin_dev = linked or os.path.islink(script_dir) or (in_git and not os.path.exists(managed_marker))
 
