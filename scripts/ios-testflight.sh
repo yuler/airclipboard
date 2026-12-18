@@ -7,6 +7,8 @@
 # Signing: the Apple Distribution .p12 goes into a temporary keychain; `asc signing fetch`
 # fetches (or creates) the App Store profiles; the archive is signed manually with them.
 # Needs asc (mise.toml) and the App Group group.dev.yuler.airclipboard on all three bundle ids.
+# Upload only (no wait / add-groups): Internal gets builds via access-all-builds; External
+# distribution + Beta App Review is owned by Flightdeck (https://flightdeck.yuler.dev, slug airclipboard).
 # Env: VERSION (X.Y.Z or ios-vX.Y.Z; default: MARKETING_VERSION in ios/project.yml),
 #      BUILD_NUMBER (default: TZ=Asia/Shanghai date +%Y%m%d%H%M), ENV_FILE (default <repo>/.env),
 #      DESTINATION=upload|export (default upload; both leave the .ipa in ios/.build/testflight).
@@ -154,6 +156,7 @@ if [[ $DESTINATION == upload ]]; then
   APP_ID=$(plutil -extract data.0.id raw -o - - <<<"$apps" 2>/dev/null) ||
     die "API key $ASC_KEY_ID (team $APPLE_TEAM_ID) sees no App Store Connect app with bundle id $BUNDLE_ID"
   # Prefer builds upload over publish testflight --upload-only (still waits for ASC discovery).
+  # Do not add-groups / --submit here: Flightdeck webhook + cron assigns External and submits review.
   log "Uploading $(basename "$IPA") to TestFlight (app $APP_ID)"
   asc builds upload --app "$APP_ID" --ipa "$IPA" --output json >/dev/null
 fi
