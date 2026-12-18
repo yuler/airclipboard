@@ -177,7 +177,10 @@ final class AppModel: ObservableObject {
     func refresh() async {
         let c = client
         let result = await Task.detached { (try? c.status(), try? c.recent(), try? c.listGuests()) }.value
-        if let st = result.0 { status = st }
+        if let st = result.0 {
+            status = st
+            history?.updateLocalSourceName(st.deviceName)
+        }
         if let r = result.1 {
             recent = r
             history?.syncFromSharedGroup(r)
@@ -268,6 +271,74 @@ final class AppModel: ObservableObject {
                     ))
                 }
             }
+        }
+    }
+
+    func broadcastHistoryItem(_ item: HistoryItem, store: ClipboardHistoryStore) async -> Result<String, Error> {
+        if attachment != .attached {
+            return .failure(NSError(
+                domain: "AirClipboard",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Daemon is not running.")]
+            ))
+        }
+        if let st = status, !st.paired {
+            return .failure(NSError(
+                domain: "AirClipboard",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Not paired to a group.")]
+            ))
+        }
+
+        let c = client
+        let imageData = item.kind == .image ? store.imageData(for: item) : nil
+        let imagePath = item.imagePath
+        let mime = item.mime ?? "image/png"
+        let filename = item.filename ?? ""
+
+        let pushResult: Result<Void, Error> = await Task.detached {
+            Result {
+                if item.isSynced, let remoteID = item.remoteID {
+                    try c.rebroadcastRecent(id: remoteID)
+                    return
+                }
+                switch item.kind {
+                case .text:
+                    try c.push(text: item.text)
+                case .image:
+                    if let path = imagePath, FileManager.default.fileExists(atPath: path) {
+                        try c.pushImage(path: path, mime: mime, filename: filename)
+                    } else if let data = imageData {
+                        try c.pushImage(data: data, mime: mime, filename: filename)
+                    } else {
+                        throw NSError(
+                            domain: "AirClipboard",
+                            code: 3,
+                            userInfo: [NSLocalizedDescriptionKey: String(localized: "Image data is no longer available.")]
+                        )
+                    }
+                case .file:
+                    throw NSError(
+                        domain: "AirClipboard",
+                        code: 4,
+                        userInfo: [NSLocalizedDescriptionKey: String(localized: "File broadcast is not supported from history.")]
+                    )
+                }
+            }
+        }.value
+
+        await refresh()
+        switch pushResult {
+        case .success:
+            let group = status?.activeGroupName ?? String(localized: "Group")
+            return .success(String(localized: "Broadcast to \(group)"))
+        case .failure(let err):
+            let detail = Self.broadcastErrorMessage(err)
+            return .failure(NSError(
+                domain: "AirClipboard",
+                code: 5,
+                userInfo: [NSLocalizedDescriptionKey: detail]
+            ))
         }
     }
 

@@ -55,7 +55,23 @@ struct DaemonClient: Sendable {
     func resume() throws { _ = try call("POST", "/resume") }
     /// Empty text pushes the system clipboard.
     func push(text: String = "") throws {
-        let body = try JSONSerialization.data(withJSONObject: ["text": text], options: [.withoutEscapingSlashes])
+        try postPush(["text": text])
+    }
+    func pushImage(path: String, mime: String = "image/png", filename: String = "") throws {
+        var payload: [String: Any] = ["image_path": path, "mime": mime]
+        if !filename.isEmpty { payload["filename"] = filename }
+        try postPush(payload)
+    }
+    func pushImage(data: Data, mime: String = "image/png", filename: String = "") throws {
+        var payload: [String: Any] = [
+            "image_base64": data.base64EncodedString(),
+            "mime": mime,
+        ]
+        if !filename.isEmpty { payload["filename"] = filename }
+        try postPush(payload)
+    }
+    private func postPush(_ payload: [String: Any]) throws {
+        let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/push", body: body)
         guard (200..<300).contains(res.status) else {
             let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -69,6 +85,17 @@ struct DaemonClient: Sendable {
     func writeRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try call("POST", "/recent/\(esc)/write")
+    }
+    func rebroadcastRecent(id: String) throws {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/rebroadcast", body: nil)
+        guard (200..<300).contains(res.status) else {
+            let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !msg.isEmpty {
+                throw DaemonError.serverError(res.status, msg)
+            }
+            throw DaemonError.http(res.status)
+        }
     }
     func recentMedia(id: String) throws -> Data {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id

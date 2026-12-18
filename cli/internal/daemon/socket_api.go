@@ -2,11 +2,13 @@ package daemon
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -101,16 +103,45 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Text string `json:"text"`
+			Text        string `json:"text"`
+			ImagePath   string `json:"image_path"`
+			ImageBase64 string `json:"image_base64"`
+			Mime        string `json:"mime"`
+			Filename    string `json:"filename"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
 		var (
 			res any
 			err error
 		)
-		if body.Text != "" {
+		switch {
+		case body.ImagePath != "" || body.ImageBase64 != "":
+			var raw []byte
+			if body.ImagePath != "" {
+				raw, err = os.ReadFile(body.ImagePath)
+				if err != nil {
+					http.Error(w, "failed to read image_path: "+err.Error(), http.StatusBadRequest)
+					return
+				}
+			} else {
+				raw, err = base64.StdEncoding.DecodeString(body.ImageBase64)
+				if err != nil {
+					http.Error(w, "invalid image_base64", http.StatusBadRequest)
+					return
+				}
+			}
+			prepared, outMime, width, height, prepErr := PrepareImageForSend(raw, body.Mime)
+			if prepErr != nil {
+				http.Error(w, prepErr.Error(), http.StatusBadRequest)
+				return
+			}
+			res, err = d.PushImage(r.Context(), prepared, outMime, body.Filename, width, height)
+		case body.Text != "":
 			res, err = d.PushText(r.Context(), body.Text)
-		} else {
+		default:
 			res, err = d.PushClipboard(r.Context())
 		}
 		if err != nil {

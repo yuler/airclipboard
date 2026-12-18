@@ -101,6 +101,7 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         return kind
     }
 
+    var effectiveText: String { text }
     var isImage: Bool { effectiveKind == "image" }
     var isFile: Bool { effectiveKind == "file" }
 

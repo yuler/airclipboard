@@ -6,8 +6,12 @@ import SwiftUI
 @MainActor
 final class HistoryPanelState: ObservableObject {
     @Published var query = ""
+    @Published var filter: HistoryFilter = .all
     @Published var selectedIndex = 0
     @Published var focusToken = 0
+    @Published var toastMessage: String?
+    @Published var toastIsError = false
+    @Published var broadcastingItemID: UUID?
 }
 
 private final class FloatingHistoryPanel: NSPanel {
@@ -18,6 +22,8 @@ private final class FloatingHistoryPanel: NSPanel {
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let store: ClipboardHistoryStore
+    private let model: AppModel
+    private let onBroadcast: ((HistoryItem) async -> Result<String, Error>)?
     private let onWriteItem: ((HistoryItem) async -> Bool)?
     private let onSaveItem: ((HistoryItem) async -> Void)?
     private let onSaveItemAs: ((HistoryItem) async -> Void)?
@@ -27,11 +33,14 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private var panel: FloatingHistoryPanel?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
+    private var toastClearTask: Task<Void, Never>?
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
     init(
         store: ClipboardHistoryStore,
+        model: AppModel,
+        onBroadcast: ((HistoryItem) async -> Result<String, Error>)? = nil,
         onWriteItem: ((HistoryItem) async -> Bool)? = nil,
         onSaveItem: ((HistoryItem) async -> Void)? = nil,
         onSaveItemAs: ((HistoryItem) async -> Void)? = nil,
@@ -39,6 +48,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         onFeedback: ((BroadcastFeedback) -> Void)? = nil
     ) {
         self.store = store
+        self.model = model
+        self.onBroadcast = onBroadcast
         self.onWriteItem = onWriteItem
         self.onSaveItem = onSaveItem
         self.onSaveItemAs = onSaveItemAs
@@ -63,7 +74,11 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
 
         state.query = ""
         state.selectedIndex = 0
+        state.toastMessage = nil
         state.focusToken += 1
+
+        // Pick up any latest clipboard copy immediately when opening the panel.
+        store.pollPasteboard()
 
         let panel = ensurePanel()
         position(panel)
@@ -86,9 +101,19 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             if let onWriteItem = self.onWriteItem, item.remoteID != nil {
                 wrote = await onWriteItem(item)
             }
-            if !wrote && !item.isImage && !item.isFile {
-                self.store.writeToPasteboard(item.text)
-                wrote = true
+            if !wrote {
+                self.store.writeToPasteboard(item)
+                switch item.kind {
+                case .text:
+                    wrote = !item.text.isEmpty
+                    if wrote {
+                        self.store.record(text: item.text, source: item.source, isLocal: item.isLocal)
+                    }
+                case .image:
+                    wrote = self.store.imageData(for: item) != nil
+                case .file:
+                    wrote = item.imagePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+                }
             }
             if !wrote {
                 self.onFeedback?(BroadcastFeedback(
@@ -126,14 +151,46 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func deleteItem(_ item: HistoryItem, remainingCount: Int) {
+    func broadcast(_ item: HistoryItem) {
+        guard let onBroadcast, state.broadcastingItemID == nil else { return }
+        guard item.kind != .file else { return }
+        state.broadcastingItemID = item.id
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await onBroadcast(item)
+            self.state.broadcastingItemID = nil
+            switch result {
+            case .success(let message):
+                self.showToast(message, isError: false)
+            case .failure(let error):
+                self.showToast(error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    private func deleteItem(_ item: HistoryItem) {
+        let remaining = max(
+            0,
+            store.filteredItems(matching: state.query, filter: state.filter).count - 1
+        )
         if let handler = onDelete {
             handler(item)
         } else {
             store.delete(id: item.id)
         }
-        if state.selectedIndex >= remainingCount {
-            state.selectedIndex = max(0, remainingCount - 1)
+        if state.selectedIndex >= remaining {
+            state.selectedIndex = max(0, remaining - 1)
+        }
+    }
+
+    private func showToast(_ message: String, isError: Bool) {
+        toastClearTask?.cancel()
+        state.toastMessage = message
+        state.toastIsError = isError
+        toastClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled else { return }
+            self?.state.toastMessage = nil
         }
     }
 
@@ -148,7 +205,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private func ensurePanel() -> FloatingHistoryPanel {
         if let panel { return panel }
 
-        let size = NSSize(width: 480, height: 420)
+        let size = NSSize(width: 740, height: 480)
         let panel = FloatingHistoryPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
@@ -168,14 +225,15 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         let view = HistoryPanelView(
             store: store,
             state: state,
+            model: model,
             onSelect: { [weak self] item in self?.select(item, paste: true) },
+            onBroadcast: { [weak self] item in self?.broadcast(item) },
             onCopyOnly: { [weak self] item in self?.select(item, paste: false) },
             onSave: { [weak self] item in self?.save(item, saveAs: false) },
             onSaveAs: { [weak self] item in self?.save(item, saveAs: true) },
-            onDelete: { [weak self] item in
-                guard let self else { return }
-                let remaining = max(0, self.store.filteredItems(matching: self.state.query).count - 1)
-                self.deleteItem(item, remainingCount: remaining)
+            onDelete: { [weak self] item in self?.deleteItem(item) },
+            onSwitchGroup: { [weak self] groupID in
+                self?.model.switchGroup(id: groupID)
             },
             onClose: { [weak self] in self?.close() }
         )
@@ -196,7 +254,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         }
         let size = panel.frame.size
         let x = visible.midX - size.width / 2
-        let y = visible.midY - size.height / 2 + visible.height * 0.08
+        let y = visible.midY - size.height / 2 + visible.height * 0.06
         panel.setFrameOrigin(NSPoint(x: round(x), y: round(y)))
     }
 
@@ -216,11 +274,15 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
-        let filtered = store.filteredItems(matching: state.query)
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let filtered = store.filteredItems(matching: state.query, filter: state.filter)
 
-        if mods == [.command] {
+        if flags == .command {
             switch Int(event.keyCode) {
+            case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_B:
+                guard filtered.indices.contains(state.selectedIndex) else { return true }
+                broadcast(filtered[state.selectedIndex])
+                return true
             case kVK_ANSI_C:
                 guard filtered.indices.contains(state.selectedIndex) else { return true }
                 select(filtered[state.selectedIndex], paste: false)
@@ -231,16 +293,25 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
                 guard item.isImage || item.isFile else { return false }
                 save(item, saveAs: false)
                 return true
+            case kVK_ANSI_1:
+                state.filter = .all
+                return true
+            case kVK_ANSI_2:
+                state.filter = .local
+                return true
+            case kVK_ANSI_3:
+                state.filter = .group
+                return true
             case kVK_Delete, kVK_ForwardDelete:
                 guard filtered.indices.contains(state.selectedIndex) else { return true }
-                deleteItem(filtered[state.selectedIndex], remainingCount: filtered.count - 1)
+                deleteItem(filtered[state.selectedIndex])
                 return true
             default:
-                return false
+                break
             }
         }
 
-        if mods == [.command, .shift], Int(event.keyCode) == kVK_ANSI_S {
+        if flags == [.command, .shift], Int(event.keyCode) == kVK_ANSI_S {
             guard filtered.indices.contains(state.selectedIndex) else { return false }
             let item = filtered[state.selectedIndex]
             guard item.isImage || item.isFile else { return false }

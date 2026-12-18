@@ -335,39 +335,22 @@ struct PopoverView: View {
     private func historyRow(_ item: RecentPayload) -> some View {
         HStack(spacing: 8) {
             Button {
-                model.write(item)
+                if item.isFile, let path = item.savedPath, FileManager.default.fileExists(atPath: path) {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                } else {
+                    model.write(item)
+                }
             } label: {
                 HStack(spacing: 8) {
-                    if item.isImage {
-                        popoverThumbnail(for: item)
-                    } else if item.isFile {
-                        Image(systemName: "doc.fill")
-                            .font(.callout)
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 34, height: 34)
-                            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
+                    popoverRowLeading(item)
                     VStack(alignment: .leading, spacing: 3) {
-                        if item.isImage {
-                            Text(MediaFormatters.imageSummary(mime: item.mime, width: item.width, height: item.height, byteSize: item.byteSize))
-                                .font(.system(.callout, weight: .medium))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .foregroundStyle(.primary)
-                        } else if item.isFile {
-                            let name = (item.filename?.isEmpty == false) ? item.filename! : String(localized: "File")
-                            Text(name)
-                                .font(.system(.callout, weight: .medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .foregroundStyle(.primary)
-                        } else {
-                            Text(item.text.replacingOccurrences(of: "\n", with: " "))
-                                .font(.system(.callout, design: .monospaced))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .foregroundStyle(.primary)
-                        }
+                        Text(popoverRowTitle(item))
+                            .font(item.isImage || item.isFile
+                                  ? .system(.callout, weight: .medium)
+                                  : .system(.callout, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(item.isFile ? .middle : .tail)
+                            .foregroundStyle(.primary)
                         HStack(spacing: 5) {
                             Text(item.sender.isEmpty ? String(localized: "Device") : item.sender)
                                 .font(.caption2.weight(.medium))
@@ -439,27 +422,51 @@ struct PopoverView: View {
     }
 
     @ViewBuilder
-    private func popoverThumbnail(for item: RecentPayload) -> some View {
-        if let thumb = history.thumbnail(for: item.id) {
-            Image(nsImage: thumb)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-                )
-        } else {
-            Image(systemName: "photo")
+    private func popoverRowLeading(_ item: RecentPayload) -> some View {
+        if item.isImage {
+            if let thumb = history.thumbnail(for: item.id) {
+                Image(nsImage: thumb)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    )
+            } else {
+                Image(systemName: "photo")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onAppear {
+                        model.loadThumbnailIfNeeded(id: item.id, savedPath: item.savedPath)
+                    }
+            }
+        } else if item.isFile {
+            Image(systemName: "doc.fill")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.accentColor)
                 .frame(width: 34, height: 34)
                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .onAppear {
-                    model.loadThumbnailIfNeeded(id: item.id, savedPath: item.savedPath)
-                }
         }
+    }
+
+    private func popoverRowTitle(_ item: RecentPayload) -> String {
+        if item.isImage {
+            return MediaFormatters.imageSummary(
+                mime: item.mime,
+                width: item.width,
+                height: item.height,
+                byteSize: item.byteSize
+            )
+        }
+        if item.isFile {
+            return (item.filename?.isEmpty == false) ? item.filename! : String(localized: "File")
+        }
+        let text = item.effectiveText.isEmpty ? item.text : item.effectiveText
+        return text.replacingOccurrences(of: "\n", with: " ")
     }
 
     private func notice(_ text: String) -> some View {

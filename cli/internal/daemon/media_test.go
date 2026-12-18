@@ -3,6 +3,8 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -278,6 +280,62 @@ func TestPrepareImageForSendCompressesOversizedPNG(t *testing.T) {
 	}
 	if w != 1400 || h != 1400 {
 		t.Fatalf("expected 1400x1400, got %dx%d", w, h)
+	}
+}
+
+func TestSocketPushImagePathAndBase64(t *testing.T) {
+	pushed := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			pushed++
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	d, _, _, _ := newTestDaemonForMedia(t, srv.URL)
+	mux := d.socketMux(context.Background())
+
+	imgBytes := makeTestPNG(t, 16, 12)
+	imgPath := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(imgPath, imgBytes, 0o600); err != nil {
+		t.Fatalf("write temp image: %v", err)
+	}
+
+	// 1. Push via image_path
+	bodyPath, _ := json.Marshal(map[string]any{
+		"image_path": imgPath,
+		"mime":       "image/png",
+		"filename":   "shot.png",
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/push", bytes.NewReader(bodyPath))
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /push image_path: expected 200, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// 2. Push via image_base64
+	bodyB64, _ := json.Marshal(map[string]any{
+		"image_base64": base64.StdEncoding.EncodeToString(imgBytes),
+		"mime":         "image/png",
+	})
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/push", bytes.NewReader(bodyB64))
+	mux.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /push image_base64: expected 200, got %d (%s)", rec2.Code, rec2.Body.String())
+	}
+
+	if pushed != 2 {
+		t.Fatalf("expected 2 relay pushes, got %d", pushed)
+	}
+	recent := d.Recent()
+	if len(recent) != 2 {
+		t.Fatalf("expected 2 recent items, got %d", len(recent))
+	}
+	if recent[0].Kind != crypto.KindImage || recent[0].Width != 16 || recent[0].Height != 12 {
+		t.Fatalf("unexpected recent item: %+v", recent[0])
 	}
 }
 

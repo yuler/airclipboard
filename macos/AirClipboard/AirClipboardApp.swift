@@ -15,8 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        // Shared group history only: do not poll local NSPasteboard copies into history.
-        let historyStore = ClipboardHistoryStore(startMonitoring: false)
+        let historyStore = ClipboardHistoryStore(startMonitoring: !underTest)
         let hotKeyManager = HotKeyManager(registerSystemHotKey: !underTest)
         self.history = historyStore
         self.hotKey = hotKeyManager
@@ -36,33 +35,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let panelController = HistoryPanelController(
             store: history,
+            model: model,
+            onBroadcast: { [weak self] item in
+                guard let self else {
+                    return .failure(NSError(domain: "AirClipboard", code: 0))
+                }
+                return await self.model.broadcastHistoryItem(item, store: self.history)
+            },
             onWriteItem: { [weak self] item in
                 guard let self, let remoteID = item.remoteID else { return false }
                 return await self.model.writeRecentAndWait(id: remoteID)
             },
             onSaveItem: { [weak self] item in
-                guard let self, let remoteID = item.remoteID else { return }
+                guard let self else { return }
+                guard let remoteID = item.remoteID else {
+                    // Local-only history items have no daemon record; save from the local store.
+                    await self.model.saveLocalHistoryItemToDownloads(item, store: self.history)
+                    return
+                }
                 await self.model.saveImageToDownloads(
                     id: remoteID,
                     filename: item.filename,
                     mime: item.mime,
-                    savedPath: item.savedPath
+                    savedPath: item.imagePath
                 )
             },
             onSaveItemAs: { [weak self] item in
-                guard let self, let remoteID = item.remoteID else { return }
+                guard let self else { return }
+                guard let remoteID = item.remoteID else {
+                    await self.model.saveLocalHistoryItemWithPanel(item, store: self.history)
+                    return
+                }
                 await self.model.saveImageWithPanel(
                     id: remoteID,
                     filename: item.filename,
                     mime: item.mime,
-                    savedPath: item.savedPath
+                    savedPath: item.imagePath
                 )
             },
             onDelete: { [weak self] item in
+                guard let self else { return }
                 if let remoteID = item.remoteID {
-                    self?.model.deleteRecent(id: remoteID)
+                    self.history.removeMatchingLocalCopy(for: item)
+                    self.model.deleteRecent(id: remoteID)
                 } else {
-                    self?.history.delete(id: item.id)
+                    self.history.delete(id: item.id)
                 }
             },
             onFeedback: { [weak self] feedback in
