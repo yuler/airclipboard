@@ -49,6 +49,7 @@ struct HistoryPanelView: View {
                 Divider()
                 HistoryPreviewPane(
                     store: store,
+                    model: model,
                     item: selectedItem,
                     activeGroupName: activeGroupName,
                     isPaired: isPaired,
@@ -362,6 +363,11 @@ struct HistoryPanelView: View {
                     .frame(width: 42, height: 32)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
                     .foregroundStyle(isSelected ? .white : .secondary)
+                    .onAppear {
+                        if let remoteID = item.remoteID {
+                            model.loadThumbnailIfNeeded(id: remoteID, savedPath: item.imagePath)
+                        }
+                    }
             }
         case .file:
             Image(systemName: "doc.fill")

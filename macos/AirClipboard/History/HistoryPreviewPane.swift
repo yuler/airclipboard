@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HistoryPreviewPane: View {
     @ObservedObject var store: ClipboardHistoryStore
+    @ObservedObject var model: AppModel
     let item: HistoryItem?
     let activeGroupName: String
     let isPaired: Bool
@@ -10,6 +11,10 @@ struct HistoryPreviewPane: View {
     let onPaste: (HistoryItem) -> Void
     let onBroadcast: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
+
+    @State private var loadingKey: String?
+    @State private var failedKey: String?
+    @State private var retryNonce = 0
 
     var body: some View {
         if let item {
@@ -48,6 +53,8 @@ struct HistoryPreviewPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .image:
+            let _ = store.remoteImageRevision
+            let loadKey = item.remoteID ?? item.id.uuidString
             VStack(spacing: 8) {
                 if let nsImage = store.image(for: item) {
                     Image(nsImage: nsImage)
@@ -60,18 +67,48 @@ struct HistoryPreviewPane: View {
                         )
                         .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
                         .padding(14)
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "photo")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.tertiary)
-                        Text("Image preview unavailable")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                } else if let remoteID = item.remoteID {
+                    if failedKey == loadKey {
+                        imageUnavailableView(for: item)
+                    } else {
+                        ZStack {
+                            if let thumb = store.thumbnail(for: remoteID) {
+                                Image(nsImage: thumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .opacity(0.55)
+                                    .padding(14)
+                            }
+                            VStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Loading image…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                } else {
+                    imageUnavailableView(for: item)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task(id: "\(loadKey)-\(retryNonce)") {
+                guard let remoteID = item.remoteID, store.image(for: item) == nil else {
+                    if failedKey == loadKey { failedKey = nil }
+                    if loadingKey == loadKey { loadingKey = nil }
+                    return
+                }
+                loadingKey = loadKey
+                failedKey = nil
+                let loaded = await model.loadFullImage(id: remoteID, savedPath: item.imagePath)
+                guard !Task.isCancelled else { return }
+                if loadingKey == loadKey { loadingKey = nil }
+                if loaded == nil {
+                    failedKey = loadKey
+                }
+            }
 
         case .file:
             VStack(spacing: 10) {
@@ -99,6 +136,52 @@ struct HistoryPreviewPane: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func imageUnavailableView(for item: HistoryItem) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "photo")
+                .font(.system(size: 32))
+                .foregroundStyle(.tertiary)
+            Text("Image preview unavailable")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if item.remoteID != nil {
+                if model.isRunningOlderDaemon, let ver = model.status?.daemonVersion {
+                    Text("Running older daemon (\(ver)). Restart daemon to enable image preview.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                } else {
+                    Text("Image data expired or unavailable.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                }
+                HStack(spacing: 8) {
+                    if model.isRunningOlderDaemon {
+                        Button("Restart Daemon") {
+                            Task {
+                                await model.startOrRestartDaemon()
+                                failedKey = nil
+                                retryNonce &+= 1
+                            }
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Button("Retry") {
+                        failedKey = nil
+                        retryNonce &+= 1
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                }
+                .padding(.top, 2)
+            }
         }
     }
 

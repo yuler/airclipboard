@@ -15,7 +15,7 @@ import (
 
 const (
 	maxRecentPayloads       = 50
-	maxHistoryEnvelopeBytes = 16 * 1024 * 1024 // 16 MiB cap on cached wire envelopes
+	maxHistoryEnvelopeBytes = 64 * 1024 * 1024 // 64 MiB cap on cached wire envelopes
 )
 
 var ErrRecentNotFound = errors.New("recent payload not found")
@@ -214,7 +214,30 @@ func (d *Daemon) loadRecentMediaBytes(item RecentPayload) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return payload.DecodeMediaData()
+	raw, err := payload.DecodeMediaData()
+	if err != nil {
+		return nil, err
+	}
+	if item.Kind == crypto.KindImage && len(raw) > 0 {
+		mime := item.Mime
+		if mime == "" {
+			mime = payload.Mime
+		}
+		if mime == "" {
+			mime = "image/png"
+		}
+		if cached, cacheErr := saveMediaCacheFile(d.MediaCacheDir(), item.ID, mime, raw); cacheErr == nil && cached != "" {
+			d.mu.Lock()
+			for i := range d.recent {
+				if d.recent[i].ID == item.ID {
+					d.recent[i].SavedPath = cached
+					break
+				}
+			}
+			d.mu.Unlock()
+		}
+	}
+	return raw, nil
 }
 
 // RecentMedia returns the raw bytes, MIME type, and filename for a media history item.

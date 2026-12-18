@@ -64,5 +64,12 @@ final class FakeSocketServer: @unchecked Sendable {
         try? UnixHTTP.writeAll(fd, Data(out.utf8))
     }
 
+    static func replyData(_ fd: Int32, status: Int = 200, body: Data, contentType: String = "application/octet-stream") {
+        let head = "HTTP/1.1 \(status) X\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var out = Data(head.utf8)
+        out.append(body)
+        try? UnixHTTP.writeAll(fd, out)
+    }
+
     deinit { close(listenFD); unlink(path) }
 }

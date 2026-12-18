@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 // Persistence and local media file helpers live in HistoryStorage.swift.
+// Image and thumbnail cache helpers live in ClipboardHistoryStore+Media.swift.
 @MainActor
 final class ClipboardHistoryStore: ObservableObject {
     static let maxItems = 100
@@ -18,7 +19,8 @@ final class ClipboardHistoryStore: ObservableObject {
     private static let jpegPasteboardType = NSPasteboard.PasteboardType("public.jpeg")
 
     @Published private(set) var items: [HistoryItem] = []
-    @Published private(set) var thumbnails: [String: NSImage] = [:]
+    @Published internal var thumbnails: [String: NSImage] = [:]
+    @Published internal var remoteImageRevision = 0
 
     @Published var memoryOnly: Bool {
         didSet {
@@ -51,8 +53,8 @@ final class ClipboardHistoryStore: ObservableObject {
     private var seenRemoteIDs: Set<String> = []
     private var localItems: [HistoryItem] = []
     private var groupItems: [HistoryItem] = []
-    private var inMemoryImages: [UUID: Data] = [:]
-    private let imageCache = NSCache<NSString, NSImage>()
+    internal var inMemoryImages: [UUID: Data] = [:]
+    internal let imageCache = NSCache<NSString, NSImage>()
 
     init(
         storageURL: URL = ClipboardHistoryStore.defaultStorageURL(),
@@ -304,19 +306,6 @@ final class ClipboardHistoryStore: ObservableObject {
         pruneThumbnails(keeping: validIDs)
     }
 
-    func thumbnail(for remoteID: String?) -> NSImage? {
-        guard let remoteID else { return nil }
-        return thumbnails[remoteID]
-    }
-
-    func storeThumbnail(_ image: NSImage, for remoteID: String) {
-        thumbnails[remoteID] = image
-    }
-
-    func pruneThumbnails(keeping validIDs: Set<String>) {
-        thumbnails = thumbnails.filter { validIDs.contains($0.key) }
-    }
-
     private func rebuildMergedItems() {
         var syncedTextSet: Set<String> = []
         var syncedHashSet: Set<String> = []
@@ -393,23 +382,6 @@ final class ClipboardHistoryStore: ObservableObject {
         }
     }
 
-    func imageData(for item: HistoryItem) -> Data? {
-        if let mem = inMemoryImages[item.id] { return mem }
-        if let path = item.imagePath, !path.isEmpty {
-            return try? Data(contentsOf: URL(fileURLWithPath: path))
-        }
-        return nil
-    }
-
-    func image(for item: HistoryItem) -> NSImage? {
-        guard item.kind == .image else { return nil }
-        let cacheKey = (item.contentHash ?? item.id.uuidString) as NSString
-        if let cached = imageCache.object(forKey: cacheKey) { return cached }
-        guard let data = imageData(for: item), let img = NSImage(data: data) else { return nil }
-        imageCache.setObject(img, forKey: cacheKey)
-        return img
-    }
-
     // MARK: Delete, Clear & Filter
 
     func delete(id: UUID) {
@@ -441,6 +413,7 @@ final class ClipboardHistoryStore: ObservableObject {
         inMemoryImages.removeAll()
         imageCache.removeAllObjects()
         thumbnails.removeAll()
+        remoteImageRevision &+= 1
         rebuildMergedItems()
         if memoryOnly {
             storage.removeAllPersistedFiles()
