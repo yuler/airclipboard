@@ -35,14 +35,15 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin = false
     var onBroadcastFeedback: ((BroadcastFeedback) -> Void)?
 
-    private let client: DaemonClient
+    let client: DaemonClient
     private let launcher: DaemonLaunching
     private let loginItem: LoginItemManaging
-    private weak var history: ClipboardHistoryStore?
+    weak var history: ClipboardHistoryStore?
     private let pollIntervalNanoseconds: UInt64
     private let launchAgentPollAttempts: Int
     private let fallbackPollAttempts: Int
     private var eventsTask: Task<Void, Never>?
+    var loadingThumbnails: Set<String> = []
 
     var paused: Bool { status?.paused ?? false }
     var loginItemRequiresApproval: Bool { loginItem.requiresApproval }
@@ -183,6 +184,7 @@ final class AppModel: ObservableObject {
         if let r = result.1 {
             recent = r
             history?.syncFromSharedGroup(r)
+            prefetchThumbnails(for: r)
         }
         if let g = result.2 { guests = g }
     }
@@ -218,6 +220,7 @@ final class AppModel: ObservableObject {
     func push() { broadcast() }
     func pull() { perform { try $0.syncHistory() } }
     func write(_ item: RecentPayload) { let id = item.id; perform { try $0.writeRecent(id: id) } }
+    // Media thumbnails, write-and-wait, and image saving live in AppModel+Media.swift.
 
     func broadcast(showHUD: Bool = false) {
         if attachment != .attached {

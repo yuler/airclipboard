@@ -203,5 +203,13 @@
   "notify.receivedBody": "来自 %1（%2）",
   "notify.aDevice": "新设备",
   "notify.peerTitle": "设备已连接",
-  "notify.peerBody": "%1 已通过 %2 连接"
+  "notify.peerBody": "%1 已通过 %2 连接",
+
+  "dev.badge": "DEV",
+  "dev.reload": "重载",
+  "dev.reloading": "重载中...",
+  "dev.dirty": "未提交",
+  "dev.pluginProd": "插件：生产版",
+  "dev.daemonOffline": "daemon：未运行",
+  "dev.daemonProd": "生产版"
 }

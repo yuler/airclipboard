@@ -101,6 +101,8 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     }
 
     var isSynced: Bool { origin == .synced }
+    var isImage: Bool { kind == .image }
+    var isFile: Bool { kind == .file }
 
     var dimensionsLabel: String? {
         guard let w = width, let h = height, w > 0, h > 0 else { return nil }
@@ -110,6 +112,20 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     var formattedByteSize: String? {
         guard let byteSize, byteSize > 0 else { return nil }
         return ByteCountFormatter.string(fromByteCount: Int64(byteSize), countStyle: .file)
+    }
+
+    var mediaSummary: String {
+        if isImage {
+            return MediaFormatters.imageSummary(mime: mime, width: width, height: height, byteSize: byteSize)
+        }
+        if isFile {
+            let name = (filename?.isEmpty == false) ? filename! : String(localized: "File")
+            if let size = MediaFormatters.formattedByteSize(byteSize) {
+                return "\(name) · \(size)"
+            }
+            return name
+        }
+        return text
     }
 
     var summaryTitle: String {

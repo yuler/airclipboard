@@ -97,6 +97,10 @@ struct DaemonClient: Sendable {
             throw DaemonError.http(res.status)
         }
     }
+    func recentMedia(id: String) throws -> Data {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try call("GET", "/recent/\(esc)/media").body
+    }
     func deleteRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try call("DELETE", "/recent/\(esc)")

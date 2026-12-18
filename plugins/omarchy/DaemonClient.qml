@@ -41,6 +41,8 @@ Item {
   readonly property bool firewallBusy: sysHelper.firewallBusy
   readonly property string firewallError: sysHelper.firewallError
   readonly property string firewallCommand: sysHelper.firewallCommand
+  readonly property var devInfo: sysHelper.devInfo
+  readonly property bool pluginReloading: sysHelper.pluginReloading
   property bool busy: false
   property int nowSec: Math.floor(Date.now() / 1000)
 
@@ -282,6 +284,8 @@ Item {
   function allowFirewallPort() { sysHelper.allowFirewallPort() }
   function dismissFirewallWarning() { sysHelper.dismissFirewallWarning() }
   function refreshSystemdStatus() { sysHelper.refreshSystemdStatus() }
+  function refreshDevInfo() { sysHelper.refreshDevInfo() }
+  function reloadPlugin() { sysHelper.reloadPlugin() }
   function setSystemdEnabled(enabled) { sysHelper.setSystemdEnabled(enabled) }
 
   function startDaemon() {

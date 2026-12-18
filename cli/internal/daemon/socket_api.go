@@ -247,6 +247,17 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 		}
 		writeJSON(w, st)
 	})
+	mux.HandleFunc("GET /recent/{id}/media", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		raw, mime, _, err := d.RecentMedia(id)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", mime)
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(raw)
+	})
 	mux.HandleFunc("POST /recent/{id}/write", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if err := d.WriteRecent(id); err != nil {

@@ -97,6 +97,7 @@ Panel {
     if (root.opened) {
       if (daemon) {
         daemon.refresh()
+        daemon.refreshDevInfo()
         if (root.screen === "pair" && daemon.paired) daemon.loadPairingURI()
         if (root.screen === "guest" && daemon.paired) daemon.refreshGuests()
         if (root.screen === "settings") daemon.refreshSystemdStatus()
@@ -449,6 +450,19 @@ Panel {
             visible: root.screen === "main"
             width: parent.width
             foreground: root.foreground
+          }
+
+          // ---------- Local Dev Status Strip (hidden in prod) ----------
+          DevStatusBar {
+            visible: root.screen === "main" && active
+            width: parent.width
+            daemon: root.daemon
+            strings: root.strings
+            foreground: root.foreground
+            accent: root.accent
+            urgent: root.urgent
+            dim: root.dim
+            fontFamily: root.fontFamily
           }
 
           // ---------- Inline flat Group Switcher ----------

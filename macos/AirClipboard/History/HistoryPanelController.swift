@@ -24,7 +24,11 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let store: ClipboardHistoryStore
     private let model: AppModel
     private let onBroadcast: ((HistoryItem) async -> Result<String, Error>)?
+    private let onWriteItem: ((HistoryItem) async -> Bool)?
+    private let onSaveItem: ((HistoryItem) async -> Void)?
+    private let onSaveItemAs: ((HistoryItem) async -> Void)?
     private let onDelete: ((HistoryItem) -> Void)?
+    private let onFeedback: ((BroadcastFeedback) -> Void)?
     private let state = HistoryPanelState()
     private var panel: FloatingHistoryPanel?
     private var previousApp: NSRunningApplication?
@@ -37,12 +41,20 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         store: ClipboardHistoryStore,
         model: AppModel,
         onBroadcast: ((HistoryItem) async -> Result<String, Error>)? = nil,
-        onDelete: ((HistoryItem) -> Void)? = nil
+        onWriteItem: ((HistoryItem) async -> Bool)? = nil,
+        onSaveItem: ((HistoryItem) async -> Void)? = nil,
+        onSaveItemAs: ((HistoryItem) async -> Void)? = nil,
+        onDelete: ((HistoryItem) -> Void)? = nil,
+        onFeedback: ((BroadcastFeedback) -> Void)? = nil
     ) {
         self.store = store
         self.model = model
         self.onBroadcast = onBroadcast
+        self.onWriteItem = onWriteItem
+        self.onSaveItem = onSaveItem
+        self.onSaveItemAs = onSaveItemAs
         self.onDelete = onDelete
+        self.onFeedback = onFeedback
         super.init()
     }
 
@@ -79,19 +91,62 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         panel?.orderOut(nil)
     }
 
-    func select(_ item: HistoryItem) {
+    func select(_ item: HistoryItem, paste: Bool = true) {
         let targetApp = previousApp
-        store.writeToPasteboard(item)
-        if item.kind == .text {
-            store.record(text: item.text, source: item.source, isLocal: item.isLocal)
-        }
         close()
 
-        targetApp?.activate(options: [])
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var wrote = false
+            if let onWriteItem = self.onWriteItem, item.remoteID != nil {
+                wrote = await onWriteItem(item)
+            }
+            if !wrote {
+                self.store.writeToPasteboard(item)
+                switch item.kind {
+                case .text:
+                    wrote = !item.text.isEmpty
+                    if wrote {
+                        self.store.record(text: item.text, source: item.source, isLocal: item.isLocal)
+                    }
+                case .image:
+                    wrote = self.store.imageData(for: item) != nil
+                case .file:
+                    wrote = item.imagePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+                }
+            }
+            if !wrote {
+                self.onFeedback?(BroadcastFeedback(
+                    succeeded: false,
+                    title: String(localized: "Copy failed"),
+                    detail: String(localized: "Item data is no longer available.")
+                ))
+                return
+            }
 
-        if store.autoPasteEnabled && AXIsProcessTrusted() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                Self.synthesizePaste()
+            if paste {
+                targetApp?.activate(options: [])
+                if self.store.autoPasteEnabled && AXIsProcessTrusted() {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    Self.synthesizePaste()
+                }
+            } else {
+                self.onFeedback?(BroadcastFeedback(
+                    succeeded: true,
+                    title: item.isImage ? String(localized: "Image copied") : String(localized: "Copied to clipboard")
+                ))
+            }
+        }
+    }
+
+    func save(_ item: HistoryItem, saveAs: Bool) {
+        guard item.isImage || item.isFile else { return }
+        close()
+        Task { @MainActor [weak self] in
+            if saveAs {
+                await self?.onSaveItemAs?(item)
+            } else {
+                await self?.onSaveItem?(item)
             }
         }
     }
@@ -114,10 +169,17 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     }
 
     private func deleteItem(_ item: HistoryItem) {
+        let remaining = max(
+            0,
+            store.filteredItems(matching: state.query, filter: state.filter).count - 1
+        )
         if let handler = onDelete {
             handler(item)
         } else {
             store.delete(id: item.id)
+        }
+        if state.selectedIndex >= remaining {
+            state.selectedIndex = max(0, remaining - 1)
         }
     }
 
@@ -164,8 +226,11 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             store: store,
             state: state,
             model: model,
-            onSelect: { [weak self] item in self?.select(item) },
+            onSelect: { [weak self] item in self?.select(item, paste: true) },
             onBroadcast: { [weak self] item in self?.broadcast(item) },
+            onCopyOnly: { [weak self] item in self?.select(item, paste: false) },
+            onSave: { [weak self] item in self?.save(item, saveAs: false) },
+            onSaveAs: { [weak self] item in self?.save(item, saveAs: true) },
             onDelete: { [weak self] item in self?.deleteItem(item) },
             onSwitchGroup: { [weak self] groupID in
                 self?.model.switchGroup(id: groupID)
@@ -218,6 +283,16 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
                 guard filtered.indices.contains(state.selectedIndex) else { return true }
                 broadcast(filtered[state.selectedIndex])
                 return true
+            case kVK_ANSI_C:
+                guard filtered.indices.contains(state.selectedIndex) else { return true }
+                select(filtered[state.selectedIndex], paste: false)
+                return true
+            case kVK_ANSI_S:
+                guard filtered.indices.contains(state.selectedIndex) else { return false }
+                let item = filtered[state.selectedIndex]
+                guard item.isImage || item.isFile else { return false }
+                save(item, saveAs: false)
+                return true
             case kVK_ANSI_1:
                 state.filter = .all
                 return true
@@ -236,6 +311,14 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             }
         }
 
+        if flags == [.command, .shift], Int(event.keyCode) == kVK_ANSI_S {
+            guard filtered.indices.contains(state.selectedIndex) else { return false }
+            let item = filtered[state.selectedIndex]
+            guard item.isImage || item.isFile else { return false }
+            save(item, saveAs: true)
+            return true
+        }
+
         switch Int(event.keyCode) {
         case kVK_Escape:
             close()
@@ -250,7 +333,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard filtered.indices.contains(state.selectedIndex) else { return true }
-            select(filtered[state.selectedIndex])
+            select(filtered[state.selectedIndex], paste: true)
             return true
         default:
             return false

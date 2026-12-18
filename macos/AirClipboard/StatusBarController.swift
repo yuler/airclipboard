@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class StatusBarController: NSObject {
     private let model: AppModel
+    private let history: ClipboardHistoryStore
     private let updater: AppUpdater
     private let hotKey: HotKeyManager
     private let onOpenSettings: () -> Void
@@ -16,12 +17,14 @@ final class StatusBarController: NSObject {
 
     init(
         model: AppModel,
+        history: ClipboardHistoryStore,
         updater: AppUpdater,
         hotKey: HotKeyManager,
         onOpenSettings: @escaping () -> Void,
         onToggleHistory: @escaping () -> Void
     ) {
         self.model = model
+        self.history = history
         self.updater = updater
         self.hotKey = hotKey
         self.onOpenSettings = onOpenSettings
@@ -50,6 +53,7 @@ final class StatusBarController: NSObject {
         popover.contentViewController = NSHostingController(
             rootView: PopoverView(
                 model: model,
+                history: history,
                 updater: updater,
                 hotKey: hotKey,
                 onOpenSettings: { [weak self] in

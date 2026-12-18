@@ -217,6 +217,40 @@ func (d *Daemon) loadRecentMediaBytes(item RecentPayload) ([]byte, error) {
 	return payload.DecodeMediaData()
 }
 
+// RecentMedia returns the raw bytes, MIME type, and filename for a media history item.
+func (d *Daemon) RecentMedia(id string) ([]byte, string, string, error) {
+	d.mu.Lock()
+	var target RecentPayload
+	found := false
+	for _, item := range d.recent {
+		if item.ID == id {
+			target = item
+			found = true
+			break
+		}
+	}
+	d.mu.Unlock()
+	if !found {
+		return nil, "", "", ErrRecentNotFound
+	}
+	if target.Kind != crypto.KindImage && target.Kind != crypto.KindFile {
+		return nil, "", "", ErrRecentNotFound
+	}
+	raw, err := d.loadRecentMediaBytes(target)
+	if err != nil {
+		return nil, "", "", err
+	}
+	mime := target.Mime
+	if mime == "" {
+		if target.Kind == crypto.KindImage {
+			mime = "image/png"
+		} else {
+			mime = "application/octet-stream"
+		}
+	}
+	return raw, mime, target.Filename, nil
+}
+
 func (d *Daemon) WriteRecent(id string) error {
 	d.mu.Lock()
 	var target RecentPayload

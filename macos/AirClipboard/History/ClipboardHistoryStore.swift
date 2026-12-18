@@ -18,6 +18,7 @@ final class ClipboardHistoryStore: ObservableObject {
     private static let jpegPasteboardType = NSPasteboard.PasteboardType("public.jpeg")
 
     @Published private(set) var items: [HistoryItem] = []
+    @Published private(set) var thumbnails: [String: NSImage] = [:]
 
     @Published var memoryOnly: Bool {
         didSet {
@@ -299,6 +300,21 @@ final class ClipboardHistoryStore: ObservableObject {
             )
         }
         rebuildMergedItems()
+        let validIDs = Set(payloads.prefix(Self.maxItems).map(\.id))
+        pruneThumbnails(keeping: validIDs)
+    }
+
+    func thumbnail(for remoteID: String?) -> NSImage? {
+        guard let remoteID else { return nil }
+        return thumbnails[remoteID]
+    }
+
+    func storeThumbnail(_ image: NSImage, for remoteID: String) {
+        thumbnails[remoteID] = image
+    }
+
+    func pruneThumbnails(keeping validIDs: Set<String>) {
+        thumbnails = thumbnails.filter { validIDs.contains($0.key) }
     }
 
     private func rebuildMergedItems() {
@@ -424,6 +440,7 @@ final class ClipboardHistoryStore: ObservableObject {
         groupItems.removeAll()
         inMemoryImages.removeAll()
         imageCache.removeAllObjects()
+        thumbnails.removeAll()
         rebuildMergedItems()
         if memoryOnly {
             storage.removeAllPersistedFiles()
@@ -442,11 +459,22 @@ final class ClipboardHistoryStore: ObservableObject {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return base }
         return base.filter { item in
-            item.text.localizedCaseInsensitiveContains(trimmed)
+            if item.text.localizedCaseInsensitiveContains(trimmed)
                 || item.source.localizedCaseInsensitiveContains(trimmed)
                 || (item.filename?.localizedCaseInsensitiveContains(trimmed) ?? false)
-                || (item.kind == .image && ("image".localizedCaseInsensitiveContains(trimmed) || "图片".contains(trimmed)))
-                || (item.kind == .file && ("file".localizedCaseInsensitiveContains(trimmed) || "文件".contains(trimmed)))
+                || (item.mime?.localizedCaseInsensitiveContains(trimmed) ?? false) {
+                return true
+            }
+            if item.isImage {
+                return "image".localizedCaseInsensitiveContains(trimmed)
+                    || "图片".localizedCaseInsensitiveContains(trimmed)
+                    || item.mediaSummary.localizedCaseInsensitiveContains(trimmed)
+            }
+            if item.isFile {
+                return "file".localizedCaseInsensitiveContains(trimmed)
+                    || "文件".localizedCaseInsensitiveContains(trimmed)
+            }
+            return false
         }
     }
 

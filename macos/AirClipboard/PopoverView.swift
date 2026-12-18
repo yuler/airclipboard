@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PopoverView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var history: ClipboardHistoryStore
     @ObservedObject var updater: AppUpdater
     @ObservedObject var hotKey: HotKeyManager
     let onOpenSettings: () -> Void
@@ -344,9 +345,11 @@ struct PopoverView: View {
                     popoverRowLeading(item)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(popoverRowTitle(item))
-                            .font(item.isImage || item.isFile ? .callout : .system(.callout, design: .monospaced))
+                            .font(item.isImage || item.isFile
+                                  ? .system(.callout, weight: .medium)
+                                  : .system(.callout, design: .monospaced))
                             .lineLimit(1)
-                            .truncationMode(.tail)
+                            .truncationMode(item.isFile ? .middle : .tail)
                             .foregroundStyle(.primary)
                         HStack(spacing: 5) {
                             Text(item.sender.isEmpty ? String(localized: "Device") : item.sender)
@@ -387,45 +390,83 @@ struct PopoverView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .contextMenu {
+            Button("Copy") { model.write(item) }
+            if item.isImage || item.isFile {
+                Button("Save to Downloads") {
+                    Task {
+                        await model.saveImageToDownloads(
+                            id: item.id,
+                            filename: item.filename,
+                            mime: item.mime,
+                            savedPath: item.savedPath
+                        )
+                    }
+                }
+                Button("Save As…") {
+                    Task {
+                        await model.saveImageWithPanel(
+                            id: item.id,
+                            filename: item.filename,
+                            mime: item.mime,
+                            savedPath: item.savedPath
+                        )
+                    }
+                }
+            }
+            Divider()
+            Button("Delete from Group", role: .destructive) {
+                model.deleteRecent(id: item.id)
+            }
+        }
     }
 
     @ViewBuilder
     private func popoverRowLeading(_ item: RecentPayload) -> some View {
         if item.isImage {
-            if let path = item.savedPath, let img = NSImage(contentsOfFile: path) {
-                Image(nsImage: img)
+            if let thumb = history.thumbnail(for: item.id) {
+                Image(nsImage: thumb)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 36, height: 28)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    )
             } else {
                 Image(systemName: "photo")
                     .font(.callout)
-                    .frame(width: 36, height: 28)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
                     .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .onAppear {
+                        model.loadThumbnailIfNeeded(id: item.id, savedPath: item.savedPath)
+                    }
             }
         } else if item.isFile {
             Image(systemName: "doc.fill")
                 .font(.callout)
-                .frame(width: 28, height: 28)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
                 .foregroundStyle(Color.accentColor)
+                .frame(width: 34, height: 34)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 
     private func popoverRowTitle(_ item: RecentPayload) -> String {
         if item.isImage {
-            if let name = item.filename, !name.isEmpty { return name }
-            if let w = item.width, let h = item.height, w > 0, h > 0 {
-                return String(localized: "Image (\(w)×\(h))")
-            }
-            return String(localized: "Image")
+            return MediaFormatters.imageSummary(
+                mime: item.mime,
+                width: item.width,
+                height: item.height,
+                byteSize: item.byteSize
+            )
         }
         if item.isFile {
-            return item.filename ?? String(localized: "File")
+            return (item.filename?.isEmpty == false) ? item.filename! : String(localized: "File")
         }
-        return item.effectiveText.replacingOccurrences(of: "\n", with: " ")
+        let text = item.effectiveText.isEmpty ? item.text : item.effectiveText
+        return text.replacingOccurrences(of: "\n", with: " ")
     }
 
     private func notice(_ text: String) -> some View {

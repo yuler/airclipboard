@@ -6,6 +6,9 @@ struct HistoryPanelView: View {
     @ObservedObject var model: AppModel
     let onSelect: (HistoryItem) -> Void
     let onBroadcast: (HistoryItem) -> Void
+    let onCopyOnly: (HistoryItem) -> Void
+    let onSave: (HistoryItem) -> Void
+    let onSaveAs: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
     let onSwitchGroup: (String) -> Void
     let onClose: () -> Void
@@ -233,6 +236,11 @@ struct HistoryPanelView: View {
                                 }
                                 .contextMenu {
                                     Button(store.autoPasteEnabled ? "Paste" : "Copy") { onSelect(item) }
+                                    Button("Copy (⌘C)") { onCopyOnly(item) }
+                                    if item.isImage || item.isFile {
+                                        Button("Save to Downloads (⌘S)") { onSave(item) }
+                                        Button("Save As… (⇧⌘S)") { onSaveAs(item) }
+                                    }
                                     if isPaired && item.kind != .file {
                                         Button(item.isSynced ? "Re-broadcast to \(activeGroupName)" : "Broadcast to \(activeGroupName)") {
                                             onBroadcast(item)
@@ -338,7 +346,7 @@ struct HistoryPanelView: View {
     private func rowLeadingVisual(for item: HistoryItem, isSelected: Bool) -> some View {
         switch item.kind {
         case .image:
-            if let img = store.image(for: item) {
+            if let img = store.image(for: item) ?? store.thumbnail(for: item.remoteID) {
                 Image(nsImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -384,7 +392,7 @@ struct HistoryPanelView: View {
                 .foregroundStyle(state.toastIsError ? Color.red : Color.green)
                 .transition(.opacity)
             } else {
-                Text("↑↓ Navigate · ⏎ Paste · ⌘⏎ Broadcast · ⌘⌫ Delete · Esc Close")
+                Text(footerHintText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -398,5 +406,12 @@ struct HistoryPanelView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private var footerHintText: String {
+        if let selected = selectedItem, selected.isImage || selected.isFile {
+            return String(localized: "↑↓ · ⏎ Paste · ⌘C Copy · ⌘S Save · ⌘⏎ Broadcast · Esc")
+        }
+        return String(localized: "↑↓ Navigate · ⏎ Paste · ⌘⏎ Broadcast · ⌘⌫ Delete · Esc Close")
     }
 }

@@ -27,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
+        let hudController = BroadcastHUDController()
+        self.broadcastHUDController = hudController
+        model.onBroadcastFeedback = { [weak self] feedback in
+            self?.broadcastHUDController?.show(feedback)
+        }
+
         let panelController = HistoryPanelController(
             store: history,
             model: model,
@@ -36,6 +42,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 return await self.model.broadcastHistoryItem(item, store: self.history)
             },
+            onWriteItem: { [weak self] item in
+                guard let self, let remoteID = item.remoteID else { return false }
+                return await self.model.writeRecentAndWait(id: remoteID)
+            },
+            onSaveItem: { [weak self] item in
+                guard let self, let remoteID = item.remoteID else { return }
+                await self.model.saveImageToDownloads(
+                    id: remoteID,
+                    filename: item.filename,
+                    mime: item.mime,
+                    savedPath: item.imagePath
+                )
+            },
+            onSaveItemAs: { [weak self] item in
+                guard let self, let remoteID = item.remoteID else { return }
+                await self.model.saveImageWithPanel(
+                    id: remoteID,
+                    filename: item.filename,
+                    mime: item.mime,
+                    savedPath: item.imagePath
+                )
+            },
             onDelete: { [weak self] item in
                 guard let self else { return }
                 if let remoteID = item.remoteID {
@@ -44,15 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     self.history.delete(id: item.id)
                 }
+            },
+            onFeedback: { [weak self] feedback in
+                self?.broadcastHUDController?.show(feedback)
             }
         )
         self.historyPanelController = panelController
-
-        let hudController = BroadcastHUDController()
-        self.broadcastHUDController = hudController
-        model.onBroadcastFeedback = { [weak self] feedback in
-            self?.broadcastHUDController?.show(feedback)
-        }
 
         hotKey.onTrigger = { [weak self] in
             self?.statusBarController?.closePopover()
@@ -64,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusBarController = StatusBarController(
             model: model,
+            history: history,
             updater: updater,
             hotKey: hotKey,
             onOpenSettings: { [weak self] in self?.openSettings() },

@@ -338,3 +338,37 @@ func TestSocketPushImagePathAndBase64(t *testing.T) {
 		t.Fatalf("unexpected recent item: %+v", recent[0])
 	}
 }
+
+func TestSocketRecentMediaEndpoint(t *testing.T) {
+	d, _, chID, encKey := newTestDaemonForMedia(t, "http://127.0.0.1:1")
+	imgBytes := makeTestPNG(t, 10, 8)
+	env, err := crypto.EncryptMediaEnvelope(encKey, chID, "ios-1", "iPhone", crypto.KindImage, "image/png", "pic.png", imgBytes, 10, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.handleIncoming(encKey, chID, env, "direct"); err != nil {
+		t.Fatal(err)
+	}
+	mux := d.socketMux(context.Background())
+
+	req := httptest.NewRequest(http.MethodGet, "/recent/"+env.ID+"/media", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /recent/{id}/media status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Fatalf("Content-Type = %q, want image/png", ct)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), imgBytes) {
+		t.Fatalf("body mismatch: got %d bytes, want %d", rec.Body.Len(), len(imgBytes))
+	}
+
+	// Non-existent ID returns 404.
+	req404 := httptest.NewRequest(http.MethodGet, "/recent/missing-id/media", nil)
+	rec404 := httptest.NewRecorder()
+	mux.ServeHTTP(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("missing ID status = %d, want 404", rec404.Code)
+	}
+}

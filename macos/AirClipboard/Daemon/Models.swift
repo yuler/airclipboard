@@ -81,10 +81,10 @@ struct DaemonStatus: Codable, Equatable {
     }
 }
 
-struct RecentPayload: Codable, Equatable, Identifiable {
+struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var kind: String?
-    var text: String?
+    var text: String
     var mime: String?
     var filename: String?
     var byteSize: Int?
@@ -96,10 +96,25 @@ struct RecentPayload: Codable, Equatable, Identifiable {
     var route: String
     var ts: Int64
 
+    var effectiveKind: String {
+        guard let kind, !kind.isEmpty else { return "text" }
+        return kind
+    }
+
+    var effectiveText: String { text }
+    var isImage: Bool { effectiveKind == "image" }
+    var isFile: Bool { effectiveKind == "file" }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, text, mime, filename, width, height, sender, direction, route, ts
+        case byteSize = "byte_size"
+        case savedPath = "saved_path"
+    }
+
     init(
         id: String,
         kind: String? = nil,
-        text: String? = nil,
+        text: String = "",
         mime: String? = nil,
         filename: String? = nil,
         byteSize: Int? = nil,
@@ -126,18 +141,21 @@ struct RecentPayload: Codable, Equatable, Identifiable {
         self.ts = ts
     }
 
-    var effectiveKind: String {
-        guard let kind, !kind.isEmpty else { return "text" }
-        return kind
-    }
-    var effectiveText: String { text ?? "" }
-    var isImage: Bool { effectiveKind == "image" }
-    var isFile: Bool { effectiveKind == "file" }
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, text, mime, filename, width, height, sender, direction, route, ts
-        case byteSize = "byte_size"
-        case savedPath = "saved_path"
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        mime = try c.decodeIfPresent(String.self, forKey: .mime)
+        filename = try c.decodeIfPresent(String.self, forKey: .filename)
+        byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        savedPath = try c.decodeIfPresent(String.self, forKey: .savedPath)
+        sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
+        direction = try c.decodeIfPresent(String.self, forKey: .direction) ?? ""
+        route = try c.decodeIfPresent(String.self, forKey: .route) ?? ""
+        ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
     }
 }
 
