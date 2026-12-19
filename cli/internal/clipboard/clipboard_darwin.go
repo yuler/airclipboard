@@ -163,6 +163,11 @@ import (
 	"unsafe"
 )
 
+// InternalPasteboardType tags writes originated by AirClipboard (daemon or
+// desktop app) so ClipboardHistoryStore ignores self-echoes without relying on
+// content hashing.
+const InternalPasteboardType = "dev.yuler.airclipboard.internal"
+
 // pasteboardProvider reads and writes text and images through NSPasteboard.
 // An empty name means the general pasteboard.
 type pasteboardProvider struct {
@@ -210,7 +215,7 @@ func (p *pasteboardProvider) Read() (string, error) {
 }
 
 func (p *pasteboardProvider) Write(text string) error {
-	return p.write(text, "")
+	return p.write(text, InternalPasteboardType)
 }
 
 func (p *pasteboardProvider) write(text, marker string) error {
@@ -250,7 +255,7 @@ func (p *pasteboardProvider) ReadImage() ([]byte, string, error) {
 }
 
 func (p *pasteboardProvider) WriteImage(data []byte, mime string) error {
-	return p.writeImage(data, mime, "")
+	return p.writeImage(data, mime, InternalPasteboardType)
 }
 
 func (p *pasteboardProvider) writeImage(data []byte, mime, marker string) error {

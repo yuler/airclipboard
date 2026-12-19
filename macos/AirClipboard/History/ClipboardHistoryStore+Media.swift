@@ -49,7 +49,7 @@ extension ClipboardHistoryStore {
         guard item.kind == .image else { return nil }
         let cacheKey = imageCacheKey(for: item)
         if let cached = imageCache.object(forKey: cacheKey) { return cached }
-        guard let data = imageData(for: item), let img = NSImage(data: data) else { return nil }
+        guard let data = imageData(for: item), let img = HistoryStorage.orientedNSImage(from: data) else { return nil }
         imageCache.setObject(img, forKey: cacheKey)
         return img
     }

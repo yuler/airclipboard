@@ -262,6 +262,9 @@ func (d *Daemon) applyIncomingMedia(payload crypto.PlaintextPayload, envID strin
 			if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(raw)); cfgErr == nil {
 				width = cfg.Width
 				height = cfg.Height
+				if clipboard.ParseEXIFOrientation(raw) >= 5 {
+					width, height = height, width
+				}
 			}
 		}
 		if cached, cacheErr := saveMediaCacheFile(d.MediaCacheDir(), envID, mime, raw); cacheErr == nil {

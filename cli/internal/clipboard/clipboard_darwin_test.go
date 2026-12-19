@@ -187,3 +187,21 @@ func TestPasteboardImageEmptyAndConcealed(t *testing.T) {
 		t.Fatalf("want ErrConcealed, got %v", err)
 	}
 }
+
+func TestPasteboardInternalMarkerDoesNotBlockManualRead(t *testing.T) {
+	p := newTestPasteboard(t)
+	if err := p.Write("from-daemon"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Read()
+	if err != nil || got != "from-daemon" {
+		t.Fatalf("Read() after Write() = (%q, %v), want (from-daemon, nil)", got, err)
+	}
+	if err := p.WriteImage(makeTestPNG(t), "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	img, mime, err := p.ReadImage()
+	if err != nil || mime != "image/png" || len(img) == 0 {
+		t.Fatalf("ReadImage() after WriteImage() = (%d bytes, %q, %v)", len(img), mime, err)
+	}
+}

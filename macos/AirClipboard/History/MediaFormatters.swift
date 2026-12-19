@@ -78,6 +78,9 @@ enum MediaFormatters {
     }
 
     static func makeThumbnail(from data: Data, maxPixelSize: CGFloat = 128) -> NSImage? {
+        if let cg = HistoryStorage.orientedCGImage(from: data, maxPixelSize: maxPixelSize) {
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }
         guard let image = NSImage(data: data) else { return nil }
         let size = image.size
         guard size.width > 0, size.height > 0 else { return image }
