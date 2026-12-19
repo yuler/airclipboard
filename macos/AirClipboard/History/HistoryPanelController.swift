@@ -106,9 +106,6 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
                 switch item.kind {
                 case .text:
                     wrote = !item.text.isEmpty
-                    if wrote {
-                        self.store.record(text: item.text, source: item.source, isLocal: item.isLocal)
-                    }
                 case .image:
                     wrote = self.store.imageData(for: item) != nil
                 case .file:

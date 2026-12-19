@@ -91,7 +91,7 @@ extension AppModel {
         }
         guard let data = await loadMediaData(id: id, savedPath: savedPath),
               !data.isEmpty,
-              let image = NSImage(data: data) else {
+              let image = HistoryStorage.orientedNSImage(from: data) else {
             return nil
         }
         history?.storeRemoteImage(image, for: id)

@@ -9,6 +9,11 @@ final class ClipboardHistoryStore: ObservableObject {
     static let memoryOnlyKey = "airclipboard.history.memoryOnly"
     static let autoPasteKey = "airclipboard.history.autoPaste"
 
+    /// Marker pasteboard type attached to every write made by AirClipboard
+    /// (both this app and the CLI daemon) so the pasteboard monitor ignores
+    /// self-echoes without relying on content hashing.
+    nonisolated static let internalPasteboardType = NSPasteboard.PasteboardType("dev.yuler.airclipboard.internal")
+
     nonisolated static let concealedPasteboardTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
         NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
@@ -49,7 +54,6 @@ final class ClipboardHistoryStore: ObservableObject {
     private var localSourceName: String
     private var monitorTimer: Timer?
     private var lastChangeCount: Int
-    private var ignoredNextHash: String?
     private var seenRemoteIDs: Set<String> = []
     private var localItems: [HistoryItem] = []
     private var groupItems: [HistoryItem] = []
@@ -102,7 +106,7 @@ final class ClipboardHistoryStore: ObservableObject {
     }
 
     nonisolated static func shouldIgnorePasteboardTypes(_ types: [NSPasteboard.PasteboardType]) -> Bool {
-        types.contains { concealedPasteboardTypes.contains($0) }
+        types.contains { $0 == internalPasteboardType || concealedPasteboardTypes.contains($0) }
     }
 
     nonisolated static func isFinderFileCopy(_ types: [NSPasteboard.PasteboardType]) -> Bool {
@@ -139,12 +143,6 @@ final class ClipboardHistoryStore: ObservableObject {
         }
 
         if let (imageData, mime) = HistoryStorage.extractImage(from: pasteboard, jpegType: Self.jpegPasteboardType) {
-            let hash = HistoryItem.sha256Hex(imageData)
-            if ignoredNextHash == hash {
-                ignoredNextHash = nil
-                return
-            }
-            ignoredNextHash = nil
             recordImage(data: imageData, mime: mime, source: localSourceName, isLocal: true)
             return
         }
@@ -152,12 +150,6 @@ final class ClipboardHistoryStore: ObservableObject {
         guard let text = pasteboard.string(forType: .string), !text.isEmpty else {
             return
         }
-        let hash = HistoryItem.sha256Hex(Data(text.utf8))
-        if ignoredNextHash == hash {
-            ignoredNextHash = nil
-            return
-        }
-        ignoredNextHash = nil
         record(text: text, source: localSourceName, isLocal: true)
     }
 
@@ -350,9 +342,9 @@ final class ClipboardHistoryStore: ObservableObject {
     // MARK: Pasteboard Write & Media Lookup
 
     func writeToPasteboard(_ text: String, pasteboard: NSPasteboard = .general) {
-        ignoredNextHash = HistoryItem.sha256Hex(Data(text.utf8))
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        pasteboard.setData(Data(), forType: Self.internalPasteboardType)
         lastChangeCount = pasteboard.changeCount
     }
 
@@ -362,22 +354,24 @@ final class ClipboardHistoryStore: ObservableObject {
             writeToPasteboard(item.text, pasteboard: pasteboard)
         case .image:
             guard let data = imageData(for: item) else { return }
-            ignoredNextHash = HistoryItem.sha256Hex(data)
             pasteboard.clearContents()
             if item.mime == "image/jpeg",
-               let rep = NSBitmapImageRep(data: data),
-               let png = rep.representation(using: .png, properties: [:]) {
-                pasteboard.declareTypes([.png, Self.jpegPasteboardType], owner: nil)
+               let png = HistoryStorage.pngDataBakingOrientation(from: data) {
+                pasteboard.declareTypes([.png, Self.internalPasteboardType], owner: nil)
                 pasteboard.setData(png, forType: .png)
-                pasteboard.setData(data, forType: Self.jpegPasteboardType)
+                pasteboard.setData(Data(), forType: Self.internalPasteboardType)
             } else {
-                pasteboard.setData(data, forType: item.mime == "image/jpeg" ? Self.jpegPasteboardType : .png)
+                let type: NSPasteboard.PasteboardType = item.mime == "image/jpeg" ? Self.jpegPasteboardType : .png
+                pasteboard.declareTypes([type, Self.internalPasteboardType], owner: nil)
+                pasteboard.setData(data, forType: type)
+                pasteboard.setData(Data(), forType: Self.internalPasteboardType)
             }
             lastChangeCount = pasteboard.changeCount
         case .file:
             guard let path = item.imagePath, FileManager.default.fileExists(atPath: path) else { return }
             pasteboard.clearContents()
             pasteboard.writeObjects([NSURL(fileURLWithPath: path)])
+            pasteboard.setData(Data(), forType: Self.internalPasteboardType)
             lastChangeCount = pasteboard.changeCount
         }
     }

@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 @testable import AirClipboard
 
@@ -347,5 +349,153 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "lan"), "LAN")
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay"), "Relay")
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: ""), "")
+    }
+
+    func testSelfEchoSuppressedByInternalMarkerAndExternalCopyCaptured() throws {
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.test.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        // Sync pasteboard baseline before daemon write.
+        pb.clearContents()
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertTrue(store.items.isEmpty)
+
+        // Simulate daemon writing a received image with the internal marker.
+        let png = try makeTestPNGData(width: 8, height: 6)
+        pb.clearContents()
+        pb.declareTypes([.png, ClipboardHistoryStore.internalPasteboardType], owner: nil)
+        pb.setData(png, forType: .png)
+        pb.setData(Data(), forType: ClipboardHistoryStore.internalPasteboardType)
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertTrue(store.items.isEmpty, "daemon-tagged image write must not create a Local item")
+
+        // Simulate daemon writing received text with the internal marker.
+        pb.clearContents()
+        pb.setString("hello from phone", forType: .string)
+        pb.setData(Data(), forType: ClipboardHistoryStore.internalPasteboardType)
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertTrue(store.items.isEmpty, "daemon-tagged text write must not create a Local item")
+
+        // External copy of the exact same text (no internal marker) MUST be captured.
+        pb.clearContents()
+        pb.setString("hello from phone", forType: .string)
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertEqual(store.items.map(\.text), ["hello from phone"])
+        XCTAssertEqual(store.items.first?.origin, .localOnly)
+
+        // Re-copying an older item via writeToPasteboard tags it and does not reorder or duplicate.
+        let olderItem = store.items[0]
+        XCTAssertEqual(olderItem.text, "hello from phone")
+        store.record(text: "newer item", source: "Mac", isLocal: true, timestamp: olderItem.timestamp.addingTimeInterval(0.01))
+        XCTAssertEqual(store.items.map(\.text), ["newer item", "hello from phone"])
+        store.writeToPasteboard(olderItem, pasteboard: pb)
+        XCTAssertTrue(pb.types?.contains(ClipboardHistoryStore.internalPasteboardType) == true)
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertEqual(store.items.map(\.text), ["newer item", "hello from phone"])
+
+        // Subsequent external Cmd+C of the exact same text is still captured normally.
+        Thread.sleep(forTimeInterval: 0.02)
+        pb.clearContents()
+        pb.setString("hello from phone", forType: .string)
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertEqual(store.items.map(\.text), ["hello from phone", "newer item"])
+    }
+
+    func testEXIFOrientationBakingAndDimensions() throws {
+        let oriented6 = try makeTestJPEGData(width: 8, height: 4, orientation: 6)
+        let oriented8 = try makeTestJPEGData(width: 8, height: 4, orientation: 8)
+        let oriented3 = try makeTestJPEGData(width: 8, height: 4, orientation: 3)
+
+        XCTAssertEqual(HistoryStorage.exifOrientation(from: oriented6), 6)
+        XCTAssertEqual(HistoryStorage.exifOrientation(from: oriented8), 8)
+        XCTAssertEqual(HistoryStorage.exifOrientation(from: oriented3), 3)
+
+        let dims6 = HistoryStorage.imageDimensions(from: oriented6)
+        XCTAssertEqual(dims6.0, 4)
+        XCTAssertEqual(dims6.1, 8)
+
+        let dims8 = HistoryStorage.imageDimensions(from: oriented8)
+        XCTAssertEqual(dims8.0, 4)
+        XCTAssertEqual(dims8.1, 8)
+
+        let dims3 = HistoryStorage.imageDimensions(from: oriented3)
+        XCTAssertEqual(dims3.0, 8)
+        XCTAssertEqual(dims3.1, 4)
+
+        let baked = try XCTUnwrap(HistoryStorage.pngDataBakingOrientation(from: oriented6))
+        let bakedDims = HistoryStorage.imageDimensions(from: baked)
+        XCTAssertEqual(bakedDims.0, 4)
+        XCTAssertEqual(bakedDims.1, 8)
+        XCTAssertEqual(HistoryStorage.exifOrientation(from: baked), 1)
+
+        let thumb = try XCTUnwrap(MediaFormatters.makeThumbnail(from: oriented6, maxPixelSize: 64))
+        XCTAssertGreaterThan(thumb.size.height, thumb.size.width)
+
+        // Extracting an oriented JPEG from the pasteboard bakes orientation into PNG.
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.exif.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        let jpegType = NSPasteboard.PasteboardType("public.jpeg")
+        pb.clearContents()
+        pb.setData(oriented6, forType: jpegType)
+        let extracted = try XCTUnwrap(HistoryStorage.extractImage(from: pb, jpegType: jpegType))
+        XCTAssertEqual(extracted.1, "image/png")
+        let extractedDims = HistoryStorage.imageDimensions(from: extracted.0)
+        XCTAssertEqual(extractedDims.0, 4)
+        XCTAssertEqual(extractedDims.1, 8)
+
+        // writeToPasteboard bakes JPEG EXIF orientation to upright PNG and sets internal marker.
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let id = UUID()
+        store.inMemoryImages[id] = oriented6
+        let item = HistoryItem(
+            id: id,
+            remoteID: "remote-exif-6",
+            kind: .image,
+            mime: "image/jpeg",
+            filename: "Photo.jpg",
+            byteSize: oriented6.count,
+            width: 4,
+            height: 8,
+            source: "iPhone 14 Pro",
+            isLocal: false,
+            origin: .synced
+        )
+        store.writeToPasteboard(item, pasteboard: pb)
+        XCTAssertTrue(pb.types?.contains(ClipboardHistoryStore.internalPasteboardType) == true)
+        let writtenPNG = try XCTUnwrap(pb.data(forType: .png))
+        let writtenDims = HistoryStorage.imageDimensions(from: writtenPNG)
+        XCTAssertEqual(writtenDims.0, 4)
+        XCTAssertEqual(writtenDims.1, 8)
+        XCTAssertEqual(HistoryStorage.exifOrientation(from: writtenPNG), 1)
+    }
+
+    private func makeTestJPEGData(width: Int, height: Int, orientation: Int) throws -> Data {
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let cgImage = rep.cgImage else {
+            throw NSError(domain: "Test", code: 2)
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw NSError(domain: "Test", code: 3)
+        }
+        let props: [CFString: Any] = [
+            kCGImagePropertyOrientation: orientation,
+        ]
+        CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            throw NSError(domain: "Test", code: 4)
+        }
+        return data as Data
     }
 }
