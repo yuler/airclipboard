@@ -651,30 +651,79 @@ final class AppModel: ObservableObject {
     func quit() { NSApplication.shared.terminate(nil) }
 
     static func broadcastErrorMessage(_ err: Error) -> String {
-        if case DaemonError.serverError(_, let raw) = err {
-            let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if normalized.contains("clipboard is empty") {
-                return String(localized: "Clipboard is empty.")
-            }
-            if normalized.contains("not paired") || normalized.contains("unpaired") {
-                return String(localized: "Not paired to a group.")
-            }
-        }
-        return errorMessage(err)
+        errorMessage(err)
     }
 
-    private static func errorMessage(_ err: Error) -> String {
+    static func errorMessage(_ err: Error) -> String {
         switch err {
         case DaemonError.unreachable:
             return String(localized: "Cannot reach the AirClipboard daemon.")
         case DaemonError.http(let code):
-            return String(localized: "Daemon returned HTTP \(code).")
-        case DaemonError.serverError(_, let msg):
-            return msg
+            return friendlyHTTPMessage(statusCode: code)
+        case DaemonError.serverError(let code, let raw):
+            return formatServerError(statusCode: code, raw: raw)
         case DaemonError.malformed:
             return String(localized: "Unexpected response from daemon.")
         default:
             return err.localizedDescription
+        }
+    }
+
+    private static func formatServerError(statusCode: Int, raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return friendlyHTTPMessage(statusCode: statusCode)
+        }
+        let lower = trimmed.lowercased()
+        if lower.contains("clipboard is empty") {
+            return String(localized: "Clipboard is empty.")
+        }
+        if lower.contains("not paired") || lower.contains("unpaired") {
+            return String(localized: "Not paired to a group.")
+        }
+        if looksLikeHTMLOrRawHTTP(lower, trimmed: trimmed) {
+            return friendlyHTTPMessage(statusCode: statusCode)
+        }
+        return trimmed
+    }
+
+    private static func looksLikeHTMLOrRawHTTP(_ lower: String, trimmed: String) -> Bool {
+        let htmlMarkers = ["<!doctype", "<html", "<head", "<body", "<title", "<div", "<p>", "<h1", "<h2", "</"]
+        if htmlMarkers.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        let rawHTTPMarkers = [
+            "404 page not found",
+            "404 not found",
+            "502 bad gateway",
+            "503 service unavailable",
+            "504 gateway timeout",
+            "500 internal server error",
+            "method not allowed",
+        ]
+        if rawHTTPMarkers.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        if trimmed.count > 200 || trimmed.contains("\n") {
+            return true
+        }
+        return false
+    }
+
+    private static func friendlyHTTPMessage(statusCode: Int) -> String {
+        switch statusCode {
+        case 401, 403:
+            return String(localized: "Access denied (\(statusCode)). Check your relay token.")
+        case 404:
+            return String(localized: "Service endpoint not found (404). Check your relay URL or update the daemon.")
+        case 408, 504:
+            return String(localized: "Request timed out (\(statusCode)). Please try again.")
+        case 413:
+            return String(localized: "Payload is too large to sync.")
+        case 500...599:
+            return String(localized: "Service temporarily unavailable (\(statusCode)).")
+        default:
+            return String(localized: "Daemon returned HTTP \(statusCode).")
         }
     }
 }

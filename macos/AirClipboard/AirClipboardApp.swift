@@ -1,8 +1,71 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
+enum SettingsWindowFrameStore {
+    static let originXKey = "airclipboard.settings.window.originX"
+    static let originYKey = "airclipboard.settings.window.originY"
+
+    static func save(origin: NSPoint, to defaults: UserDefaults = .standard) {
+        defaults.set(Double(origin.x), forKey: originXKey)
+        defaults.set(Double(origin.y), forKey: originYKey)
+    }
+
+    static func loadOrigin(from defaults: UserDefaults = .standard) -> NSPoint? {
+        guard defaults.object(forKey: originXKey) != nil,
+              defaults.object(forKey: originYKey) != nil else {
+            return nil
+        }
+        return NSPoint(
+            x: defaults.double(forKey: originXKey),
+            y: defaults.double(forKey: originYKey)
+        )
+    }
+
+    static func resolvedOrigin(
+        windowSize: NSSize,
+        savedOrigin: NSPoint?,
+        visibleScreens: [NSRect],
+        activeScreenVisibleFrame: NSRect?
+    ) -> NSPoint? {
+        if let saved = savedOrigin {
+            let candidate = NSRect(origin: saved, size: windowSize)
+            if visibleScreens.contains(where: { screen in
+                let overlap = candidate.intersection(screen)
+                return !overlap.isNull && overlap.width >= 80 && overlap.height >= 40
+            }) {
+                return saved
+            }
+        }
+        guard let active = activeScreenVisibleFrame else { return nil }
+        return NSPoint(
+            x: round(active.midX - windowSize.width / 2),
+            y: round(active.midY - windowSize.height / 2)
+        )
+    }
+}
+
+private final class SettingsWindow: NSWindow {
+    var onCloseShortcut: (() -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command, Int(event.keyCode) == kVK_ANSI_W {
+            performClose(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if onCloseShortcut?() ?? true {
+            performClose(sender)
+        }
+    }
+}
+
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let history: ClipboardHistoryStore
     let hotKey: HotKeyManager
     let model: AppModel
@@ -11,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var historyPanelController: HistoryPanelController?
     private var broadcastHUDController: BroadcastHUDController?
-    private var settingsWindow: NSWindow?
+    private var settingsWindow: SettingsWindow?
 
     override init() {
         let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -84,6 +147,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onFeedback: { [weak self] feedback in
                 self?.broadcastHUDController?.show(feedback)
+            },
+            onOpenSettings: { [weak self] in
+                self?.openSettings()
             }
         )
         self.historyPanelController = panelController
@@ -107,23 +173,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func openSettings() {
-        let window: NSWindow
+        let window: SettingsWindow
         if let existing = settingsWindow {
             window = existing
         } else {
             let view = SettingsView(model: model, updater: updater, history: history, hotKey: hotKey)
             let hosting = NSHostingController(rootView: view)
-            let created = NSWindow(contentViewController: hosting)
+            let created = SettingsWindow(contentViewController: hosting)
             created.title = String(localized: "AirClipboard Settings")
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
-            created.center()
+            created.delegate = self
+            created.onCloseShortcut = { [weak self] in
+                guard let self else { return true }
+                return !self.hotKey.isSuspended
+            }
+            positionSettingsWindow(created)
             settingsWindow = created
             window = created
         }
 
+        if !window.isVisible {
+            positionSettingsWindow(window)
+        }
+
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    private func positionSettingsWindow(_ window: NSWindow) {
+        let mouse = NSEvent.mouseLocation
+        let activeScreen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        let origin = SettingsWindowFrameStore.resolvedOrigin(
+            windowSize: window.frame.size,
+            savedOrigin: SettingsWindowFrameStore.loadOrigin(),
+            visibleScreens: NSScreen.screens.map(\.visibleFrame),
+            activeScreenVisibleFrame: activeScreen?.visibleFrame
+        )
+        if let origin {
+            window.setFrameOrigin(origin)
+        } else {
+            window.center()
+        }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        SettingsWindowFrameStore.save(origin: window.frame.origin)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        SettingsWindowFrameStore.save(origin: window.frame.origin)
     }
 }
 
@@ -133,12 +234,15 @@ struct AirClipboardApp: App {
 
     var body: some Scene {
         Settings {
-            SettingsView(
-                model: appDelegate.model,
-                updater: appDelegate.updater,
-                history: appDelegate.history,
-                hotKey: appDelegate.hotKey
-            )
+            EmptyView()
+        }
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(String(localized: "Settings…")) {
+                    appDelegate.openSettings()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }

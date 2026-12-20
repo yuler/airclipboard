@@ -13,7 +13,7 @@ struct HotKeyShortcut: Codable, Equatable {
 
     static let defaultBroadcastShortcut = HotKeyShortcut(
         keyCode: UInt32(kVK_ANSI_C),
-        carbonModifiers: UInt32(optionKey | shiftKey)
+        carbonModifiers: UInt32(cmdKey | shiftKey)
     )
 
     static func carbonModifiers(from flags: NSEvent.ModifierFlags) -> UInt32 {
@@ -143,7 +143,7 @@ final class HotKeyManager: ObservableObject {
     private let userDefaults: UserDefaults
     private let shouldRegisterSystemHotKey: Bool
     private let backend: HotKeyRegistrationBackend
-    private var isSuspended = false
+    private(set) var isSuspended = false
     private var hotKeyRef: EventHotKeyRef?
     private var broadcastHotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
