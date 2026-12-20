@@ -99,6 +99,7 @@ struct PopoverView: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(",", modifiers: .command)
             .help(String(localized: "Settings… (⌘,)"))
         }
     }

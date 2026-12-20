@@ -29,6 +29,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let onSaveItemAs: ((HistoryItem) async -> Void)?
     private let onDelete: ((HistoryItem) -> Void)?
     private let onFeedback: ((BroadcastFeedback) -> Void)?
+    private let onOpenSettings: (() -> Void)?
     private let state = HistoryPanelState()
     private var panel: FloatingHistoryPanel?
     private var previousApp: NSRunningApplication?
@@ -45,7 +46,8 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         onSaveItem: ((HistoryItem) async -> Void)? = nil,
         onSaveItemAs: ((HistoryItem) async -> Void)? = nil,
         onDelete: ((HistoryItem) -> Void)? = nil,
-        onFeedback: ((BroadcastFeedback) -> Void)? = nil
+        onFeedback: ((BroadcastFeedback) -> Void)? = nil,
+        onOpenSettings: (() -> Void)? = nil
     ) {
         self.store = store
         self.model = model
@@ -55,6 +57,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         self.onSaveItemAs = onSaveItemAs
         self.onDelete = onDelete
         self.onFeedback = onFeedback
+        self.onOpenSettings = onOpenSettings
         super.init()
     }
 
@@ -303,6 +306,13 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
                 guard filtered.indices.contains(state.selectedIndex) else { return true }
                 deleteItem(filtered[state.selectedIndex])
                 return true
+            case kVK_ANSI_Comma:
+                if let onOpenSettings {
+                    close()
+                    onOpenSettings()
+                    return true
+                }
+                return false
             default:
                 break
             }

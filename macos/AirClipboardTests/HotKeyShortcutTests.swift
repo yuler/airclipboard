@@ -18,7 +18,7 @@ final class HotKeyShortcutTests: XCTestCase {
 
     func testDefaultShortcutFormatting() {
         XCTAssertEqual(HotKeyShortcut.defaultShortcut.displayString, "⇧⌘V")
-        XCTAssertEqual(HotKeyShortcut.defaultBroadcastShortcut.displayString, "⌥⇧C")
+        XCTAssertEqual(HotKeyShortcut.defaultBroadcastShortcut.displayString, "⇧⌘C")
     }
 
     func testCustomShortcutFormatting() {
@@ -72,7 +72,7 @@ final class HotKeyShortcutTests: XCTestCase {
         let manager = HotKeyManager(userDefaults: defaults, registerSystemHotKey: true, backend: backend)
         XCTAssertNil(manager.shortcutRegistrationError)
         XCTAssertNotNil(manager.broadcastRegistrationError)
-        XCTAssertTrue(manager.broadcastRegistrationError?.contains("⌥⇧C") == true)
+        XCTAssertTrue(manager.broadcastRegistrationError?.contains("⇧⌘C") == true)
 
         // Switching to a non-conflicting shortcut clears the error.
         let freeShortcut = HotKeyShortcut(

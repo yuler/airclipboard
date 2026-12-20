@@ -106,4 +106,107 @@ final class ScreenLogicTests: XCTestCase {
         await model.closeGuest(model.guests[0])
         XCTAssertTrue(model.guests.isEmpty)
     }
+
+    @MainActor
+    func testFriendlyErrorFormatting() {
+        let html404 = "<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1></body></html>"
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.serverError(404, html404)),
+            "Service endpoint not found (404). Check your relay URL or update the daemon."
+        )
+        XCTAssertEqual(
+            AppModel.broadcastErrorMessage(DaemonError.serverError(404, "404 page not found\n")),
+            "Service endpoint not found (404). Check your relay URL or update the daemon."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.http(404)),
+            "Service endpoint not found (404). Check your relay URL or update the daemon."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.serverError(502, "<html>502 Bad Gateway</html>")),
+            "Service temporarily unavailable (502)."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.serverError(401, "unauthorized")),
+            "unauthorized"
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.http(403)),
+            "Access denied (403). Check your relay token."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.http(413)),
+            "Payload is too large to sync."
+        )
+        XCTAssertEqual(
+            AppModel.broadcastErrorMessage(DaemonError.serverError(400, "clipboard is empty")),
+            "Clipboard is empty."
+        )
+        XCTAssertEqual(
+            AppModel.broadcastErrorMessage(DaemonError.serverError(409, "device not paired")),
+            "Not paired to a group."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.serverError(500, "Line 1\nLine 2\nLine 3")),
+            "Service temporarily unavailable (500)."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.unreachable),
+            "Cannot reach the AirClipboard daemon."
+        )
+        XCTAssertEqual(
+            AppModel.errorMessage(DaemonError.malformed),
+            "Unexpected response from daemon."
+        )
+    }
+
+    func testSettingsWindowFrameStore() {
+        let suite = "dev.yuler.airclipboard.settings-frame.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertNil(SettingsWindowFrameStore.loadOrigin(from: defaults))
+
+        let saved = NSPoint(x: 240, y: 180)
+        SettingsWindowFrameStore.save(origin: saved, to: defaults)
+        XCTAssertEqual(SettingsWindowFrameStore.loadOrigin(from: defaults), saved)
+
+        let windowSize = NSSize(width: 480, height: 470)
+        let primaryScreen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let secondaryScreen = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+
+        // First open centers on the active screen.
+        XCTAssertEqual(
+            SettingsWindowFrameStore.resolvedOrigin(
+                windowSize: windowSize,
+                savedOrigin: nil,
+                visibleScreens: [primaryScreen, secondaryScreen],
+                activeScreenVisibleFrame: secondaryScreen
+            ),
+            NSPoint(x: 2160, y: 305)
+        )
+
+        // Valid saved origin on a connected screen is preserved.
+        XCTAssertEqual(
+            SettingsWindowFrameStore.resolvedOrigin(
+                windowSize: windowSize,
+                savedOrigin: saved,
+                visibleScreens: [primaryScreen],
+                activeScreenVisibleFrame: primaryScreen
+            ),
+            saved
+        )
+
+        // Saved origin on a disconnected monitor falls back to centering on the active screen.
+        let offscreen = NSPoint(x: 2200, y: 300)
+        XCTAssertEqual(
+            SettingsWindowFrameStore.resolvedOrigin(
+                windowSize: windowSize,
+                savedOrigin: offscreen,
+                visibleScreens: [primaryScreen],
+                activeScreenVisibleFrame: primaryScreen
+            ),
+            NSPoint(x: 480, y: 215)
+        )
+    }
 }
