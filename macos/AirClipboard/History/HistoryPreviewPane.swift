@@ -10,11 +10,13 @@ struct HistoryPreviewPane: View {
     let isBroadcasting: Bool
     let onPaste: (HistoryItem) -> Void
     let onBroadcast: (HistoryItem) -> Void
+    let onPreview: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
 
     @State private var loadingKey: String?
     @State private var failedKey: String?
     @State private var retryNonce = 0
+    @State private var hoveringImage = false
 
     var body: some View {
         if let item {
@@ -57,16 +59,57 @@ struct HistoryPreviewPane: View {
             let loadKey = item.remoteID ?? item.id.uuidString
             VStack(spacing: 8) {
                 if let nsImage = store.image(for: item) {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                        )
-                        .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
-                        .padding(14)
+                    Button {
+                        if hoveringImage {
+                            hoveringImage = false
+                            NSCursor.pop()
+                        }
+                        onPreview(item)
+                    } label: {
+                        Image(nsImage: nsImage)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(
+                                        hoveringImage ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.1),
+                                        lineWidth: hoveringImage ? 1.5 : 1
+                                    )
+                            )
+                            .overlay(alignment: .bottomTrailing) {
+                                if hoveringImage {
+                                    Label("Open in Preview", systemImage: "plus.magnifyingglass")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(.black.opacity(0.68), in: Capsule())
+                                        .padding(8)
+                                }
+                            }
+                            .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "Open in Preview (⌘O)"))
+                    .onHover { hovering in
+                        if hovering {
+                            if !hoveringImage {
+                                hoveringImage = true
+                                NSCursor.pointingHand.push()
+                            }
+                        } else if hoveringImage {
+                            hoveringImage = false
+                            NSCursor.pop()
+                        }
+                    }
+                    .onDisappear {
+                        if hoveringImage {
+                            hoveringImage = false
+                            NSCursor.pop()
+                        }
+                    }
+                    .padding(14)
                 } else if let remoteID = item.remoteID {
                     if failedKey == loadKey {
                         imageUnavailableView(for: item)
