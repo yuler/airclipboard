@@ -152,6 +152,7 @@ depends = ["relay:lint", "relay:test"]
 
 [tasks."macos:project"]
 description = "Generate macos/AirClipboard.xcodeproj via xcodegen"
+hide = true
 dir = "macos"
 run = "xcodegen generate"
 
@@ -164,6 +165,10 @@ description = "Build Debug AirClipboard.app"
 depends = ["macos:project"]
 dir = "macos"
 run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -configuration Debug -derivedDataPath .build/dd build"
+
+[tasks."macos:install"]
+description = "Build signed Release AirClipboard.app, install to /Applications, and launch it"
+run = "./scripts/macos-install.sh"
 
 [tasks."macos:dev"]
 description = "Build Debug AirClipboard.app, restart and launch it"
@@ -178,12 +183,6 @@ run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -derivedD
 [tasks."macos:release"]
 description = "Build signed + notarized DMG (with bundled CLI) into macos/.build/release (VERSION=X.Y.Z; ad-hoc without .env credentials)"
 run = "./scripts/macos-release.sh"
-
-[tasks."macos:open"]
-description = "Generate and open AirClipboard.xcodeproj in Xcode"
-depends = ["macos:project"]
-dir = "macos"
-run = "open AirClipboard.xcodeproj"
 
 [tasks."macos:clean"]
 description = "Remove macOS build artifacts and generated Xcode project"

@@ -15,30 +15,19 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 MACOS_DIR=$ROOT/macos
 OUT=$MACOS_DIR/.build/release
 DD=$MACOS_DIR/.build/release-dd
-CRED_VARS=(MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD MACOS_DEVELOPER_ID_G2_CA_BASE64
-  APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_BASE64 APPLE_TEAM_ID)
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-ENV_FILE=${ENV_FILE:-$ROOT/.env}
-if [[ -f $ENV_FILE ]]; then
-  log "Loading credentials from $ENV_FILE"
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-fi
+# shellcheck source=lib/macos-sign.sh
+source "$ROOT/scripts/lib/macos-sign.sh"
+
+CRED_VARS=("${MACOS_SIGN_CRED_VARS[@]}" "${MACOS_NOTARY_CRED_VARS[@]}")
+
+macos_load_env "$ROOT"
 
 # ── Version ───────────────────────────────────────────────────────────────────
-VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --match 'desktop-v[0-9]*' 2>/dev/null || true)}
-VERSION=${VERSION#desktop-}
-VERSION=${VERSION#v}
-VERSION=${VERSION:-0.0.0-dev}
-BUNDLE_VERSION=${VERSION%%[-+]*}
-[[ $BUNDLE_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must start with X.Y.Z (got '$VERSION')"
-BUILD_NUMBER=${BUILD_NUMBER:-$(TZ=Asia/Shanghai date +%Y%m%d%H%M)}
-[[ $BUILD_NUMBER =~ ^[0-9]+$ ]] || die "BUILD_NUMBER must be digits (got '$BUILD_NUMBER')"
+macos_resolve_version "$ROOT"
 DMG=$OUT/AirClipboard-$VERSION.dmg
 
 # ── Signing mode ──────────────────────────────────────────────────────────────
@@ -55,56 +44,18 @@ else
 fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/airclipboard-release.XXXXXX")
-KEYCHAIN=""
-ORIG_KEYCHAINS=()
 
 cleanup() {
-  if [[ -n $KEYCHAIN ]]; then
-    security list-keychains -d user -s ${ORIG_KEYCHAINS[@]+"${ORIG_KEYCHAINS[@]}"} || true
-    security delete-keychain "$KEYCHAIN" 2>/dev/null || true
-  fi
+  macos_cleanup_signing_keychain
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# Temporary keychain holding the Developer ID identity + G2 intermediate; removed on exit.
 setup_keychain() {
-  local pw p12=$WORK/cert.p12 ca=$WORK/g2.cer line
-  pw=$(openssl rand -hex 24)
-  KEYCHAIN=$WORK/signing.keychain-db
-  while IFS= read -r line; do
-    line=${line#*\"}
-    ORIG_KEYCHAINS+=("${line%\"*}")
-  done < <(security list-keychains -d user)
-
-  printf '%s' "$MACOS_CERTIFICATE" | base64 -D >"$p12"
-  printf '%s' "$MACOS_DEVELOPER_ID_G2_CA_BASE64" | base64 -D >"$ca"
-  security create-keychain -p "$pw" "$KEYCHAIN"
-  security set-keychain-settings -lut 21600 "$KEYCHAIN"
-  security unlock-keychain -p "$pw" "$KEYCHAIN"
-  security import "$p12" -k "$KEYCHAIN" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" \
-    -T /usr/bin/codesign -T /usr/bin/security >/dev/null
-  # The p12 may already carry the intermediate, in which case this import reports a duplicate.
-  security import "$ca" -k "$KEYCHAIN" >/dev/null 2>&1 || log "G2 intermediate already in keychain"
-  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$KEYCHAIN" >/dev/null
-  security list-keychains -d user -s "$KEYCHAIN" ${ORIG_KEYCHAINS[@]+"${ORIG_KEYCHAINS[@]}"}
-  rm -f "$p12" "$ca"
-
-  IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" |
-    awk -v team="($APPLE_TEAM_ID)" '/Developer ID Application/ && index($0, team) { print $2; exit }')
-  [[ -n $IDENTITY ]] || die "no 'Developer ID Application' identity for team $APPLE_TEAM_ID in certificate"
-
+  macos_setup_signing_keychain "$WORK"
   P8=$WORK/AuthKey.p8
   printf '%s' "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 -D >"$P8"
-}
-
-sign() {
-  if ((SIGNED)); then
-    codesign --force --timestamp --sign "$IDENTITY" --keychain "$KEYCHAIN" "$@"
-  else
-    codesign --force --timestamp=none --sign - "$@"
-  fi
 }
 
 notarize() {
@@ -139,17 +90,7 @@ APP=$OUT/AirClipboard.app
 ditto "$DD/Build/Products/Release/AirClipboard.app" "$APP"
 
 log "Signing"
-sign --options runtime --identifier dev.yuler.airclipboard.daemon "$APP/Contents/Helpers/airclipboard"
-# Sparkle ships pre-built helpers; re-sign them with our identity (inside-out) so notarization accepts them.
-SPARKLE=$APP/Contents/Frameworks/Sparkle.framework/Versions/B
-if [[ -d $SPARKLE ]]; then
-  for f in "$SPARKLE/XPCServices/"*.xpc "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app"; do
-    [[ -e $f ]] && sign --options runtime "$f"
-  done
-  sign --options runtime "$APP/Contents/Frameworks/Sparkle.framework"
-fi
-sign --options runtime "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
+macos_sign_app "$APP"
 
 if ((SIGNED)); then
   ditto -c -k --keepParent "$APP" "$WORK/AirClipboard.zip"
@@ -162,7 +103,7 @@ mkdir -p "$WORK/dmg"
 ditto "$APP" "$WORK/dmg/AirClipboard.app"
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -quiet -volname AirClipboard -srcfolder "$WORK/dmg" -fs HFS+ -format UDZO -ov "$DMG"
-sign "$DMG"
+macos_codesign "$DMG"
 if ((SIGNED)); then
   notarize "$DMG"
   xcrun stapler staple -q "$DMG"
