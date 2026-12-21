@@ -165,6 +165,52 @@ extension AppModel {
         }
     }
 
+    func openImageInPreview(id: String, filename: String?, mime: String?, savedPath: String?) async {
+        guard let data = await loadMediaData(id: id, savedPath: savedPath), !data.isEmpty else {
+            reportPreviewUnavailable()
+            return
+        }
+        openImageDataInPreview(data, filename: filename, mime: mime)
+    }
+
+    func openHistoryItemInPreview(_ item: HistoryItem, store: ClipboardHistoryStore) async {
+        guard item.isImage else { return }
+        var data = store.imageData(for: item)
+        if (data == nil || data?.isEmpty == true), let remoteID = item.remoteID {
+            data = await loadMediaData(id: remoteID, savedPath: item.imagePath)
+        }
+        guard let data, !data.isEmpty else {
+            reportPreviewUnavailable()
+            return
+        }
+        openImageDataInPreview(data, filename: item.filename, mime: item.mime)
+    }
+
+    private func openImageDataInPreview(_ data: Data, filename: String?, mime: String?) {
+        do {
+            let fileURL = try ImagePreviewOpener.writeTemporaryPreviewFile(
+                data: data,
+                filename: filename,
+                mime: mime
+            )
+            ImagePreviewOpener.openInPreview(fileURL: fileURL)
+        } catch {
+            onBroadcastFeedback?(BroadcastFeedback(
+                succeeded: false,
+                title: String(localized: "Preview failed"),
+                detail: error.localizedDescription
+            ))
+        }
+    }
+
+    private func reportPreviewUnavailable() {
+        onBroadcastFeedback?(BroadcastFeedback(
+            succeeded: false,
+            title: String(localized: "Preview failed"),
+            detail: String(localized: "Image data is no longer available.")
+        ))
+    }
+
     // MARK: Local-only history items
 
     private func localHistoryItemData(_ item: HistoryItem, store: ClipboardHistoryStore) -> Data? {

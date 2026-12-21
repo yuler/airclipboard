@@ -63,6 +63,18 @@ final class StatusBarController: NSObject {
                 onOpenHistory: { [weak self] in
                     self?.closePopover()
                     self?.onToggleHistory()
+                },
+                onPreviewImage: { [weak self] item in
+                    guard let self else { return }
+                    self.closePopover()
+                    Task { @MainActor [weak self] in
+                        await self?.model.openImageInPreview(
+                            id: item.id,
+                            filename: item.filename,
+                            mime: item.mime,
+                            savedPath: item.savedPath
+                        )
+                    }
                 }
             )
         )

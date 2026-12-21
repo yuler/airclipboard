@@ -25,6 +25,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let model: AppModel
     private let onBroadcast: ((HistoryItem) async -> Result<String, Error>)?
     private let onWriteItem: ((HistoryItem) async -> Bool)?
+    private let onPreviewItem: ((HistoryItem) async -> Void)?
     private let onSaveItem: ((HistoryItem) async -> Void)?
     private let onSaveItemAs: ((HistoryItem) async -> Void)?
     private let onDelete: ((HistoryItem) -> Void)?
@@ -43,6 +44,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         model: AppModel,
         onBroadcast: ((HistoryItem) async -> Result<String, Error>)? = nil,
         onWriteItem: ((HistoryItem) async -> Bool)? = nil,
+        onPreviewItem: ((HistoryItem) async -> Void)? = nil,
         onSaveItem: ((HistoryItem) async -> Void)? = nil,
         onSaveItemAs: ((HistoryItem) async -> Void)? = nil,
         onDelete: ((HistoryItem) -> Void)? = nil,
@@ -53,6 +55,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         self.model = model
         self.onBroadcast = onBroadcast
         self.onWriteItem = onWriteItem
+        self.onPreviewItem = onPreviewItem
         self.onSaveItem = onSaveItem
         self.onSaveItemAs = onSaveItemAs
         self.onDelete = onDelete
@@ -136,6 +139,14 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
                     title: item.isImage ? String(localized: "Image copied") : String(localized: "Copied to clipboard")
                 ))
             }
+        }
+    }
+
+    func preview(_ item: HistoryItem) {
+        guard item.isImage else { return }
+        close()
+        Task { @MainActor [weak self] in
+            await self?.onPreviewItem?(item)
         }
     }
 
@@ -229,6 +240,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             onSelect: { [weak self] item in self?.select(item, paste: true) },
             onBroadcast: { [weak self] item in self?.broadcast(item) },
             onCopyOnly: { [weak self] item in self?.select(item, paste: false) },
+            onPreview: { [weak self] item in self?.preview(item) },
             onSave: { [weak self] item in self?.save(item, saveAs: false) },
             onSaveAs: { [weak self] item in self?.save(item, saveAs: true) },
             onDelete: { [weak self] item in self?.deleteItem(item) },
@@ -286,6 +298,12 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             case kVK_ANSI_C:
                 guard filtered.indices.contains(state.selectedIndex) else { return true }
                 select(filtered[state.selectedIndex], paste: false)
+                return true
+            case kVK_ANSI_O:
+                guard filtered.indices.contains(state.selectedIndex) else { return false }
+                let item = filtered[state.selectedIndex]
+                guard item.isImage else { return false }
+                preview(item)
                 return true
             case kVK_ANSI_S:
                 guard filtered.indices.contains(state.selectedIndex) else { return false }

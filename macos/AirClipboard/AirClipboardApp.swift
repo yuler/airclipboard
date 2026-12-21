@@ -109,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self, let remoteID = item.remoteID else { return false }
                 return await self.model.writeRecentAndWait(id: remoteID)
             },
+            onPreviewItem: { [weak self] item in
+                guard let self else { return }
+                await self.model.openHistoryItemInPreview(item, store: self.history)
+            },
             onSaveItem: { [weak self] item in
                 guard let self else { return }
                 guard let remoteID = item.remoteID else {

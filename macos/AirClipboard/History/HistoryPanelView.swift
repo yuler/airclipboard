@@ -7,6 +7,7 @@ struct HistoryPanelView: View {
     let onSelect: (HistoryItem) -> Void
     let onBroadcast: (HistoryItem) -> Void
     let onCopyOnly: (HistoryItem) -> Void
+    let onPreview: (HistoryItem) -> Void
     let onSave: (HistoryItem) -> Void
     let onSaveAs: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
@@ -56,6 +57,7 @@ struct HistoryPanelView: View {
                     isBroadcasting: selectedItem != nil && state.broadcastingItemID == selectedItem?.id,
                     onPaste: onSelect,
                     onBroadcast: onBroadcast,
+                    onPreview: onPreview,
                     onDelete: onDelete
                 )
             }
@@ -238,6 +240,9 @@ struct HistoryPanelView: View {
                                 .contextMenu {
                                     Button(store.autoPasteEnabled ? "Paste" : "Copy") { onSelect(item) }
                                     Button("Copy (⌘C)") { onCopyOnly(item) }
+                                    if item.isImage {
+                                        Button("Open in Preview (⌘O)") { onPreview(item) }
+                                    }
                                     if item.isImage || item.isFile {
                                         Button("Save to Downloads (⌘S)") { onSave(item) }
                                         Button("Save As… (⇧⌘S)") { onSaveAs(item) }
@@ -415,8 +420,13 @@ struct HistoryPanelView: View {
     }
 
     private var footerHintText: String {
-        if let selected = selectedItem, selected.isImage || selected.isFile {
-            return String(localized: "↑↓ · ⏎ Paste · ⌘C Copy · ⌘S Save · ⌘⏎ Broadcast · Esc")
+        if let selected = selectedItem {
+            if selected.isImage {
+                return String(localized: "↑↓ · ⏎ Paste · ⌘O Preview · ⌘C Copy · ⌘S Save · Esc")
+            }
+            if selected.isFile {
+                return String(localized: "↑↓ · ⏎ Paste · ⌘C Copy · ⌘S Save · ⌘⏎ Broadcast · Esc")
+            }
         }
         return String(localized: "↑↓ Navigate · ⏎ Paste · ⌘⏎ Broadcast · ⌘⌫ Delete · Esc Close")
     }
