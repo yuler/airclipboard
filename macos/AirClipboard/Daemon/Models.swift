@@ -90,6 +90,11 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var byteSize: Int?
     var width: Int?
     var height: Int?
+    var duration: Double?
+    var thumbnail: String?
+    var blobId: String?
+    var lanOnly: Bool?
+    var directUrls: [String]?
     var savedPath: String?
     var sender: String
     var direction: String
@@ -106,8 +111,11 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var isFile: Bool { effectiveKind == "file" }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, text, mime, filename, width, height, sender, direction, route, ts
+        case id, kind, text, mime, filename, width, height, duration, thumbnail, sender, direction, route, ts
         case byteSize = "byte_size"
+        case blobId = "blob_id"
+        case lanOnly = "lan_only"
+        case directUrls = "direct_urls"
         case savedPath = "saved_path"
     }
 
@@ -120,6 +128,11 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         byteSize: Int? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        duration: Double? = nil,
+        thumbnail: String? = nil,
+        blobId: String? = nil,
+        lanOnly: Bool? = nil,
+        directUrls: [String]? = nil,
         savedPath: String? = nil,
         sender: String,
         direction: String,
@@ -134,6 +147,11 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         self.byteSize = byteSize
         self.width = width
         self.height = height
+        self.duration = duration
+        self.thumbnail = thumbnail
+        self.blobId = blobId
+        self.lanOnly = lanOnly
+        self.directUrls = directUrls
         self.savedPath = savedPath
         self.sender = sender
         self.direction = direction
@@ -151,11 +169,24 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration)
+        thumbnail = try c.decodeIfPresent(String.self, forKey: .thumbnail)
+        blobId = try c.decodeIfPresent(String.self, forKey: .blobId)
+        lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly)
+        directUrls = try c.decodeIfPresent([String].self, forKey: .directUrls)
         savedPath = try c.decodeIfPresent(String.self, forKey: .savedPath)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         direction = try c.decodeIfPresent(String.self, forKey: .direction) ?? ""
         route = try c.decodeIfPresent(String.self, forKey: .route) ?? ""
         ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
+    }
+}
+
+struct DownloadRecentResponse: Codable, Equatable, Sendable {
+    var savedPath: String
+
+    enum CodingKeys: String, CodingKey {
+        case savedPath = "saved_path"
     }
 }
 

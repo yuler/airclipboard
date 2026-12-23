@@ -22,19 +22,24 @@ var ErrRecentNotFound = errors.New("recent payload not found")
 
 // RecentPayload is a decrypted shared group clipboard item kept in memory (max 50).
 type RecentPayload struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Mime      string `json:"mime,omitempty"`
-	Filename  string `json:"filename,omitempty"`
-	ByteSize  int    `json:"byte_size,omitempty"`
-	Width     int    `json:"width,omitempty"`
-	Height    int    `json:"height,omitempty"`
-	SavedPath string `json:"saved_path,omitempty"`
-	Sender    string `json:"sender"`
-	Direction string `json:"direction"` // "sent" | "received"
-	Route     string `json:"route"`
-	TS        int64  `json:"ts"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Mime       string   `json:"mime,omitempty"`
+	Filename   string   `json:"filename,omitempty"`
+	ByteSize   int      `json:"byte_size,omitempty"`
+	Width      int      `json:"width,omitempty"`
+	Height     int      `json:"height,omitempty"`
+	Duration   float64  `json:"duration,omitempty"`
+	Thumbnail  string   `json:"thumbnail,omitempty"`
+	BlobID     string   `json:"blob_id,omitempty"`
+	LANOnly    bool     `json:"lan_only,omitempty"`
+	DirectURLs []string `json:"direct_urls,omitempty"`
+	SavedPath  string   `json:"saved_path,omitempty"`
+	Sender     string   `json:"sender"`
+	Direction  string   `json:"direction"` // "sent" | "received"
+	Route      string   `json:"route"`
+	TS         int64    `json:"ts"`
 }
 
 func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope) {
@@ -119,6 +124,9 @@ func (d *Daemon) applyDeleteLocked(targetID string) bool {
 		if item.ID == targetID {
 			changed = true
 			d.removeMediaCacheFileLocked(item.SavedPath)
+			if item.BlobID != "" && d.blobs != nil {
+				delete(d.blobs, item.BlobID)
+			}
 			continue
 		}
 		nextRecent = append(nextRecent, item)
@@ -156,6 +164,9 @@ func (d *Daemon) applyClearLocked(beforeTS int64) bool {
 		if item.TS <= beforeTS {
 			changed = true
 			d.removeMediaCacheFileLocked(item.SavedPath)
+			if item.BlobID != "" && d.blobs != nil {
+				delete(d.blobs, item.BlobID)
+			}
 			continue
 		}
 		nextRecent = append(nextRecent, item)
@@ -347,6 +358,19 @@ func (d *Daemon) RebroadcastRecent(ctx context.Context, id string) (transport.Pu
 		}
 		return d.PushImage(ctx, raw, target.Mime, target.Filename, target.Width, target.Height)
 	case crypto.KindFile:
+		if target.LANOnly && target.BlobID != "" {
+			if target.SavedPath == "" {
+				return transport.PushResult{}, errors.New("LAN blob file is not downloaded locally")
+			}
+			return d.PushFileWithMeta(ctx, target.SavedPath, FilePushMeta{
+				Mime:            target.Mime,
+				Filename:        target.Filename,
+				Width:           target.Width,
+				Height:          target.Height,
+				Duration:        target.Duration,
+				ThumbnailBase64: target.Thumbnail,
+			})
+		}
 		raw, err := d.loadRecentMediaBytes(target)
 		if err != nil {
 			return transport.PushResult{}, err
@@ -447,7 +471,9 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 		default:
 			kind := p.EffectiveKind()
 			if kind == crypto.KindImage || kind == crypto.KindFile {
-				if raw, err := p.DecodeMediaData(); err == nil && len(raw) > 0 {
+				if p.IsLANBlob() {
+					decoded = append(decoded, decodedItem{env: env, payload: p})
+				} else if raw, err := p.DecodeMediaData(); err == nil && len(raw) > 0 {
 					decoded = append(decoded, decodedItem{env: env, payload: p})
 				}
 			} else if p.Text != "" && len(p.Text) <= crypto.MaxTextBytes {
@@ -473,19 +499,29 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 		}
 		envCopy := it.env
 		rp := RecentPayload{
-			ID:        it.env.ID,
-			Kind:      it.payload.Kind,
-			Text:      it.payload.Text,
-			Mime:      it.payload.Mime,
-			Filename:  it.payload.Filename,
-			Width:     it.payload.Width,
-			Height:    it.payload.Height,
-			Sender:    it.payload.Sender,
-			Direction: dir,
-			Route:     route,
-			TS:        it.payload.TS,
+			ID:         it.env.ID,
+			Kind:       it.payload.Kind,
+			Text:       it.payload.Text,
+			Mime:       it.payload.Mime,
+			Filename:   it.payload.Filename,
+			ByteSize:   it.payload.ByteSize,
+			Width:      it.payload.Width,
+			Height:     it.payload.Height,
+			Duration:   it.payload.Duration,
+			Thumbnail:  it.payload.Thumbnail,
+			BlobID:     it.payload.BlobID,
+			LANOnly:    it.payload.LANOnly,
+			DirectURLs: it.payload.DirectURLs,
+			Sender:     it.payload.Sender,
+			Direction:  dir,
+			Route:      route,
+			TS:         it.payload.TS,
 		}
-		if it.payload.Data != "" {
+		if it.payload.IsLANBlob() {
+			if d.blobs != nil {
+				rp.SavedPath = d.blobs[it.payload.BlobID]
+			}
+		} else if it.payload.Data != "" {
 			if raw, err := it.payload.DecodeMediaData(); err == nil {
 				rp.ByteSize = len(raw)
 				if it.payload.EffectiveKind() == crypto.KindImage {

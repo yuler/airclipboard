@@ -103,11 +103,16 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Text        string `json:"text"`
-			ImagePath   string `json:"image_path"`
-			ImageBase64 string `json:"image_base64"`
-			Mime        string `json:"mime"`
-			Filename    string `json:"filename"`
+			Text            string  `json:"text"`
+			ImagePath       string  `json:"image_path"`
+			ImageBase64     string  `json:"image_base64"`
+			FilePath        string  `json:"file_path"`
+			Mime            string  `json:"mime"`
+			Filename        string  `json:"filename"`
+			Width           int     `json:"width"`
+			Height          int     `json:"height"`
+			Duration        float64 `json:"duration"`
+			ThumbnailBase64 string  `json:"thumbnail_base64"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 			http.Error(w, "invalid json", http.StatusBadRequest)
@@ -118,6 +123,15 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 			err error
 		)
 		switch {
+		case body.FilePath != "":
+			res, err = d.PushFileWithMeta(r.Context(), body.FilePath, FilePushMeta{
+				Mime:            body.Mime,
+				Filename:        body.Filename,
+				Width:           body.Width,
+				Height:          body.Height,
+				Duration:        body.Duration,
+				ThumbnailBase64: body.ThumbnailBase64,
+			})
 		case body.ImagePath != "" || body.ImageBase64 != "":
 			var raw []byte
 			if body.ImagePath != "" {
@@ -257,6 +271,20 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 		w.Header().Set("Content-Type", mime)
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(raw)
+	})
+	mux.HandleFunc("POST /recent/{id}/download", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		savedPath, byteSize, err := d.DownloadRecentBlob(r.Context(), id)
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, map[string]any{
+			"ok":         true,
+			"id":         id,
+			"saved_path": savedPath,
+			"byte_size":  byteSize,
+		})
 	})
 	mux.HandleFunc("POST /recent/{id}/write", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

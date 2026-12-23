@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var liveToast: LiveToast?
     private(set) var highlightedItemID: UUID?
     private(set) var liveRouteState: LiveRouteState = .disconnected
+    var blobDownloads: [UUID: BlobDownloadState] = [:]
+    var largeUpload: LargeUploadState?
 
     let store = AirClipboardService.store
     let cache = AirClipboardService.cache
@@ -37,6 +39,8 @@ final class AppModel {
     @ObservationIgnored private var liveWSTask: Task<Void, Never>?
     @ObservationIgnored private var livePollTask: Task<Void, Never>?
     @ObservationIgnored private var toastClearTask: Task<Void, Never>?
+    @ObservationIgnored var blobDownloadTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var largeUploadTask: Task<Void, Never>?
 
     var pairing: Pairing? { registry.active }
     var pairings: [Pairing] { registry.items }

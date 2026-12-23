@@ -143,7 +143,17 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     }
 
     func preview(_ item: HistoryItem) {
-        guard item.isImage else { return }
+        guard item.isImage || item.isFile else { return }
+        if item.isFile {
+            if item.sourceFileMissing {
+                showToast(String(localized: "Original file was moved or deleted."), isError: true)
+                return
+            }
+            if item.needsLANDownload {
+                showToast(String(localized: "Download the file over LAN first."), isError: true)
+                return
+            }
+        }
         close()
         Task { @MainActor [weak self] in
             await self?.onPreviewItem?(item)
@@ -164,7 +174,20 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
 
     func broadcast(_ item: HistoryItem) {
         guard let onBroadcast, state.broadcastingItemID == nil else { return }
-        guard item.kind != .file else { return }
+        if item.isFile {
+            if item.isOversizedForBroadcast {
+                showToast(String(localized: "Files over 100 MB stay local and cannot be broadcast."), isError: true)
+                return
+            }
+            if item.sourceFileMissing {
+                showToast(String(localized: "Original file was moved or deleted."), isError: true)
+                return
+            }
+            if item.needsLANDownload {
+                showToast(String(localized: "Download the file over LAN first."), isError: true)
+                return
+            }
+        }
         state.broadcastingItemID = item.id
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -302,7 +325,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             case kVK_ANSI_O:
                 guard filtered.indices.contains(state.selectedIndex) else { return false }
                 let item = filtered[state.selectedIndex]
-                guard item.isImage else { return false }
+                guard item.isImage || item.isFile else { return false }
                 preview(item)
                 return true
             case kVK_ANSI_S:

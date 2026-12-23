@@ -70,6 +70,26 @@ struct DaemonClient: Sendable {
         if !filename.isEmpty { payload["filename"] = filename }
         try postPush(payload)
     }
+    func pushFile(
+        path: String,
+        mime: String,
+        filename: String,
+        duration: Double? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        thumbnailBase64: String? = nil
+    ) throws {
+        var payload: [String: Any] = [
+            "file_path": path,
+            "mime": mime,
+            "filename": filename,
+        ]
+        if let duration, duration > 0 { payload["duration"] = duration }
+        if let width, width > 0 { payload["width"] = width }
+        if let height, height > 0 { payload["height"] = height }
+        if let thumbnailBase64, !thumbnailBase64.isEmpty { payload["thumbnail_base64"] = thumbnailBase64 }
+        try postPush(payload)
+    }
     private func postPush(_ payload: [String: Any]) throws {
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/push", body: body)
@@ -96,6 +116,18 @@ struct DaemonClient: Sendable {
             }
             throw DaemonError.http(res.status)
         }
+    }
+    func downloadRecent(id: String) throws -> String {
+        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/download", body: nil)
+        guard (200..<300).contains(res.status) else {
+            let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !msg.isEmpty {
+                throw DaemonError.serverError(res.status, msg)
+            }
+            throw DaemonError.http(res.status)
+        }
+        return try decode(DownloadRecentResponse.self, res).savedPath
     }
     func recentMedia(id: String) throws -> Data {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id

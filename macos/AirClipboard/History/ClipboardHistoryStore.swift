@@ -49,13 +49,13 @@ final class ClipboardHistoryStore: ObservableObject {
         }
     }
 
-    private let storage: HistoryStorage
+    internal let storage: HistoryStorage
     private let userDefaults: UserDefaults
-    private var localSourceName: String
+    internal var localSourceName: String
     private var monitorTimer: Timer?
     private var lastChangeCount: Int
     private var seenRemoteIDs: Set<String> = []
-    private var localItems: [HistoryItem] = []
+    internal var localItems: [HistoryItem] = []
     private var groupItems: [HistoryItem] = []
     internal var inMemoryImages: [UUID: Data] = [:]
     internal let imageCache = NSCache<NSString, NSImage>()
@@ -138,7 +138,11 @@ final class ClipboardHistoryStore: ObservableObject {
         lastChangeCount = count
 
         guard let types = pasteboard.types else { return }
-        if Self.shouldIgnorePasteboardTypes(types) || Self.isFinderFileCopy(types) {
+        if Self.shouldIgnorePasteboardTypes(types) {
+            return
+        }
+        if Self.isFinderFileCopy(types) {
+            handleFinderFileCopy(from: pasteboard)
             return
         }
 
@@ -276,6 +280,12 @@ final class ClipboardHistoryStore: ObservableObject {
                 contentHash = HistoryItem.sha256Hex(data)
             }
 
+            if kind == .file, let thumbB64 = payload.thumbnail, !thumbB64.isEmpty,
+               thumbnails[payload.id] == nil,
+               let thumbImg = FileMetadataHelper.thumbnailImage(fromBase64: thumbB64) {
+                thumbnails[payload.id] = thumbImg
+            }
+
             return HistoryItem(
                 remoteID: payload.id,
                 kind: kind,
@@ -285,6 +295,11 @@ final class ClipboardHistoryStore: ObservableObject {
                 byteSize: payload.byteSize,
                 width: payload.width,
                 height: payload.height,
+                duration: payload.duration,
+                thumbnailBase64: payload.thumbnail,
+                blobID: payload.blobId,
+                lanOnly: payload.lanOnly ?? false,
+                directURLs: payload.directUrls,
                 imagePath: payload.savedPath,
                 contentHash: contentHash,
                 source: source,
@@ -298,16 +313,24 @@ final class ClipboardHistoryStore: ObservableObject {
         pruneThumbnails(keeping: validIDs)
     }
 
-    private func rebuildMergedItems() {
+    internal func rebuildMergedItems() {
         var syncedTextSet: Set<String> = []
         var syncedHashSet: Set<String> = []
         var syncedImageKeys: Set<String> = []
+        var syncedFilePaths: Set<String> = []
+        var syncedFileKeys: Set<String> = []
 
         for g in groupItems {
             if g.kind == .text, !g.text.isEmpty { syncedTextSet.insert(g.text) }
             if let h = g.contentHash, !h.isEmpty { syncedHashSet.insert(h) }
             if g.kind == .image, let w = g.width, let h = g.height, w > 0, h > 0, let size = g.byteSize {
                 syncedImageKeys.insert("\(w)x\(h):\(size)")
+            }
+            if g.kind == .file {
+                if let p = g.imagePath, !p.isEmpty { syncedFilePaths.insert(p) }
+                if let name = g.filename, !name.isEmpty, let size = g.byteSize {
+                    syncedFileKeys.insert("\(name):\(size)")
+                }
             }
         }
 
@@ -327,7 +350,14 @@ final class ClipboardHistoryStore: ObservableObject {
                     matchesGroup = false
                 }
             case .file:
-                matchesGroup = false
+                if let p = local.imagePath, !p.isEmpty, syncedFilePaths.contains(p) {
+                    matchesGroup = true
+                } else if let name = local.filename, !name.isEmpty, let size = local.byteSize,
+                          syncedFileKeys.contains("\(name):\(size)") {
+                    matchesGroup = true
+                } else {
+                    matchesGroup = false
+                }
             }
             if !matchesGroup { merged.append(local) }
         }
@@ -391,6 +421,10 @@ final class ClipboardHistoryStore: ObservableObject {
             local.id == item.id
                 || (item.kind == .text && local.kind == .text && local.text == item.text)
                 || (item.contentHash != nil && !(item.contentHash ?? "").isEmpty && local.contentHash == item.contentHash)
+                || (item.kind == .file && local.kind == .file && (
+                    (item.imagePath != nil && local.imagePath == item.imagePath)
+                    || (item.filename != nil && local.filename == item.filename && local.byteSize == item.byteSize)
+                ))
         }
         guard !matching.isEmpty else { return }
         for m in matching { cleanupLocalMedia(for: m) }
@@ -438,6 +472,10 @@ final class ClipboardHistoryStore: ObservableObject {
                     || item.mediaSummary.localizedCaseInsensitiveContains(trimmed)
             }
             if item.isFile {
+                if item.isVideo && ("video".localizedCaseInsensitiveContains(trimmed)
+                    || "视频".localizedCaseInsensitiveContains(trimmed)) {
+                    return true
+                }
                 return "file".localizedCaseInsensitiveContains(trimmed)
                     || "文件".localizedCaseInsensitiveContains(trimmed)
             }
@@ -455,7 +493,7 @@ final class ClipboardHistoryStore: ObservableObject {
 
     // MARK: Private Helpers
 
-    private func trimLocalItemsIfNeeded() {
+    internal func trimLocalItemsIfNeeded() {
         if localItems.count > Self.maxItems {
             for item in localItems.suffix(from: Self.maxItems) { cleanupLocalMedia(for: item) }
             localItems.removeLast(localItems.count - Self.maxItems)
@@ -467,37 +505,7 @@ final class ClipboardHistoryStore: ObservableObject {
         storage.removeMediaFileIfManaged(path: item.imagePath)
     }
 
-    private func cacheDiskImagesInMemory() {
-        localItems = localItems.map { item in
-            guard item.kind == .image, let path = item.imagePath,
-                  let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return item }
-            inMemoryImages[item.id] = data
-            return HistoryItem(
-                id: item.id, remoteID: item.remoteID, kind: item.kind, text: item.text,
-                mime: item.mime, filename: item.filename, byteSize: item.byteSize,
-                width: item.width, height: item.height, imagePath: nil,
-                contentHash: item.contentHash, source: item.source,
-                isLocal: item.isLocal, origin: item.origin, timestamp: item.timestamp
-            )
-        }
-    }
-
-    private func persistInMemoryImagesToDisk() {
-        localItems = localItems.map { item in
-            guard item.kind == .image, item.imagePath == nil, let data = inMemoryImages[item.id] else { return item }
-            let path = storage.writeMediaFile(id: item.id, mime: item.mime ?? "image/png", data: data)
-            if path != nil { inMemoryImages.removeValue(forKey: item.id) }
-            return HistoryItem(
-                id: item.id, remoteID: item.remoteID, kind: item.kind, text: item.text,
-                mime: item.mime, filename: item.filename, byteSize: item.byteSize,
-                width: item.width, height: item.height, imagePath: path,
-                contentHash: item.contentHash, source: item.source,
-                isLocal: item.isLocal, origin: item.origin, timestamp: item.timestamp
-            )
-        }
-    }
-
-    private func saveToDiskIfNeeded() {
+    internal func saveToDiskIfNeeded() {
         guard !memoryOnly else { return }
         storage.saveItems(localItems)
     }

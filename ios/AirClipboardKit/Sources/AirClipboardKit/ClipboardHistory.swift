@@ -1,89 +1,6 @@
 import Foundation
 
-/// Where a clipboard history entry originated.
-public enum ClipboardHistorySource: String, Codable, Equatable, Sendable {
-    case clipboard
-    case pushed
-    case pulled
-    case shared
-}
-
-/// A single text, image, or file entry stored in the shared iOS group clipboard history.
-public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
-    public var id: UUID
-    public var remoteID: String?
-    public var kind: ClipboardPayloadKind
-    public var text: String
-    public var mime: String?
-    public var filename: String?
-    public var mediaFileName: String?
-    public var byteSize: Int?
-    public var width: Int?
-    public var height: Int?
-    public var source: ClipboardHistorySource
-    public var deviceName: String?
-    public var timestamp: Date
-    public var isStarred: Bool
-    public var isArchived: Bool
-
-    public init(
-        id: UUID = UUID(),
-        remoteID: String? = nil,
-        kind: ClipboardPayloadKind = .text,
-        text: String,
-        mime: String? = nil,
-        filename: String? = nil,
-        mediaFileName: String? = nil,
-        byteSize: Int? = nil,
-        width: Int? = nil,
-        height: Int? = nil,
-        source: ClipboardHistorySource,
-        deviceName: String? = nil,
-        timestamp: Date = .now,
-        isStarred: Bool = false,
-        isArchived: Bool = false
-    ) {
-        self.id = id
-        self.remoteID = remoteID
-        self.kind = kind
-        self.text = text
-        self.mime = mime
-        self.filename = filename
-        self.mediaFileName = mediaFileName
-        self.byteSize = byteSize
-        self.width = width
-        self.height = height
-        self.source = source
-        self.deviceName = deviceName
-        self.timestamp = timestamp
-        self.isStarred = isStarred
-        self.isArchived = isArchived
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, remoteID, kind, text, mime, filename, mediaFileName, byteSize, width, height
-        case source, deviceName, timestamp, isStarred, isArchived
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        remoteID = try c.decodeIfPresent(String.self, forKey: .remoteID)
-        kind = try c.decodeIfPresent(ClipboardPayloadKind.self, forKey: .kind) ?? .text
-        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
-        mime = try c.decodeIfPresent(String.self, forKey: .mime)
-        filename = try c.decodeIfPresent(String.self, forKey: .filename)
-        mediaFileName = try c.decodeIfPresent(String.self, forKey: .mediaFileName)
-        byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
-        width = try c.decodeIfPresent(Int.self, forKey: .width)
-        height = try c.decodeIfPresent(Int.self, forKey: .height)
-        source = try c.decode(ClipboardHistorySource.self, forKey: .source)
-        deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName)
-        timestamp = try c.decode(Date.self, forKey: .timestamp)
-        isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
-        isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
-    }
-}
+// Model types (`ClipboardHistorySource`, `ClipboardHistoryItem`) live in `ClipboardHistoryItem.swift`.
 
 /// Persists recent clipboard history metadata in the shared App Group UserDefaults and
 /// binary media blobs in the App Group container's `Media/` directory.
@@ -101,13 +18,21 @@ public struct ClipboardHistoryStore: Sendable {
     private let suite: String?
     public let mediaStore: ClipboardMediaStore
 
-    public init(suite: String? = AppGroup.id, mediaDirectory: URL? = nil) {
+    public init(
+        suite: String? = AppGroup.id,
+        mediaDirectory: URL? = nil,
+        maxMediaCacheBytes: Int64 = ClipboardMediaStore.defaultMaxTotalBytes
+    ) {
         self.suite = suite
-        self.mediaStore = ClipboardMediaStore(suite: suite, directory: mediaDirectory)
+        self.mediaStore = ClipboardMediaStore(
+            suite: suite,
+            directory: mediaDirectory,
+            maxTotalBytes: maxMediaCacheBytes
+        )
     }
 
     public func mediaURL(for item: ClipboardHistoryItem) -> URL? {
-        guard let name = item.mediaFileName else { return nil }
+        guard let name = item.mediaFileName, mediaStore.exists(name) else { return nil }
         return mediaStore.url(for: name)
     }
 
@@ -282,6 +207,8 @@ public struct ClipboardHistoryStore: Sendable {
         return items
     }
 
+    // Large LAN-only blob helpers (`recordLargeFile`, `attachDownloadedMedia`, `reconcileMissingMedia`) live in `ClipboardHistory+Blob.swift`.
+
     /// Merges decrypted group envelopes (newest-first from Relay/Direct) applying delete/clear tombstones.
     @discardableResult
     public func mergeRemoteEnvelopes(
@@ -303,7 +230,7 @@ public struct ClipboardHistoryStore: Sendable {
             default:
                 let kind = payload.effectiveKind
                 if kind == .image || kind == .file {
-                    if payload.decodedMediaData() != nil {
+                    if payload.decodedMediaData() != nil || payload.isLANBlob {
                         puts.append((env, payload))
                     }
                 } else if !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -340,38 +267,70 @@ public struct ClipboardHistoryStore: Sendable {
             let kind = payload.effectiveKind
 
             if kind == .image || kind == .file {
-                guard let mediaData = payload.decodedMediaData() else { continue }
                 let existing = items.first { $0.remoteID == env.id }
                 let entryID = existing?.id ?? UUID()
-                let savedName: String
-                if let prevName = existing?.mediaFileName, mediaStore.load(prevName) != nil {
-                    savedName = prevName
-                } else if let newlySaved = mediaStore.save(mediaData, mime: payload.mime, filename: payload.filename, id: entryID) {
-                    savedName = newlySaved
-                } else {
-                    continue
+
+                if payload.isLANBlob {
+                    let preservedMedia = existing?.mediaFileName.flatMap { mediaStore.exists($0) ? $0 : nil }
+                    items.removeAll { $0.remoteID == env.id }
+                    items.insert(
+                        ClipboardHistoryItem(
+                            id: entryID,
+                            remoteID: env.id,
+                            kind: kind,
+                            text: "",
+                            mime: payload.mime,
+                            filename: payload.filename,
+                            mediaFileName: preservedMedia,
+                            byteSize: payload.byteSize ?? existing?.byteSize,
+                            width: payload.width ?? existing?.width,
+                            height: payload.height ?? existing?.height,
+                            duration: payload.duration ?? existing?.duration,
+                            thumbnailBase64: payload.thumbnail ?? existing?.thumbnailBase64,
+                            blobID: payload.blobID,
+                            lanOnly: true,
+                            directURLs: payload.directURLs ?? existing?.directURLs,
+                            source: source,
+                            deviceName: sender.isEmpty ? nil : sender,
+                            timestamp: ts,
+                            isStarred: existing?.isStarred ?? false,
+                            isArchived: existing?.isArchived ?? false
+                        ),
+                        at: 0
+                    )
+                } else if let mediaData = payload.decodedMediaData() {
+                    let savedName: String
+                    if let prevName = existing?.mediaFileName, mediaStore.exists(prevName) {
+                        savedName = prevName
+                    } else if let newlySaved = mediaStore.save(mediaData, mime: payload.mime, filename: payload.filename, id: entryID) {
+                        savedName = newlySaved
+                    } else {
+                        continue
+                    }
+                    items.removeAll { $0.remoteID == env.id }
+                    items.insert(
+                        ClipboardHistoryItem(
+                            id: entryID,
+                            remoteID: env.id,
+                            kind: kind,
+                            text: "",
+                            mime: payload.mime,
+                            filename: payload.filename,
+                            mediaFileName: savedName,
+                            byteSize: mediaData.count,
+                            width: payload.width,
+                            height: payload.height,
+                            duration: payload.duration,
+                            thumbnailBase64: payload.thumbnail,
+                            source: source,
+                            deviceName: sender.isEmpty ? nil : sender,
+                            timestamp: ts,
+                            isStarred: existing?.isStarred ?? false,
+                            isArchived: existing?.isArchived ?? false
+                        ),
+                        at: 0
+                    )
                 }
-                items.removeAll { $0.remoteID == env.id }
-                items.insert(
-                    ClipboardHistoryItem(
-                        id: entryID,
-                        remoteID: env.id,
-                        kind: kind,
-                        text: "",
-                        mime: payload.mime,
-                        filename: payload.filename,
-                        mediaFileName: savedName,
-                        byteSize: mediaData.count,
-                        width: payload.width,
-                        height: payload.height,
-                        source: source,
-                        deviceName: sender.isEmpty ? nil : sender,
-                        timestamp: ts,
-                        isStarred: existing?.isStarred ?? false,
-                        isArchived: existing?.isArchived ?? false
-                    ),
-                    at: 0
-                )
             } else {
                 let existing = items.first { ($0.kind == .text && $0.text == payload.text) || $0.remoteID == env.id }
                 items.removeAll { ($0.kind == .text && $0.text == payload.text) || $0.remoteID == env.id }
@@ -463,7 +422,7 @@ public struct ClipboardHistoryStore: Sendable {
         defaults.removeObject(forKey: storageKey(for: groupID))
     }
 
-    private func trimAndCleanup(_ items: inout [ClipboardHistoryItem]) {
+    func trimAndCleanup(_ items: inout [ClipboardHistoryItem]) {
         guard items.count > Self.maxItems else { return }
         let evicted = Array(items.dropFirst(Self.maxItems))
         cleanupMedia(for: evicted)
@@ -477,7 +436,7 @@ public struct ClipboardHistoryStore: Sendable {
         }
     }
 
-    private func save(_ items: [ClipboardHistoryItem], groupID: String?) {
+    func save(_ items: [ClipboardHistoryItem], groupID: String?) {
         let key = storageKey(for: groupID)
         if items.isEmpty {
             defaults.removeObject(forKey: key)

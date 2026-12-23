@@ -16,12 +16,15 @@ import (
 )
 
 const (
-	ProtocolVersion  = 1
-	MaxTextBytes     = 65536
-	MaxMediaBytes    = 4 * 1024 * 1024 // 4 MiB decoded media payload
-	MaxEnvelopeBytes = 8 * 1024 * 1024 // 8 MiB HTTP/WS wire envelope
-	NonceBytes       = 12
-	KeyBytes         = 32
+	ProtocolVersion   = 1
+	MaxTextBytes      = 65536
+	MaxMediaBytes     = 4 * 1024 * 1024   // 4 MiB decoded media payload
+	MaxLANBlobBytes   = 100 * 1024 * 1024 // 100 MiB LAN direct blob
+	MaxThumbnailBytes = 32 * 1024         // 32 KiB decoded JPEG thumbnail
+	BlobChunkSize     = 1024 * 1024       // 1 MiB plaintext chunk size
+	MaxEnvelopeBytes  = 8 * 1024 * 1024   // 8 MiB HTTP/WS wire envelope
+	NonceBytes        = 12
+	KeyBytes          = 32
 
 	channelIDInfo = "airclipboard-channel-v1"
 	encKeyInfo    = "airclipboard-aes256gcm-v1"
@@ -38,17 +41,27 @@ const (
 )
 
 type PlaintextPayload struct {
-	Op       string `json:"op,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	Text     string `json:"text,omitempty"`
-	Mime     string `json:"mime,omitempty"`
-	Filename string `json:"filename,omitempty"`
-	Data     string `json:"data,omitempty"`
-	Width    int    `json:"width,omitempty"`
-	Height   int    `json:"height,omitempty"`
-	TargetID string `json:"target_id,omitempty"`
-	Sender   string `json:"sender,omitempty"`
-	TS       int64  `json:"ts"`
+	Op         string   `json:"op,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Mime       string   `json:"mime,omitempty"`
+	Filename   string   `json:"filename,omitempty"`
+	Data       string   `json:"data,omitempty"`
+	ByteSize   int      `json:"byte_size,omitempty"`
+	Width      int      `json:"width,omitempty"`
+	Height     int      `json:"height,omitempty"`
+	Duration   float64  `json:"duration,omitempty"`
+	Thumbnail  string   `json:"thumbnail,omitempty"`
+	BlobID     string   `json:"blob_id,omitempty"`
+	LANOnly    bool     `json:"lan_only,omitempty"`
+	DirectURLs []string `json:"direct_urls,omitempty"`
+	TargetID   string   `json:"target_id,omitempty"`
+	Sender     string   `json:"sender,omitempty"`
+	TS         int64    `json:"ts"`
+}
+
+func (p PlaintextPayload) IsLANBlob() bool {
+	return p.LANOnly && p.BlobID != ""
 }
 
 func (p PlaintextPayload) EffectiveKind() string {

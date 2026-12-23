@@ -116,6 +116,7 @@ type Daemon struct {
 	directError      string
 	peers            map[string]PeerInfo
 	recent           []RecentPayload
+	blobs            map[string]string
 	guests           map[string]*activeGuest
 
 	syncMu          sync.Mutex
@@ -143,6 +144,7 @@ func New(cfg *config.Config, clip clipboard.Provider, socketPath string) (*Daemo
 		socketPath: socketPath,
 		seenIDs:    make(map[string]time.Time),
 		peers:      make(map[string]PeerInfo),
+		blobs:      make(map[string]string),
 		guests:     make(map[string]*activeGuest),
 		sseSubs:    make(map[chan Event]struct{}),
 		wsHub:      newWSHub(),
@@ -189,6 +191,7 @@ func (d *Daemon) applyConfigLocked(cfg *config.Config) error {
 		d.removeMediaCacheFileLocked(item.SavedPath)
 	}
 	d.recent = nil
+	d.blobs = make(map[string]string)
 	d.lastImageHashes = [2]string{}
 	d.cancelAllGuestsLocked()
 	return nil
@@ -389,38 +392,52 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	autoWrite := cfg.ShouldAutoWriteClipboard()
 
 	if kind == crypto.KindImage || kind == crypto.KindFile {
-		savedPath, byteSize, width, height, err := d.applyIncomingMedia(payload, env.ID, autoWrite)
-		if err != nil {
-			return err
-		}
-		d.mu.Lock()
-		d.lastSyncUnix = nowUnix
-		d.lastSyncSender = payload.Sender
-		d.lastRoute = route
-		if route != "guest" {
-			d.recordPeerLocked(env.SenderID, payload.Sender, route, nowUnix)
-		}
-		envCopy := env
-		d.latestEnvelope = &envCopy
 		itemTS := payload.TS
 		if itemTS == 0 {
 			itemTS = nowUnix
 		}
-		d.recordRecentLocked(RecentPayload{
-			ID:        env.ID,
-			Kind:      kind,
-			Mime:      payload.Mime,
-			Filename:  payload.Filename,
-			ByteSize:  byteSize,
-			Width:     width,
-			Height:    height,
-			SavedPath: savedPath,
-			Sender:    payload.Sender,
-			Direction: "received",
-			Route:     route,
-			TS:        itemTS,
-		}, &envCopy)
-		d.mu.Unlock()
+		if payload.IsLANBlob() {
+			d.mu.Lock()
+			d.lastSyncUnix = nowUnix
+			d.lastSyncSender = payload.Sender
+			d.lastRoute = route
+			if route != "guest" {
+				d.recordPeerLocked(env.SenderID, payload.Sender, route, nowUnix)
+			}
+			envCopy := env
+			d.latestEnvelope = &envCopy
+			d.recordRecentLocked(d.recentFromLANBlobLocked(env.ID, payload, route, itemTS), &envCopy)
+			d.mu.Unlock()
+		} else {
+			savedPath, byteSize, width, height, err := d.applyIncomingMedia(payload, env.ID, autoWrite)
+			if err != nil {
+				return err
+			}
+			d.mu.Lock()
+			d.lastSyncUnix = nowUnix
+			d.lastSyncSender = payload.Sender
+			d.lastRoute = route
+			if route != "guest" {
+				d.recordPeerLocked(env.SenderID, payload.Sender, route, nowUnix)
+			}
+			envCopy := env
+			d.latestEnvelope = &envCopy
+			d.recordRecentLocked(RecentPayload{
+				ID:        env.ID,
+				Kind:      kind,
+				Mime:      payload.Mime,
+				Filename:  payload.Filename,
+				ByteSize:  byteSize,
+				Width:     width,
+				Height:    height,
+				SavedPath: savedPath,
+				Sender:    payload.Sender,
+				Direction: "received",
+				Route:     route,
+				TS:        itemTS,
+			}, &envCopy)
+			d.mu.Unlock()
+		}
 		if route != "guest" {
 			d.wsHub.BroadcastEnvelope(env)
 		}
@@ -554,6 +571,16 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 	nowUnix := time.Now().UTC().Unix()
 	kind := payload.EffectiveKind()
 	if kind == crypto.KindImage || kind == crypto.KindFile {
+		if payload.IsLANBlob() {
+			d.mu.Lock()
+			d.lastSyncUnix = nowUnix
+			d.lastSyncSender = payload.Sender
+			d.lastRoute = route
+			d.recordRecentLocked(d.recentFromLANBlobLocked(env.ID, payload, route, nowUnix), env)
+			d.mu.Unlock()
+			d.emit(Event{Type: "clipboard_received", Sender: payload.Sender, Route: route})
+			return &payload, route, nil
+		}
 		savedPath, byteSize, width, height, err := d.applyIncomingMedia(payload, env.ID, true)
 		if err != nil {
 			return nil, route, err
@@ -699,6 +726,8 @@ func (d *Daemon) directMux() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 	})
+	mux.HandleFunc("GET /blobs/{blob_id}", d.handleDirectBlobGet)
+	mux.HandleFunc("POST /blobs/{blob_id}", d.handleDirectBlobPost)
 	mux.HandleFunc("GET /ws", d.handleDirectWS)
 	return mux
 }
