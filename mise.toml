@@ -36,6 +36,10 @@ depends = ["cli:lint", "relay:lint"]
 description = "Format Go and Rust source files"
 depends = ["cli:fmt", "relay:fmt"]
 
+[tasks.clean]
+description = "Remove build artifacts across all modules"
+depends = ["cli:clean", "relay:clean", "macos:clean", "ios:clean"]
+
 [tasks.prototypes]
 description = "Select a prototype under prototypes/ and open it in the browser (accepts optional name)"
 run = "./scripts/prototypes.sh"
@@ -99,6 +103,11 @@ description = "Format Go source files"
 dir = "cli"
 run = "gofmt -w ."
 
+[tasks."cli:clean"]
+description = "Remove CLI build artifacts and generated Omarchy bundle"
+dir = "cli"
+run = "rm -rf build .build internal/omarchy/bundle.zip"
+
 [tasks."cli:check"]
 description = "Run CLI lint and tests"
 depends = ["cli:lint", "cli:test"]
@@ -143,6 +152,11 @@ cargo clippy --all-targets -- -D warnings
 description = "Format Rust source files"
 dir = "relay"
 run = "cargo fmt"
+
+[tasks."relay:clean"]
+description = "Remove relay build artifacts"
+dir = "relay"
+run = "cargo clean"
 
 [tasks."relay:check"]
 description = "Run relay lint and tests"
