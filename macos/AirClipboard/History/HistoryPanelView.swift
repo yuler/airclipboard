@@ -242,12 +242,14 @@ struct HistoryPanelView: View {
                                     Button("Copy (⌘C)") { onCopyOnly(item) }
                                     if item.isImage {
                                         Button("Open in Preview (⌘O)") { onPreview(item) }
+                                    } else if item.isFile && !item.sourceFileMissing && !item.needsLANDownload {
+                                        Button("Open (⌘O)") { onPreview(item) }
                                     }
-                                    if item.isImage || item.isFile {
+                                    if item.isImage || (item.isFile && !item.sourceFileMissing && !item.needsLANDownload) {
                                         Button("Save to Downloads (⌘S)") { onSave(item) }
                                         Button("Save As… (⇧⌘S)") { onSaveAs(item) }
                                     }
-                                    if isPaired && item.kind != .file {
+                                    if isPaired && item.canBroadcast {
                                         Button(item.isSynced ? "Re-broadcast to \(activeGroupName)" : "Broadcast to \(activeGroupName)") {
                                             onBroadcast(item)
                                         }
@@ -285,15 +287,18 @@ struct HistoryPanelView: View {
 
     private func row(for item: HistoryItem, index: Int, isSelected: Bool) -> some View {
         let isHovered = hoveredID == item.id
+        let isDimmed = item.sourceFileMissing
         return HStack(alignment: .center, spacing: 8) {
-            rowLeadingVisual(for: item, isSelected: isSelected)
+            // Row visuals & badges live in HistoryFilePreviewView.swift.
+            HistoryRowLeadingVisual(store: store, model: model, item: item, isSelected: isSelected)
+                .opacity(isDimmed ? 0.5 : 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.summaryTitle)
                     .font(.system(size: 12.5))
                     .lineLimit(2)
                     .truncationMode(.tail)
-                    .foregroundStyle(isSelected ? .white : .primary)
+                    .foregroundStyle(isSelected ? .white : (isDimmed ? .secondary : .primary))
 
                 HStack(spacing: 5) {
                     Circle()
@@ -304,6 +309,8 @@ struct HistoryPanelView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(isSelected ? Color.white.opacity(0.9) : (item.isSynced ? Color.accentColor : Color.secondary))
                         .lineLimit(1)
+
+                    HistoryRowBadge(item: item, isSelected: isSelected)
 
                     Text("·")
                         .font(.caption2)
@@ -318,7 +325,7 @@ struct HistoryPanelView: View {
 
             Spacer(minLength: 2)
 
-            if isPaired && item.kind != .file && (isHovered || isSelected) {
+            if isPaired && item.canBroadcast && (isHovered || isSelected) {
                 Button {
                     state.selectedIndex = index
                     onBroadcast(item)
@@ -346,46 +353,6 @@ struct HistoryPanelView: View {
                 .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
         )
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private func rowLeadingVisual(for item: HistoryItem, isSelected: Bool) -> some View {
-        switch item.kind {
-        case .image:
-            if let img = store.image(for: item) ?? store.thumbnail(for: item.remoteID) {
-                Image(nsImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 42, height: 32)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(isSelected ? Color.white.opacity(0.4) : Color.primary.opacity(0.12), lineWidth: 0.75)
-                    )
-            } else {
-                Image(systemName: "photo")
-                    .font(.system(size: 15))
-                    .frame(width: 42, height: 32)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
-                    .foregroundStyle(isSelected ? .white : .secondary)
-                    .onAppear {
-                        if let remoteID = item.remoteID {
-                            model.loadThumbnailIfNeeded(id: remoteID, savedPath: item.imagePath)
-                        }
-                    }
-            }
-        case .file:
-            Image(systemName: "doc.fill")
-                .font(.system(size: 15))
-                .frame(width: 30, height: 30)
-                .background(
-                    (isSelected ? Color.white.opacity(0.2) : Color.accentColor.opacity(0.12)),
-                    in: RoundedRectangle(cornerRadius: 6)
-                )
-                .foregroundStyle(isSelected ? .white : Color.accentColor)
-        case .text:
-            EmptyView()
-        }
     }
 
     // MARK: Footer
@@ -425,7 +392,7 @@ struct HistoryPanelView: View {
                 return String(localized: "↑↓ · ⏎ Paste · ⌘O Preview · ⌘C Copy · ⌘S Save · Esc")
             }
             if selected.isFile {
-                return String(localized: "↑↓ · ⏎ Paste · ⌘C Copy · ⌘S Save · ⌘⏎ Broadcast · Esc")
+                return String(localized: "↑↓ · ⏎ Paste · ⌘O Open · ⌘C Copy · ⌘⏎ Broadcast · Esc")
             }
         }
         return String(localized: "↑↓ Navigate · ⏎ Paste · ⌘⏎ Broadcast · ⌘⌫ Delete · Esc Close")

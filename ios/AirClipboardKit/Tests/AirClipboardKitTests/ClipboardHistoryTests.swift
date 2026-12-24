@@ -342,4 +342,91 @@ struct ClipboardHistoryTests {
         #expect(HistoryFilter.all.results(in: items, query: "  ") == [link, file])
         #expect(HistoryFilter.archived.results(in: items, query: ".pdf").isEmpty)
     }
+
+    @Test func mediaStoreEvictsOldestFilesWhenExceedingLRUCap() throws {
+        let mediaDir = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboardkit-lru-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: mediaDir) }
+
+        let mediaStore = ClipboardMediaStore(suite: nil, directory: mediaDir, maxTotalBytes: 250)
+        let first = try #require(mediaStore.save(Data(repeating: 0x01, count: 100), mime: "video/mp4", filename: "a.mp4"))
+        let firstURL = try #require(mediaStore.url(for: first))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1_700_000_000)],
+            ofItemAtPath: firstURL.path
+        )
+
+        let second = try #require(mediaStore.save(Data(repeating: 0x02, count: 100), mime: "video/mp4", filename: "b.mp4"))
+        let secondURL = try #require(mediaStore.url(for: second))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1_700_000_100)],
+            ofItemAtPath: secondURL.path
+        )
+
+        // Third file pushes total to 300 > 250 -> oldest ("a.mp4") must be evicted, "b.mp4" and "c.mp4" kept.
+        let third = try #require(mediaStore.save(Data(repeating: 0x03, count: 100), mime: "video/mp4", filename: "c.mp4"))
+        #expect(!mediaStore.exists(first))
+        #expect(mediaStore.exists(second))
+        #expect(mediaStore.exists(third))
+    }
+
+    @Test func mergesLANOnlyMetadataAndAttachesDownloadedMedia() throws {
+        let suite = "airclipboardkit-lan-blob-\(UUID().uuidString)"
+        let mediaDir = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboardkit-lan-blob-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let store = ClipboardHistoryStore(suite: suite, mediaDirectory: mediaDir)
+        defer {
+            cleanup(suite)
+            try? FileManager.default.removeItem(at: mediaDir)
+        }
+
+        let env = WireEnvelope(id: "lan-vid-1", senderID: "mac", nonce: "n", ciphertext: "c")
+        let payload = ClipboardPayload(
+            kind: "file",
+            text: "",
+            mime: "video/mp4",
+            filename: "demo.mp4",
+            data: nil,
+            byteSize: 18_500_000,
+            width: 1920,
+            height: 1080,
+            duration: 14.5,
+            thumbnail: Data([0xFF, 0xD8, 0xFF]).base64EncodedString(),
+            blobID: "blob_xyz12345",
+            lanOnly: true,
+            directURLs: ["http://192.168.1.42:47890"],
+            sender: "MacBook Pro",
+            ts: 1_700_001_000
+        )
+
+        let merged = store.mergeRemoteEnvelopes([(env, payload)], groupID: "g-lan", localSenderID: "iphone")
+        #expect(merged.count == 1)
+        let item = merged[0]
+        #expect(item.kind == .file)
+        #expect(item.isVideo == true)
+        #expect(item.lanOnly == true)
+        #expect(item.needsDownload == true)
+        #expect(item.blobID == "blob_xyz12345")
+        #expect(item.byteSize == 18_500_000)
+        #expect(item.duration == 14.5)
+        #expect(item.thumbnailBase64 == payload.thumbnail)
+        #expect(item.directURLs == ["http://192.168.1.42:47890"])
+
+        // Simulate downloading the decrypted video to a temp file and attaching it.
+        let tempVideo = FileManager.default.temporaryDirectory.appending(path: "downloaded-\(UUID().uuidString).mp4")
+        let videoBytes = Data("fake-mp4-stream".utf8)
+        try videoBytes.write(to: tempVideo)
+        defer { try? FileManager.default.removeItem(at: tempVideo) }
+
+        let updated = store.attachDownloadedMedia(forItemID: item.id, fileURL: tempVideo, filename: item.filename, groupID: "g-lan")
+        let attached = try #require(updated.first { $0.id == item.id })
+        #expect(attached.needsDownload == false)
+        #expect(attached.mediaFileName != nil)
+        #expect(store.mediaData(for: attached) == videoBytes)
+
+        // Re-merging the same remote metadata envelope preserves the already-downloaded file.
+        let remerged = store.mergeRemoteEnvelopes([(env, payload)], groupID: "g-lan", localSenderID: "iphone")
+        #expect(remerged.first?.needsDownload == false)
+        #expect(remerged.first?.mediaFileName == attached.mediaFileName)
+    }
 }

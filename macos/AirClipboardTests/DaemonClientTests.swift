@@ -156,4 +156,59 @@ final class DaemonClientTests: XCTestCase {
         XCTAssertEqual(s.requests.map { "\($0.method) \($0.path)" },
                        ["POST /guest", "GET /guest", "DELETE /guest/g%201"])
     }
+
+    func testPushFileAndDownloadRecent() throws {
+        let s = try FakeSocketServer { req, fd in
+            if req.method == "POST" && req.path == "/push" {
+                FakeSocketServer.reply(fd, body: #"{"ok":true}"#)
+            } else if req.method == "POST" && req.path == "/recent/vid%201/download" {
+                FakeSocketServer.reply(fd, body: #"{"saved_path":"/tmp/clip.mp4"}"#)
+            } else {
+                FakeSocketServer.reply(fd, status: 404, body: "not found")
+            }
+        }
+        let c = DaemonClient(socketPath: s.path)
+        try c.pushFile(
+            path: "/tmp/clip.mp4",
+            mime: "video/mp4",
+            filename: "clip.mp4",
+            duration: 42.5,
+            width: 1920,
+            height: 1080,
+            thumbnailBase64: "AAAA"
+        )
+        let savedPath = try c.downloadRecent(id: "vid 1")
+        XCTAssertEqual(savedPath, "/tmp/clip.mp4")
+        XCTAssertEqual(s.requests.map { "\($0.method) \($0.path)" },
+                       ["POST /push", "POST /recent/vid%201/download"])
+        let pushBody = try XCTUnwrap(s.requests.first?.body.data(using: .utf8))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: pushBody) as? [String: Any])
+        XCTAssertEqual(json["file_path"] as? String, "/tmp/clip.mp4")
+        XCTAssertEqual(json["mime"] as? String, "video/mp4")
+        XCTAssertEqual(json["filename"] as? String, "clip.mp4")
+        XCTAssertEqual(json["duration"] as? Double, 42.5)
+        XCTAssertEqual(json["width"] as? Int, 1920)
+        XCTAssertEqual(json["height"] as? Int, 1080)
+        XCTAssertEqual(json["thumbnail_base64"] as? String, "AAAA")
+    }
+
+    func testRecentDecodesVideoLANFields() throws {
+        let json = """
+        [
+            {"id":"vid-1","kind":"file","mime":"video/mp4","filename":"clip.mp4","byte_size":15000000,"width":1920,"height":1080,"duration":42.5,"thumbnail":"AQID","blob_id":"blob_abc12345","lan_only":true,"direct_urls":["http://192.168.1.5:8765"],"sender":"iPhone","direction":"received","route":"direct","ts":100}
+        ]
+        """
+        let s = try FakeSocketServer { _, fd in
+            FakeSocketServer.reply(fd, body: json)
+        }
+        let items = try DaemonClient(socketPath: s.path).recent()
+        XCTAssertEqual(items.count, 1)
+        let item = items[0]
+        XCTAssertTrue(item.isFile)
+        XCTAssertEqual(item.duration, 42.5)
+        XCTAssertEqual(item.thumbnail, "AQID")
+        XCTAssertEqual(item.blobId, "blob_abc12345")
+        XCTAssertEqual(item.lanOnly, true)
+        XCTAssertEqual(item.directUrls, ["http://192.168.1.5:8765"])
+    }
 }

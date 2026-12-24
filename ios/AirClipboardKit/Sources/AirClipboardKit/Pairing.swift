@@ -14,6 +14,7 @@ public enum ClipError: Error, Equatable, Sendable {
     case relayStatus(Int)
     case network(String)
     case keychain(Int32)
+    case lanRequired
 }
 
 /// A parsed `airclipboard://pair` URI (PROTOCOL.md §3.1).

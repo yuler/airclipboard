@@ -30,6 +30,16 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirClipboard 需要权限将收到的视频和图片保存到你的相册。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

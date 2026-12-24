@@ -183,4 +183,29 @@ struct ClipClientTests {
             try await client.pushFile(oversized, mime: "application/octet-stream", filename: "big.bin")
         }
     }
+
+    @Test func blobTransferRequiresReachableLANAndEnforcesLimit() async throws {
+        let t = FakeTransport()
+        // No Direct Endpoint responds to /healthz -> must throw .lanRequired
+        let client = try ClipClient(pairing: pairing, candidates: [lan], transport: t)
+        await #expect(throws: ClipError.lanRequired) {
+            try await client.downloadBlob(blobID: "blob_12345678", directURLs: [lan])
+        }
+
+        let tempFile = FileManager.default.temporaryDirectory.appending(path: "lan-push-\(UUID().uuidString).bin")
+        try Data("video bytes".utf8).write(to: tempFile)
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+
+        await #expect(throws: ClipError.lanRequired) {
+            try await client.pushLargeFile(fileURL: tempFile, mime: "video/mp4", filename: "clip.mp4")
+        }
+
+        let emptyFile = FileManager.default.temporaryDirectory.appending(path: "lan-empty-\(UUID().uuidString).bin")
+        try Data().write(to: emptyFile)
+        defer { try? FileManager.default.removeItem(at: emptyFile) }
+
+        await #expect(throws: ClipError.emptyText) {
+            try await client.pushLargeFile(fileURL: emptyFile, mime: "video/mp4", filename: "empty.mp4")
+        }
+    }
 }

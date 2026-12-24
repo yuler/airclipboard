@@ -154,31 +154,8 @@ struct HistoryPreviewPane: View {
             }
 
         case .file:
-            VStack(spacing: 10) {
-                Image(systemName: "doc.fill")
-                    .font(.system(size: 36))
-                    .foregroundStyle(Color.accentColor)
-                Text(item.filename ?? String(localized: "File"))
-                    .font(.headline)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                if let size = item.formattedByteSize {
-                    Text(size)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let path = item.imagePath, FileManager.default.fileExists(atPath: path) {
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                    } label: {
-                        Label("Reveal in Finder", systemImage: "folder")
-                    }
-                    .controlSize(.small)
-                    .buttonStyle(.bordered)
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // File & video preview lives in HistoryFilePreviewView.swift.
+            HistoryFilePreviewView(store: store, model: model, item: item, onPreview: onPreview)
         }
     }
 
@@ -269,7 +246,9 @@ struct HistoryPreviewPane: View {
     }
 
     private func actionBar(for item: HistoryItem) -> some View {
-        HStack(spacing: 8) {
+        let canPaste = !item.sourceFileMissing && !item.needsLANDownload
+        let canBroadcastNow = isPaired && !isBroadcasting && item.canBroadcast
+        return HStack(spacing: 8) {
             Button {
                 onPaste(item)
             } label: {
@@ -283,33 +262,30 @@ struct HistoryPreviewPane: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
+            .disabled(!canPaste)
 
-            if item.kind != .file {
-                Button {
-                    onBroadcast(item)
-                } label: {
-                    HStack(spacing: 4) {
-                        if isBroadcasting {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.up.right.circle")
-                        }
-                        Text(item.isSynced
-                            ? String(localized: "Re-broadcast")
-                            : String(localized: "Broadcast"))
-                        Text("⌘⏎")
-                            .font(.caption2.monospaced())
-                            .opacity(0.75)
+            Button {
+                onBroadcast(item)
+            } label: {
+                HStack(spacing: 4) {
+                    if isBroadcasting {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.up.right.circle")
                     }
+                    Text(item.isSynced
+                        ? String(localized: "Re-broadcast")
+                        : String(localized: "Broadcast"))
+                    Text("⌘⏎")
+                        .font(.caption2.monospaced())
+                        .opacity(0.75)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(!isPaired || isBroadcasting)
-                .help(isPaired
-                    ? String(localized: "Broadcast to \(activeGroupName) (⌘⏎)")
-                    : String(localized: "Pair a device group first"))
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!canBroadcastNow)
+            .help(broadcastHelpText(for: item))
 
             Spacer()
 
@@ -326,5 +302,13 @@ struct HistoryPreviewPane: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+
+    private func broadcastHelpText(for item: HistoryItem) -> String {
+        if !isPaired { return String(localized: "Pair a device group first") }
+        if item.isOversizedForBroadcast { return String(localized: "Files over 100 MB stay local and cannot be broadcast") }
+        if item.sourceFileMissing { return String(localized: "Original file was moved or deleted") }
+        if item.needsLANDownload { return String(localized: "Download the file over LAN first") }
+        return String(localized: "Broadcast to \(activeGroupName) (⌘⏎)")
     }
 }

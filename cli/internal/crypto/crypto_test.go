@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -91,7 +92,7 @@ func TestCrossLanguageCryptoVectors(t *testing.T) {
 			if err := json.Unmarshal([]byte(v.PlaintextJSON), &want); err != nil {
 				t.Fatalf("unmarshal expected plaintext: %v", err)
 			}
-			if payload != want {
+			if !reflect.DeepEqual(payload, want) {
 				t.Fatalf("payload mismatch: got %+v, want %+v", payload, want)
 			}
 

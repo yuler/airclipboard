@@ -65,19 +65,33 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
     public var mime: String?
     public var filename: String?
     public var data: String?
+    public var byteSize: Int?
     public var width: Int?
     public var height: Int?
+    public var duration: Double?
+    public var thumbnail: String?
+    public var blobID: String?
+    public var lanOnly: Bool?
+    public var directURLs: [String]?
     public var targetID: String?
     public var sender: String
     public var ts: Int64
 
     enum CodingKeys: String, CodingKey {
-        case op, kind, text, mime, filename, data, width, height, sender, ts
+        case op, kind, text, mime, filename, data, width, height, duration, thumbnail, sender, ts
+        case byteSize = "byte_size"
+        case blobID = "blob_id"
+        case lanOnly = "lan_only"
+        case directURLs = "direct_urls"
         case targetID = "target_id"
     }
 
     public var effectiveKind: ClipboardPayloadKind {
         ClipboardPayloadKind(rawValue: kind ?? "") ?? .text
+    }
+
+    public var isLANBlob: Bool {
+        lanOnly == true && !(blobID?.isEmpty ?? true)
     }
 
     public func decodedMediaData() -> Data? {
@@ -94,8 +108,14 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         mime: String? = nil,
         filename: String? = nil,
         data: String? = nil,
+        byteSize: Int? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        duration: Double? = nil,
+        thumbnail: String? = nil,
+        blobID: String? = nil,
+        lanOnly: Bool? = nil,
+        directURLs: [String]? = nil,
         targetID: String? = nil,
         sender: String,
         ts: Int64
@@ -106,8 +126,14 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         self.mime = mime
         self.filename = filename
         self.data = data
+        self.byteSize = byteSize
         self.width = width
         self.height = height
+        self.duration = duration
+        self.thumbnail = thumbnail
+        self.blobID = blobID
+        self.lanOnly = lanOnly
+        self.directURLs = directURLs
         self.targetID = targetID
         self.sender = sender
         self.ts = ts
@@ -121,8 +147,14 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         mime = try c.decodeIfPresent(String.self, forKey: .mime)
         filename = try c.decodeIfPresent(String.self, forKey: .filename)
         data = try c.decodeIfPresent(String.self, forKey: .data)
+        byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
         width = try c.decodeIfPresent(Int.self, forKey: .width)
         height = try c.decodeIfPresent(Int.self, forKey: .height)
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration)
+        thumbnail = try c.decodeIfPresent(String.self, forKey: .thumbnail)
+        blobID = try c.decodeIfPresent(String.self, forKey: .blobID)
+        lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly)
+        directURLs = try c.decodeIfPresent([String].self, forKey: .directURLs)
         targetID = try c.decodeIfPresent(String.self, forKey: .targetID)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0

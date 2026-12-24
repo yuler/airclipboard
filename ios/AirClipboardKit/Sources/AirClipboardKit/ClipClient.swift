@@ -69,6 +69,10 @@ public struct ProbeResult: Equatable, Sendable {
 public struct ClipClient: Sendable {
     public static let maxTextBytes = 65_536
     public static let maxMediaBytes = 4 * 1024 * 1024
+    public static let maxLANBlobBytes = 100 * 1024 * 1024
+    public static let channelHeader = "X-Airclipboard-Channel"
+    public static let filenameHeader = "X-Airclipboard-Filename"
+    public static let plainSizeHeader = "X-Airclipboard-Plain-Size"
 
     let pairing: Pairing
     let keys: ChannelKeys
@@ -146,7 +150,7 @@ public struct ClipClient: Sendable {
         return try await broadcastEnvelope(env, isMedia: true)
     }
 
-    private func broadcastEnvelope(_ env: WireEnvelope, isMedia: Bool = false) async throws -> PushOutcome {
+    func broadcastEnvelope(_ env: WireEnvelope, isMedia: Bool = false) async throws -> PushOutcome {
         let body = try JSONEncoder().encode(env)
         let dTimeout = isMedia ? max(directTimeout, 3.0) : directTimeout
         let rTimeout = isMedia ? max(relayTimeout, 15.0) : relayTimeout
@@ -383,7 +387,7 @@ public struct ClipClient: Sendable {
         (try? JSONDecoder().decode(WireEnvelope.self, from: data)).flatMap { try? $0.open(keys: keys) }
     }
 
-    private func send(_ request: URLRequest, timeout: Double) async throws -> (Data, Int) {
+    func send(_ request: URLRequest, timeout: Double) async throws -> (Data, Int) {
         var copy = request
         copy.timeoutInterval = max(timeout, 1)
         let req = copy

@@ -31,6 +31,11 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     let byteSize: Int?
     let width: Int?
     let height: Int?
+    let duration: Double?
+    let thumbnailBase64: String?
+    let blobID: String?
+    let lanOnly: Bool
+    let directURLs: [String]?
     let imagePath: String?
     let contentHash: String?
     let source: String
@@ -48,6 +53,11 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         byteSize: Int? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        duration: Double? = nil,
+        thumbnailBase64: String? = nil,
+        blobID: String? = nil,
+        lanOnly: Bool = false,
+        directURLs: [String]? = nil,
         imagePath: String? = nil,
         contentHash: String? = nil,
         source: String,
@@ -64,6 +74,11 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.byteSize = byteSize
         self.width = width
         self.height = height
+        self.duration = duration
+        self.thumbnailBase64 = thumbnailBase64
+        self.blobID = blobID
+        self.lanOnly = lanOnly
+        self.directURLs = directURLs
         self.imagePath = imagePath
         self.contentHash = contentHash ?? (kind == .text && !text.isEmpty ? Self.sha256Hex(Data(text.utf8)) : nil)
         self.source = source
@@ -74,6 +89,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, remoteID, kind, text, mime, filename, byteSize, width, height
+        case duration, thumbnailBase64, blobID, lanOnly, directURLs
         case imagePath, contentHash, source, isLocal, origin, timestamp
     }
 
@@ -90,6 +106,11 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize)
         self.width = try c.decodeIfPresent(Int.self, forKey: .width)
         self.height = try c.decodeIfPresent(Int.self, forKey: .height)
+        self.duration = try c.decodeIfPresent(Double.self, forKey: .duration)
+        self.thumbnailBase64 = try c.decodeIfPresent(String.self, forKey: .thumbnailBase64)
+        self.blobID = try c.decodeIfPresent(String.self, forKey: .blobID)
+        self.lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly) ?? false
+        self.directURLs = try c.decodeIfPresent([String].self, forKey: .directURLs)
         self.imagePath = try c.decodeIfPresent(String.self, forKey: .imagePath)
         self.contentHash = try c.decodeIfPresent(String.self, forKey: .contentHash)
             ?? (decodedKind == .text && !decodedText.isEmpty ? Self.sha256Hex(Data(decodedText.utf8)) : nil)
@@ -103,6 +124,31 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     var isSynced: Bool { origin == .synced }
     var isImage: Bool { kind == .image }
     var isFile: Bool { kind == .file }
+    var isVideo: Bool { isFile && FileMetadataHelper.isVideo(mime: mime, filename: filename) }
+    var isArchive: Bool { isFile && FileMetadataHelper.isArchive(mime: mime, filename: filename) }
+    var isOversizedForBroadcast: Bool { (byteSize ?? 0) > FileMetadataHelper.maxLANFileBytes }
+    var isLANOnly: Bool { lanOnly || (byteSize ?? 0) > FileMetadataHelper.maxInlineMediaBytes }
+
+    var sourceFileMissing: Bool {
+        guard !isSynced, isFile else { return false }
+        guard let path = imagePath, !path.isEmpty else { return true }
+        return !FileManager.default.fileExists(atPath: path)
+    }
+
+    var needsLANDownload: Bool {
+        guard isSynced, isFile, lanOnly else { return false }
+        guard let path = imagePath, !path.isEmpty else { return true }
+        return !FileManager.default.fileExists(atPath: path)
+    }
+
+    var canBroadcast: Bool {
+        guard isFile else { return true }
+        return !isOversizedForBroadcast && !sourceFileMissing && !needsLANDownload
+    }
+
+    var formattedDuration: String? {
+        FileMetadataHelper.formatDuration(duration)
+    }
 
     var dimensionsLabel: String? {
         guard let w = width, let h = height, w > 0, h > 0 else { return nil }
@@ -153,6 +199,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
 
     var metadataSummary: String {
         var parts: [String] = []
+        if let dur = formattedDuration { parts.append(dur) }
         if let dim = dimensionsLabel { parts.append(dim) }
         if let size = formattedByteSize { parts.append(size) }
         if kind == .text {

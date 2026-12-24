@@ -16,6 +16,12 @@ struct ClipboardHistoryRow: View {
     let onToggleArchive: () -> Void
     let onDelete: () -> Void
 
+    @Environment(AppModel.self) private var model
+
+    private var downloadState: BlobDownloadState {
+        model.blobDownloadState(for: item.id)
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             if isSelecting {
@@ -28,11 +34,22 @@ struct ClipboardHistoryRow: View {
             mediaLeadingBadge
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.previewText)
-                    .font(.callout)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                HStack(spacing: 5) {
+                    Text(item.previewText)
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if item.lanOnly {
+                        Text("LAN")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Color.blue.opacity(0.14), in: Capsule())
+                    }
+                }
 
                 HStack(spacing: 4) {
                     Image(systemName: item.source.symbolName)
@@ -57,6 +74,17 @@ struct ClipboardHistoryRow: View {
             }
 
             Spacer(minLength: 0)
+
+            if item.needsDownload && !isSelecting {
+                if downloadState.isDownloading {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.body)
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
         }
         .frame(minHeight: 46)
         .listRowInsets(EdgeInsets(top: 12, leading: 15, bottom: 12, trailing: 15))
@@ -93,7 +121,7 @@ struct ClipboardHistoryRow: View {
                     Label("Send", systemImage: "paperplane.fill")
                 }
                 .tint(.blue)
-                .disabled(busy)
+                .disabled(busy || item.needsDownload)
             }
         }
     }
@@ -131,13 +159,34 @@ struct ClipboardHistoryRow: View {
                 }
             }
         case .file:
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.indigo.opacity(0.14))
-                    .frame(width: 38, height: 38)
-                Image(systemName: "doc.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
+            if item.isVideo, let thumb = MediaEncoding.thumbnailImage(fromBase64: item.thumbnailBase64) {
+                ZStack {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 44, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    Image(systemName: "play.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.white)
+                        .padding(4)
+                        .background(.black.opacity(0.55), in: Circle())
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                )
+            } else {
+                let symbol = MediaEncoding.fileSymbolName(mime: item.mime, filename: item.filename)
+                let tint: Color = item.isVideo ? .purple : (item.isArchive ? .orange : .indigo)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(tint.opacity(0.14))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(tint)
+                }
             }
         }
     }
@@ -171,6 +220,9 @@ extension ClipboardHistoryItem {
             return parts.joined(separator: " · ")
         case .file:
             var parts: [String] = [filename ?? AppLanguage.text("File")]
+            if isVideo, let duration, duration > 0 {
+                parts.append(MediaEncoding.formatDuration(duration))
+            }
             if let bytes = byteSize, bytes > 0 {
                 parts.append(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary))
             }

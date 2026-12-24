@@ -88,6 +88,77 @@ enum AirClipboardService {
         return Feedback.pushed(outcome)
     }
 
+    /// Streams a large file (4–100 MiB) over LAN Direct HTTP (`ACBL` v1) and broadcasts its metadata envelope.
+    static func pushLargeFile(
+        fileURL: URL,
+        mime: String,
+        filename: String,
+        duration: Double? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        thumbnailBase64: String? = nil,
+        source: ClipboardHistorySource = .pushed,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> String {
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let result = try await client.pushLargeFile(
+            fileURL: fileURL,
+            mime: mime,
+            filename: filename,
+            duration: duration,
+            width: width,
+            height: height,
+            thumbnailBase64: thumbnailBase64,
+            progress: progress
+        )
+        let byteSize = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if byteSize > 0 {
+            history.recordLargeFile(
+                fileURL: fileURL,
+                mime: mime,
+                filename: filename,
+                byteSize: byteSize,
+                duration: duration,
+                width: width,
+                height: height,
+                thumbnailBase64: thumbnailBase64,
+                blobID: result.blobID,
+                directURLs: result.directURLs,
+                source: source,
+                deviceName: pairing.deviceName,
+                remoteID: result.outcome.envelopeID,
+                groupID: pairing.id
+            )
+        }
+        return Feedback.pushed(result.outcome)
+    }
+
+    /// Downloads and decrypts a `lan_only` blob on demand and attaches it to the local history store.
+    @discardableResult
+    static func downloadBlob(
+        for item: ClipboardHistoryItem,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> [ClipboardHistoryItem] {
+        guard let blobID = item.blobID, !blobID.isEmpty else {
+            throw ClipError.decryptFailed
+        }
+        let pairing = try activePairing()
+        let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
+        let tempURL = try await client.downloadBlob(
+            blobID: blobID,
+            directURLs: item.directEndpointURLs,
+            progress: progress
+        )
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        return history.attachDownloadedMedia(
+            forItemID: item.id,
+            fileURL: tempURL,
+            filename: item.filename,
+            groupID: pairing.id
+        )
+    }
+
     /// Broadcasts the current clipboard (text or image). Requires "Paste from Other Apps: Allow" when not in foreground.
     static func pushClipboard() async throws -> String {
         let (text, prepared): (String?, (data: Data, mime: String, width: Int, height: Int)?) = await MainActor.run {
@@ -263,6 +334,7 @@ enum Feedback {
         case .relayStatus(let code): AppLanguage.text("The Relay returned HTTP \(code).")
         case .network(let reason): AppLanguage.text("Network error: \(reason)")
         case .keychain(let status): AppLanguage.text("Keychain error \(Int(status)).")
+        case .lanRequired: AppLanguage.text("Requires same LAN as sender.")
         }
     }
 }

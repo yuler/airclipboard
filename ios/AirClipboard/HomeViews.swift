@@ -138,7 +138,7 @@ struct HomeView: View {
                 BroadcastConfirmSheet(
                     draft: draft,
                     targetName: pairing.displayName,
-                    isBusy: model.busy,
+                    isBusy: model.busy || model.largeUpload != nil,
                     onConfirm: {
                         let content = draft.content
                         pendingBroadcast = nil
@@ -150,10 +150,24 @@ struct HomeView: View {
                                 await model.pushImage(data, mime: mime, filename: filename, width: w, height: h)
                             case .file(let data, let mime, let filename):
                                 await model.pushFile(data, mime: mime, filename: filename)
+                            case .largeFile(let url, let mime, let filename, _, let duration, let w, let h, let thumbData):
+                                model.pushLargeFile(
+                                    fileURL: url,
+                                    mime: mime,
+                                    filename: filename,
+                                    duration: duration,
+                                    width: w,
+                                    height: h,
+                                    thumbnailBase64: thumbData?.base64EncodedString(),
+                                    removeTempOnFinish: true
+                                )
                             }
                         }
                     },
                     onCancel: {
+                        if case .largeFile(let url, _, _, _, _, _, _, _) = draft.content {
+                            try? FileManager.default.removeItem(at: url)
+                        }
                         pendingBroadcast = nil
                     }
                 )

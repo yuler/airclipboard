@@ -12,8 +12,10 @@ All terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
 | -------------------------- | ------------------------------------------------- |
 | Binary encoding            | Base64url without padding (`RFC 4648 §5`)         |
 | Plaintext text cap         | 65,536 bytes (64 KiB) UTF-8                       |
-| Media decoded payload cap  | 4,194,304 bytes (4 MiB) for `image` / `file`      |
-| Relay / Direct body cap    | 8,388,608 bytes (8 MiB) HTTP & WebSocket envelope |
+| Media decoded payload cap  | 4,194,304 bytes (4 MiB) for inline `image` / `file` |
+| LAN direct blob cap        | 104,857,600 bytes (100 MiB) for `lan_only` `file`   |
+| Metadata thumbnail cap     | 32,768 bytes (32 KiB) decoded JPEG                  |
+| Relay / Direct body cap    | 8,388,608 bytes (8 MiB) HTTP & WebSocket envelope   |
 | Relay channel history cap  | 16,777,216 bytes (16 MiB) per channel             |
 | Channel ID grammar         | `^[A-Za-z0-9_-]{16,64}$`                          |
 | Default Relay slot TTL     | 300 seconds (5 minutes)                           |
@@ -62,9 +64,15 @@ Before encryption, the clipboard entry is serialized as UTF-8 JSON:
 | `kind`     | string  | no       | `"text"` (default when omitted/empty), `"image"`, or `"file"`               |
 | `mime`     | string  | no       | MIME type, e.g. `"image/png"`, `"image/jpeg"`, `"application/pdf"`          |
 | `filename` | string  | no       | Original filename, e.g. `"Screenshot.png"`, `"report.pdf"`                  |
-| `data`     | string  | no       | Standard base64 binary payload for `"image"` / `"file"` (≤ 4 MiB decoded)   |
-| `width`    | integer | no       | Image pixel width                                                           |
-| `height`   | integer | no       | Image pixel height                                                          |
+| `data`        | string   | no       | Standard base64 binary payload for inline `"image"` / `"file"` (≤ 4 MiB decoded)      |
+| `byte_size`   | integer  | no       | Decoded byte size of media/file payload (required for `lan_only` blob metadata)       |
+| `width`       | integer  | no       | Image or video pixel width                                                            |
+| `height`      | integer  | no       | Image or video pixel height                                                           |
+| `duration`    | number   | no       | Video or audio duration in seconds                                                    |
+| `thumbnail`   | string   | no       | Standard base64 JPEG preview thumbnail (≤ 32 KiB decoded) for video/file cards        |
+| `blob_id`     | string   | no       | Opaque blob ID (`^[A-Za-z0-9_-]{8,64}$`) served via LAN Direct `GET /blobs/{blob_id}` |
+| `lan_only`    | boolean  | no       | `true` when binary data (4–100 MiB) is only fetched/pushed over LAN Direct HTTP       |
+| `direct_urls` | string[] | no       | Optional Direct Endpoint base URLs where `blob_id` can be fetched                     |
 
 ### 2.4 AES-256-GCM & Wire Envelope
 
@@ -176,11 +184,27 @@ When `AIRCLIPBOARD_RELAY_TOKEN` is configured on the relay:
 
 Desktop daemons listen on a local HTTP port and advertise `_airclipboard._tcp` via mDNS with TXT records `v=1` and `sender_id=<sender_id>`.
 
-| Method & Path | Description                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `GET /healthz` | Returns `200 OK` `{"status":"ok","v":1,"sender_id":"..."}`.                                 |
-| `POST /push`   | Accepts a Wire Envelope JSON (≤ 8 MiB), decrypts, deduplicates, writes system clipboard.    |
-| `GET /latest`  | Returns the desktop's latest encrypted Wire Envelope (`200 OK`) or `204 No Content`.        |
+| Method & Path         | Description                                                                                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`        | Returns `200 OK` `{"status":"ok","v":1,"sender_id":"..."}`.                                                                                                     |
+| `POST /push`          | Accepts a Wire Envelope JSON (≤ 8 MiB), decrypts, deduplicates, writes system clipboard.                                                                        |
+| `GET /latest`         | Returns the desktop's latest encrypted Wire Envelope (`200 OK`) or `204 No Content`.                                                                            |
+| `GET /blobs/{blob_id}` | Streams an encrypted binary blob (`application/octet-stream`, ≤ 100 MiB decoded). Requires `X-Airclipboard-Channel`. Sets `X-Airclipboard-Plain-Size`.         |
+| `POST /blobs/{blob_id}`| Accepts an encrypted binary blob stream (`application/octet-stream`, ≤ 100 MiB decoded) from a LAN peer (e.g. iOS). Requires `X-Airclipboard-Channel`.         |
+
+### 5.1 Encrypted Binary Blob Framing (`ACBL` v1)
+
+For `lan_only` files (4–100 MiB), binary payloads are streamed over Direct HTTP using chunked `AES-256-GCM` with the channel's derived `enc_key`:
+
+1. **Header (8 bytes)**: ASCII `"ACBL"` (`0x41 0x43 0x42 0x4C`) + version `0x01` + 3 reserved zero bytes (`0x00 0x00 0x00`).
+2. **Chunks** (repeated until EOF; default plaintext chunk size `1 MiB` = `1,048,576` bytes):
+   - `chunk_index`: `uint32` big-endian (`0, 1, 2, ...`, strictly sequential)
+   - `flags`: `uint8` (`0x00` = intermediate chunk, `0x01` = final chunk)
+   - `nonce`: 12 random bytes per chunk
+   - `cipher_len`: `uint32` big-endian (length of `ciphertext || tag`, `16 ≤ cipher_len ≤ 1,048,592`)
+   - `ciphertext || tag`: `cipher_len` bytes encrypted with `AES-256-GCM(enc_key, nonce, plaintext, aad)`
+3. **Chunk AAD**: UTF-8 bytes of `v1-blob:<channel_id>:<blob_id>:<chunk_index>:<flags>`.
+4. **Validation**: Total decoded plaintext must be `1..104,857,600` bytes. The stream must end immediately after a chunk with `flags == 0x01`.
 
 ---
 

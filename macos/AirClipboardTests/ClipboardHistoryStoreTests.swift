@@ -185,6 +185,170 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertFalse(ClipboardHistoryStore.isFinderFileCopy([.string]))
     }
 
+    func testFinderSingleArchiveAndVideoCaptureAndNonDeletion() throws {
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.finder.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        pb.clearContents()
+        store.pollPasteboard(pasteboard: pb)
+
+        // Single archive file captured as .file referencing original path (no disk copy).
+        let zipURL = tempDir.appendingPathComponent("release-v1.zip")
+        try Data(repeating: 0x50, count: 2048).write(to: zipURL)
+        pb.clearContents()
+        pb.writeObjects([zipURL as NSURL])
+        store.pollPasteboard(pasteboard: pb)
+
+        XCTAssertEqual(store.items.count, 1)
+        let zipItem = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(zipItem.kind, .file)
+        XCTAssertEqual(zipItem.filename, "release-v1.zip")
+        XCTAssertEqual(zipItem.imagePath, zipURL.path)
+        XCTAssertEqual(zipItem.byteSize, 2048)
+        XCTAssertTrue(zipItem.isArchive)
+        XCTAssertFalse(zipItem.isVideo)
+        XCTAssertFalse(zipItem.isLANOnly)
+        XCTAssertFalse(zipItem.isOversizedForBroadcast)
+        XCTAssertFalse(zipItem.sourceFileMissing)
+        XCTAssertTrue(zipItem.canBroadcast)
+
+        // Single video file captured as .file with isVideo == true.
+        let videoURL = tempDir.appendingPathComponent("demo.mp4")
+        try Data(repeating: 0x00, count: 4096).write(to: videoURL)
+        pb.clearContents()
+        pb.writeObjects([videoURL as NSURL])
+        store.pollPasteboard(pasteboard: pb)
+
+        XCTAssertEqual(store.items.count, 2)
+        let videoItem = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(videoItem.kind, .file)
+        XCTAssertEqual(videoItem.filename, "demo.mp4")
+        XCTAssertEqual(videoItem.imagePath, videoURL.path)
+        XCTAssertTrue(videoItem.isVideo)
+
+        // Deleting or clearing history must NEVER delete the user's original Finder files.
+        store.delete(id: zipItem.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: zipURL.path))
+        store.clearHistory()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: videoURL.path))
+    }
+
+    func testFinderSingleImageFileClassifiedAsImage() throws {
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.finderimg.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        pb.clearContents()
+        store.pollPasteboard(pasteboard: pb)
+
+        let pngURL = tempDir.appendingPathComponent("diagram.png")
+        try makeTestPNGData(width: 12, height: 10).write(to: pngURL)
+        pb.clearContents()
+        pb.writeObjects([pngURL as NSURL])
+        store.pollPasteboard(pasteboard: pb)
+
+        XCTAssertEqual(store.items.count, 1)
+        let imgItem = try XCTUnwrap(store.items.first)
+        XCTAssertEqual(imgItem.kind, .image)
+        XCTAssertEqual(imgItem.filename, "diagram.png")
+        XCTAssertEqual(imgItem.mime, "image/png")
+        XCTAssertEqual(imgItem.width, 12)
+        XCTAssertEqual(imgItem.height, 10)
+    }
+
+    func testFinderFolderAndMultiFileIgnored() throws {
+        let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.finderskip.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        pb.clearContents()
+        store.pollPasteboard(pasteboard: pb)
+
+        // Folder must be ignored.
+        let folderURL = tempDir.appendingPathComponent("my-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        pb.clearContents()
+        pb.writeObjects([folderURL as NSURL])
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertTrue(store.items.isEmpty)
+
+        // Multiple files must be ignored.
+        let f1 = tempDir.appendingPathComponent("a.txt")
+        let f2 = tempDir.appendingPathComponent("b.txt")
+        try Data("a".utf8).write(to: f1)
+        try Data("b".utf8).write(to: f2)
+        pb.clearContents()
+        pb.writeObjects([f1 as NSURL, f2 as NSURL])
+        store.pollPasteboard(pasteboard: pb)
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testOversizedLANFlagsDurationAndFileDeduplication() throws {
+        let existingURL = tempDir.appendingPathComponent("movie.mov")
+        try Data("x".utf8).write(to: existingURL)
+
+        let oversized = HistoryItem(
+            kind: .file,
+            mime: "video/quicktime",
+            filename: "huge.mov",
+            byteSize: FileMetadataHelper.maxLANFileBytes + 1,
+            imagePath: existingURL.path,
+            source: "Mac",
+            isLocal: true,
+            origin: .localOnly
+        )
+        XCTAssertTrue(oversized.isOversizedForBroadcast)
+        XCTAssertTrue(oversized.isLANOnly)
+        XCTAssertFalse(oversized.canBroadcast)
+
+        let lanRemote = HistoryItem(
+            remoteID: "r-lan-1",
+            kind: .file,
+            mime: "video/mp4",
+            filename: "clip.mp4",
+            byteSize: 20 * 1024 * 1024,
+            duration: 42.2,
+            blobID: "blob_12345678",
+            lanOnly: true,
+            directURLs: ["http://192.168.1.10:8765"],
+            imagePath: nil,
+            source: "iPhone",
+            isLocal: false,
+            origin: .synced
+        )
+        XCTAssertTrue(lanRemote.needsLANDownload)
+        XCTAssertFalse(lanRemote.canBroadcast)
+        XCTAssertEqual(lanRemote.formattedDuration, "0:42")
+        XCTAssertEqual(FileMetadataHelper.formatDuration(3912), "1:05:12")
+
+        // Deduplicate local .file against synced .file by (filename, byteSize).
+        let store = ClipboardHistoryStore(storageURL: storageURL, userDefaults: defaults)
+        let info = try XCTUnwrap(FileMetadataHelper.inspectSingleFile(at: existingURL))
+        store.recordFileReference(info: info, source: "Mac", isLocal: true)
+        XCTAssertEqual(store.items.count, 1)
+
+        store.syncFromSharedGroup([
+            RecentPayload(
+                id: "sync-file-1",
+                kind: "file",
+                mime: info.mime,
+                filename: info.filename,
+                byteSize: info.byteSize,
+                duration: 12.0,
+                lanOnly: false,
+                savedPath: existingURL.path,
+                sender: "Mac",
+                direction: "sent",
+                route: "direct",
+                ts: Int64(Date().timeIntervalSince1970)
+            ),
+        ])
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertEqual(store.items[0].origin, .synced)
+        XCTAssertEqual(store.items[0].duration, 12.0)
+    }
+
     private func makeTestPNGData(width: Int, height: Int) throws -> Data {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,

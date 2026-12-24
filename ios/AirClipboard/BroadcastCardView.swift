@@ -11,6 +11,11 @@ struct LiveBroadcastCardView: View {
 
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showingFileImporter = false
+    @State private var preparingMedia = false
+
+    private var isBusy: Bool {
+        model.busy || model.largeUpload != nil || preparingMedia
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -27,7 +32,11 @@ struct LiveBroadcastCardView: View {
                         .foregroundStyle(.secondary).font(.subheadline)
                 }
             }
-            preview
+            if let upload = model.largeUpload {
+                largeUploadProgressView(upload)
+            } else {
+                preview
+            }
             HStack(spacing: 6) {
                 mediaPickerStrip
                 Spacer(minLength: 0)
@@ -39,7 +48,7 @@ struct LiveBroadcastCardView: View {
                         }.font(.subheadline.bold()).frame(minHeight: 26)
                     }
                     .airGlassProminentButton()
-                    .disabled(model.clipboardSnapshot == nil || model.clipboardSnapshot?.isOversized == true || model.busy)
+                    .disabled(model.clipboardSnapshot == nil || model.clipboardSnapshot?.isOversized == true || isBusy)
                 } else {
                     PasteButton(payloadType: String.self) { strings in
                         let text = strings.first ?? ""
@@ -49,7 +58,7 @@ struct LiveBroadcastCardView: View {
                         }
                     }
                     .buttonBorderShape(.capsule)
-                    .disabled(model.busy)
+                    .disabled(isBusy)
                 }
             }
             .lineLimit(1)
@@ -61,7 +70,7 @@ struct LiveBroadcastCardView: View {
             guard let newItem else { return }
             selectedPhotoItem = nil
             Task {
-                await handlePickedPhoto(newItem)
+                await handlePickedMedia(newItem)
             }
         }
         .fileImporter(
@@ -70,6 +79,32 @@ struct LiveBroadcastCardView: View {
             allowsMultipleSelection: false
         ) { result in
             handlePickedFile(result)
+        }
+    }
+
+    private func largeUploadProgressView(_ upload: LargeUploadState) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label(upload.filename, systemImage: "arrow.up.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(Int((upload.progress * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: upload.progress)
+                .progressViewStyle(.linear)
+            HStack {
+                Text("Uploading over LAN…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    model.cancelLargeUpload()
+                }
+                .font(.caption.weight(.semibold))
+            }
         }
     }
 
@@ -113,10 +148,14 @@ struct LiveBroadcastCardView: View {
 
     private var mediaPickerStrip: some View {
         HStack(spacing: 12) {
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
+            PhotosPicker(
+                selection: $selectedPhotoItem,
+                matching: .any(of: [.images, .videos]),
+                photoLibrary: .shared()
+            ) {
                 HStack(spacing: 4) {
-                    Image(systemName: "photo").foregroundStyle(.tint)
-                    Text("Photo")
+                    Image(systemName: "photo.on.rectangle").foregroundStyle(.tint)
+                    Text("Media")
                 }
             }
             Button { showingFileImporter = true } label: {
@@ -131,10 +170,19 @@ struct LiveBroadcastCardView: View {
         .padding(.horizontal, 12)
         .frame(minHeight: 40)
         .airGlassSurface(in: Capsule())
-        .disabled(model.busy)
+        .disabled(isBusy)
     }
 
-    private func handlePickedPhoto(_ item: PhotosPickerItem) async {
+    private func handlePickedMedia(_ item: PhotosPickerItem) async {
+        preparingMedia = true
+        defer { preparingMedia = false }
+
+        let isMovie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+        if isMovie, let picked = try? await item.loadTransferable(type: VideoFileTransferable.self) {
+            await preparePickedFileURL(picked.url, originalFilename: nil, isAlreadyTemp: true)
+            return
+        }
+
         guard let rawData = try? await item.loadTransferable(type: Data.self) else { return }
         if let uiImage = UIImage(data: rawData), let prepared = MediaEncoding.prepareImage(uiImage) {
             let ext = prepared.mime == "image/png" ? "png" : "jpg"
@@ -165,24 +213,81 @@ struct LiveBroadcastCardView: View {
     private func handlePickedFile(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, let url = urls.first else { return }
         let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return }
-        let mime = MediaEncoding.mimeType(for: url)
         let filename = url.lastPathComponent
-        if mime.hasPrefix("image/"), let uiImage = UIImage(data: data), let prepared = MediaEncoding.prepareImage(uiImage) {
-            pendingBroadcast = PendingBroadcast(
-                content: .image(
-                    data: prepared.data,
-                    mime: prepared.mime,
-                    filename: filename,
-                    width: prepared.width,
-                    height: prepared.height
-                )
-            )
-        } else {
-            pendingBroadcast = PendingBroadcast(
-                content: .file(data: data, mime: mime, filename: filename)
-            )
+        let ext = url.pathExtension
+        let tempURL = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboard-file-\(UUID().uuidString)\(ext.isEmpty ? "" : ".\(ext)")")
+        let copied: Bool
+        do {
+            try FileManager.default.copyItem(at: url, to: tempURL)
+            copied = true
+        } catch {
+            copied = false
         }
+        if accessed { url.stopAccessingSecurityScopedResource() }
+        guard copied else { return }
+
+        Task {
+            preparingMedia = true
+            defer { preparingMedia = false }
+            await preparePickedFileURL(tempURL, originalFilename: filename, isAlreadyTemp: true)
+        }
+    }
+
+    private func preparePickedFileURL(_ url: URL, originalFilename: String?, isAlreadyTemp: Bool) async {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size > 0 else {
+            if isAlreadyTemp { try? FileManager.default.removeItem(at: url) }
+            return
+        }
+        let mime = MediaEncoding.mimeType(for: url)
+        let ext = url.pathExtension.isEmpty ? "bin" : url.pathExtension
+        let filename = originalFilename ?? (mime.hasPrefix("video/") ? "Video.\(ext)" : url.lastPathComponent)
+
+        if size <= ClipClient.maxMediaBytes {
+            defer { if isAlreadyTemp { try? FileManager.default.removeItem(at: url) } }
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { return }
+            if mime.hasPrefix("image/"), let uiImage = UIImage(data: data), let prepared = MediaEncoding.prepareImage(uiImage) {
+                pendingBroadcast = PendingBroadcast(
+                    content: .image(
+                        data: prepared.data,
+                        mime: prepared.mime,
+                        filename: filename,
+                        width: prepared.width,
+                        height: prepared.height
+                    )
+                )
+            } else {
+                pendingBroadcast = PendingBroadcast(
+                    content: .file(data: data, mime: mime, filename: filename)
+                )
+            }
+            return
+        }
+
+        var duration: Double?
+        var width: Int?
+        var height: Int?
+        var thumbData: Data?
+        if mime.hasPrefix("video/") {
+            let meta = await MediaEncoding.extractVideoMetadata(url: url)
+            duration = meta.duration
+            width = meta.width
+            height = meta.height
+            thumbData = meta.thumbnailData
+        }
+
+        pendingBroadcast = PendingBroadcast(
+            content: .largeFile(
+                url: url,
+                mime: mime,
+                filename: filename,
+                byteSize: size,
+                duration: duration,
+                width: width,
+                height: height,
+                thumbnailData: thumbData
+            )
+        )
     }
 }

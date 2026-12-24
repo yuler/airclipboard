@@ -338,34 +338,7 @@ func (d *Daemon) PushImage(ctx context.Context, data []byte, mime, filename stri
 }
 
 func (d *Daemon) PushFile(ctx context.Context, path string) (transport.PushResult, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return transport.PushResult{}, err
-	}
-	if info.IsDir() {
-		return transport.PushResult{}, errors.New("cannot push a directory")
-	}
-	if info.Size() > crypto.MaxMediaBytes {
-		return transport.PushResult{}, fmt.Errorf("file exceeds %d bytes limit", crypto.MaxMediaBytes)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return transport.PushResult{}, err
-	}
-	if len(data) == 0 {
-		return transport.PushResult{}, errors.New("file is empty")
-	}
-	mime := http.DetectContentType(data)
-	kind := crypto.KindFile
-	var width, height int
-	if strings.HasPrefix(mime, "image/") {
-		kind = crypto.KindImage
-		if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr == nil {
-			width = cfg.Width
-			height = cfg.Height
-		}
-	}
-	return d.PushMedia(ctx, kind, mime, filepath.Base(path), data, width, height)
+	return d.PushFileWithMeta(ctx, path, FilePushMeta{})
 }
 
 func (d *Daemon) PushMedia(ctx context.Context, kind, mime, filename string, data []byte, width, height int) (transport.PushResult, error) {
