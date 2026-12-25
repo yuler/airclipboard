@@ -45,6 +45,44 @@ enum MediaFormatters {
         return parts.joined(separator: " · ")
     }
 
+    static func compactImageSummary(
+        filename: String?,
+        mime: String?,
+        width: Int?,
+        height: Int?,
+        byteSize: Int?
+    ) -> String {
+        let trimmed = (filename ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = [trimmed.isEmpty ? String(localized: "Image") : trimmed]
+        if let w = width, let h = height, w > 0, h > 0 {
+            parts.append("\(w)×\(h)")
+        }
+        if let size = formattedByteSize(byteSize) {
+            parts.append(size)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func compactFileSummary(filename: String?, byteSize: Int?) -> String {
+        let trimmed = (filename ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = [trimmed.isEmpty ? String(localized: "File") : trimmed]
+        if let size = formattedByteSize(byteSize) {
+            parts.append(size)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func compactRelativeTime(from unixSeconds: Int64, now: Date = Date()) -> String {
+        guard unixSeconds > 0 else { return "" }
+        let diff = max(0, Int(now.timeIntervalSince1970) - Int(unixSeconds))
+        if diff < 60 { return "\(diff)s" }
+        let mins = diff / 60
+        if mins < 60 { return "\(mins)m" }
+        let hours = mins / 60
+        if hours < 24 { return "\(hours)h" }
+        return "\(hours / 24)d"
+    }
+
     static func suggestedFilename(filename: String?, mime: String?, date: Date = Date()) -> String {
         let trimmed = (filename ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {

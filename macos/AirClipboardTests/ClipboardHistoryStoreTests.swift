@@ -509,9 +509,9 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: "dev", than: "0.1.1"))
         XCTAssertFalse(DaemonVersionCheck.isOlder(daemon: nil, than: "0.1.1"))
 
-        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct"), "LAN")
-        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "lan"), "LAN")
-        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay"), "Relay")
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct"), String(localized: "LAN Direct"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "lan"), String(localized: "LAN Direct"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay"), String(localized: "Relay"))
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: ""), "")
     }
 

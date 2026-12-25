@@ -10,13 +10,23 @@ struct PopoverView: View {
     let onOpenHistory: () -> Void
     let onPreviewImage: (RecentPayload) -> Void
 
-    @State private var confirmingClear = false
     @State private var showingNewGroup = false
     @State private var newGroupName = ""
+    @State private var copiedItemId: String?
+    @State private var copiedResetTask: Task<Void, Never>?
+
+    @State private var hoveringPause = false
+    @State private var hoveringSettings = false
+    @State private var hoveringBroadcast = false
+    @State private var hoveringHistory = false
+    @State private var hoveringQR = false
+    @State private var hoveringGuest = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             header
+            Divider()
+
             if let v = updater.availableVersion {
                 Button { updater.checkForUpdates() } label: {
                     Label("Update available: \(v)", systemImage: "arrow.down.circle")
@@ -24,6 +34,7 @@ struct PopoverView: View {
                 }
                 .controlSize(.small)
             }
+
             switch model.attachment {
             case .connecting:
                 ProgressView().frame(maxWidth: .infinity)
@@ -49,11 +60,13 @@ struct PopoverView: View {
                     }
                 }
             }
-            Divider()
-            historyHintBar
         }
         .padding(14)
-        .frame(width: 380)
+        .frame(width: 368)
+        .onDisappear {
+            copiedResetTask?.cancel()
+            copiedItemId = nil
+        }
         .alert("New Device Group", isPresented: $showingNewGroup) {
             TextField("Group Name (e.g. Work)", text: $newGroupName)
             Button("Create") {
@@ -65,41 +78,58 @@ struct PopoverView: View {
         } message: {
             Text("Creates an isolated group with its own encryption key and shared clipboard history.")
         }
-        .confirmationDialog(
-            "Clear Group History?",
-            isPresented: $confirmingClear,
-            titleVisibility: .visible
-        ) {
-            Button("Clear for All Devices", role: .destructive) {
-                model.clearHistory()
-            }
-        } message: {
-            Text("Removes all shared history from this Mac, other devices in the group, and the Relay queue.")
-        }
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             if model.attachment == .attached, let st = model.status, st.paired {
                 groupSwitcherMenu(for: st)
-                statusBadge(for: st)
+                Text("· \(statusText(for: st))")
+                    .font(.caption)
+                    .foregroundStyle(statusColor(for: st))
+                    .lineLimit(1)
             } else {
                 Text("AirClipboard").font(.headline)
             }
-            Spacer()
-            Button {
-                onOpenHistory()
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
+
+            Spacer(minLength: 4)
+
+            if model.attachment == .attached, let st = model.status, st.paired {
+                Button {
+                    model.togglePause()
+                } label: {
+                    Image(systemName: st.paused ? "play.fill" : "pause.fill")
+                        .font(.caption)
+                        .foregroundStyle(st.paused ? Color.accentColor : (hoveringPause ? .primary : .secondary))
+                        .frame(width: 24, height: 24)
+                        .background(
+                            st.paused
+                                ? Color.accentColor.opacity(0.16)
+                                : (hoveringPause ? Color.primary.opacity(0.08) : Color.clear),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hoveringPause = $0 }
+                .help(st.paused ? String(localized: "Resume Syncing") : String(localized: "Pause Syncing"))
             }
-            .buttonStyle(.plain)
-            .help(historyTooltip)
+
             Button {
                 onOpenSettings()
             } label: {
                 Image(systemName: "gearshape")
+                    .font(.callout)
+                    .foregroundStyle(hoveringSettings ? .primary : .secondary)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        hoveringSettings ? Color.primary.opacity(0.08) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoveringSettings = $0 }
             .keyboardShortcut(",", modifiers: .command)
             .help(String(localized: "Settings… (⌘,)"))
         }
@@ -132,9 +162,9 @@ struct PopoverView: View {
                 Label("Invite / Join Group (QR)…", systemImage: "qrcode")
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Circle()
-                    .fill(st.connected || st.isDirectReady ? Color.green : Color.secondary)
+                    .fill(statusDotColor(for: st))
                     .frame(width: 7, height: 7)
                 Text(st.activeGroupName)
                     .font(.headline)
@@ -145,6 +175,43 @@ struct PopoverView: View {
         .fixedSize()
     }
 
+    private func statusDotColor(for st: DaemonStatus) -> Color {
+        if st.hasDirectError { return .red }
+        if st.paused { return .orange }
+        if st.connected || st.isDirectReady { return .green }
+        return .secondary
+    }
+
+    private func statusText(for st: DaemonStatus) -> String {
+        if st.paused {
+            return String(localized: "Paused")
+        } else if st.hasDirectError {
+            return String(localized: "Port Conflict")
+        } else if st.isDirectReady && st.connected {
+            return String(localized: "LAN + Relay")
+        } else if st.isDirectReady {
+            return String(localized: "LAN Ready")
+        } else if st.connected {
+            return String(localized: "Relay")
+        } else {
+            return String(localized: "Offline")
+        }
+    }
+
+    private func statusColor(for st: DaemonStatus) -> Color {
+        if st.hasDirectError { return .red }
+        if st.paused { return .orange }
+        return .secondary
+    }
+
+    private var broadcastTooltip: String {
+        let base = String(localized: "Send current clipboard to \(model.status?.activeGroupName ?? "Group")")
+        if hotKey.isBroadcastEnabled {
+            return "\(base) (\(hotKey.broadcastShortcut.displayString))"
+        }
+        return base
+    }
+
     private var historyTooltip: String {
         if hotKey.isEnabled {
             return String(localized: "Show Shared History (\(hotKey.shortcut.displayString))")
@@ -152,51 +219,16 @@ struct PopoverView: View {
         return String(localized: "Show Shared History")
     }
 
-    private var historyHintBar: some View {
-        Button {
-            onOpenHistory()
-        } label: {
-            HStack {
-                Label("Floating History Panel", systemImage: "magnifyingglass")
-                    .font(.caption)
-                Spacer()
-                if hotKey.isEnabled {
-                    Text(hotKey.shortcut.displayString)
-                        .font(.caption2.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                }
+    private func flashCopied(_ id: String) {
+        copiedResetTask?.cancel()
+        copiedItemId = id
+        copiedResetTask = Task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            if copiedItemId == id {
+                copiedItemId = nil
             }
-            .foregroundStyle(.secondary)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func statusBadge(for st: DaemonStatus) -> some View {
-        if st.paused {
-            badge(String(localized: "Paused"), color: .orange)
-        } else if st.hasDirectError {
-            badge(String(localized: "Port Conflict"), color: .red)
-        } else if st.isDirectReady && st.connected {
-            badge(String(localized: "LAN + Relay"), color: .green)
-        } else if st.isDirectReady {
-            badge(String(localized: "LAN"), color: .green)
-        } else if st.connected {
-            badge(String(localized: "Relay"), color: .green)
-        } else {
-            badge(String(localized: "Offline"), color: .gray)
-        }
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.bold())
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(color.opacity(0.18), in: Capsule())
-            .foregroundStyle(color == .gray ? .secondary : color)
     }
 
     @ViewBuilder private var content: some View {
@@ -236,112 +268,177 @@ struct PopoverView: View {
             }
         }
 
-        Button {
+        broadcastRow
+
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(alignment: .leading, spacing: 10) {
+                ConnectedPeersStrip(peers: model.status?.connectedPeers ?? [], now: context.date)
+                recentSection(now: context.date)
+            }
+        }
+
+        sharedHistoryRow
+
+        Divider()
+
+        footerBar
+    }
+
+    private var broadcastRow: some View {
+        let isAuto = model.status?.isAutoBroadcastEnabled ?? false
+        return Button {
             model.broadcast()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.right.circle.fill")
-                    .font(.title3)
+                Image(systemName: "paperplane")
+                    .font(.callout)
                     .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Broadcast Clipboard")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text(model.broadcastNotice ?? String(localized: "Send current clipboard to \(model.status?.activeGroupName ?? "Group")"))
-                        .font(.caption2)
-                        .foregroundStyle(model.broadcastNotice != nil ? .green : .secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                if hotKey.isBroadcastEnabled {
-                    Text(hotKey.broadcastShortcut.displayString)
-                        .font(.caption2.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-                        .foregroundStyle(.primary)
-                }
+                Text(model.broadcastNotice ?? String(localized: "Broadcast Clipboard"))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(model.broadcastNotice != nil ? Color.accentColor : .primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(isAuto ? String(localized: "Auto") : String(localized: "Manual"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isAuto ? Color.accentColor : .secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.accentColor.opacity(0.28), lineWidth: 1))
+            .background(
+                Color.primary.opacity(hoveringBroadcast ? 0.09 : 0.05),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hoveringBroadcast = $0 }
+        .help(broadcastTooltip)
+    }
 
-        // Connected device pills live in Views/ConnectedPeersStrip.swift.
-        ConnectedPeersStrip(peers: model.status?.connectedPeers ?? [])
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Shared History")
-                    .font(.caption.weight(.medium))
+    private func recentSection(now: Date) -> some View {
+        let topItems = Array(model.recent.prefix(3))
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("RECENT")
+                    .font(.caption2.weight(.semibold))
+                    .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !model.recent.isEmpty {
-                    Button("Clear All") {
-                        confirmingClear = true
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                }
+                Text("\(model.recent.count) items")
+                    .font(.caption2)
+                    .foregroundStyle(Color.accentColor)
             }
 
-            if model.recent.isEmpty {
-                VStack(spacing: 4) {
-                    Text("No shared items yet")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    Text("Copy text and press \(hotKey.broadcastShortcut.displayString) to broadcast to this group.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            if topItems.isEmpty {
+                Text("No shared items yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        // History row rendering lives in Views/PopoverHistoryRow.swift.
-                        ForEach(model.recent) { item in
-                            PopoverHistoryRow(
-                                item: item,
-                                model: model,
-                                history: history,
-                                onPreviewImage: onPreviewImage
-                            )
-                        }
+                VStack(spacing: 2) {
+                    ForEach(topItems) { item in
+                        PopoverHistoryRow(
+                            item: item,
+                            now: now,
+                            isCopied: copiedItemId == item.id,
+                            model: model,
+                            history: history,
+                            onPreviewImage: onPreviewImage,
+                            onCopied: flashCopied
+                        )
                     }
                 }
-                .frame(minHeight: 220, maxHeight: 360)
             }
         }
+    }
 
-        HStack(spacing: 10) {
+    private var sharedHistoryRow: some View {
+        Button {
+            onOpenHistory()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.callout)
+                    .foregroundStyle(Color.accentColor)
+                Text("Shared History")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Spacer(minLength: 4)
+                if hotKey.isEnabled {
+                    Text(hotKey.shortcut.displayString)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Color.accentColor.opacity(0.85))
+                }
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(
+                Color.accentColor.opacity(hoveringHistory ? 0.18 : 0.12),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringHistory = $0 }
+        .help(historyTooltip)
+    }
+
+    private var footerBar: some View {
+        let guestActive = !model.guests.isEmpty
+        return HStack(spacing: 8) {
             Button {
                 model.screen = .pair
             } label: {
-                Label("Invite QR", systemImage: "qrcode")
-                    .font(.callout.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+                HStack(spacing: 6) {
+                    Image(systemName: "qrcode")
+                        .font(.caption)
+                        .foregroundStyle(hoveringQR ? .primary : .secondary)
+                    Text("Invite QR")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    hoveringQR ? Color.primary.opacity(0.08) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
+            .onHover { hoveringQR = $0 }
+
             Button {
                 model.screen = .guest
             } label: {
-                Label(model.guests.isEmpty ? "Guest" : "Guest (Active)", systemImage: "link")
-                    .font(.callout.weight(.medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
+                HStack(spacing: 6) {
+                    Image(systemName: "link")
+                        .font(.caption)
+                        .foregroundStyle(guestActive ? Color.accentColor : (hoveringGuest ? .primary : .secondary))
+                    Text(guestActive ? String(localized: "Guest (Active)") : String(localized: "Guest"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(guestActive ? Color.accentColor : .primary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    guestActive
+                        ? Color.accentColor.opacity(0.14)
+                        : (hoveringGuest ? Color.primary.opacity(0.08) : Color.clear),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
+            .onHover { hoveringGuest = $0 }
+
+            Spacer()
         }
-        .controlSize(.large)
     }
 
     private func notice(_ text: String) -> some View {

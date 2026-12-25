@@ -209,4 +209,46 @@ final class ScreenLogicTests: XCTestCase {
             NSPoint(x: 480, y: 215)
         )
     }
+
+    func testCompactRelativeTimeFormatting() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 0, now: now), "")
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 1_700_000_050, now: now), "0s")
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 1_699_999_957, now: now), "43s")
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 1_699_999_940, now: now), "1m")
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 1_699_992_800, now: now), "2h")
+        XCTAssertEqual(MediaFormatters.compactRelativeTime(from: 1_699_740_800, now: now), "3d")
+    }
+
+    func testCompactMediaSummaries() {
+        let named = MediaFormatters.compactImageSummary(
+            filename: "Photo.png",
+            mime: "image/png",
+            width: 1179,
+            height: 2556,
+            byteSize: 773_600
+        )
+        XCTAssertTrue(named.hasPrefix("Photo.png · 1179×2556 · "))
+
+        let unnamed = MediaFormatters.compactImageSummary(
+            filename: nil,
+            mime: "image/png",
+            width: 411,
+            height: 233,
+            byteSize: 28_900
+        )
+        XCTAssertTrue(unnamed.contains("411×233"))
+
+        let fileSummary = MediaFormatters.compactFileSummary(filename: "report.pdf", byteSize: 4096)
+        XCTAssertTrue(fileSummary.hasPrefix("report.pdf · "))
+    }
+
+    func testConnectedPeerRouteLabels() {
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct"), String(localized: "LAN Direct"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "lan"), String(localized: "LAN Direct"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay"), String(localized: "Relay"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "relay_connected"), String(localized: "Relay"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct+relay"), String(localized: "LAN + Relay"))
+        XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: ""), "")
+    }
 }
