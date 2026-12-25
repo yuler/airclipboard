@@ -28,9 +28,7 @@ Rectangle {
     if (!pluginIsDev) return root.t("dev.pluginProd")
     var branch = info && info.branch ? String(info.branch) : ""
     var commit = info && info.commit ? String(info.commit) : ""
-    var dirty = info && info.dirty === true
-    var ref = branch && commit ? (branch + "@" + commit) : (commit || branch || "local")
-    return dirty ? (ref + "*") : ref
+    return branch && commit ? (branch + "@" + commit) : (commit || branch || "local")
   }
 
   readonly property string daemonLabel: {
@@ -49,7 +47,7 @@ Rectangle {
   }
 
   visible: active
-  implicitHeight: active ? (row.implicitHeight + Style.space(8)) : 0
+  implicitHeight: active ? (row.implicitHeight + Style.space(12)) : 0
   radius: Math.min(2, Style.cornerRadius)
   color: alpha(accent, 0.09)
   border.width: 1
@@ -60,14 +58,14 @@ Rectangle {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    anchors.leftMargin: Style.space(7)
-    anchors.rightMargin: Style.space(6)
-    spacing: Style.space(6)
+    anchors.leftMargin: Style.space(8)
+    anchors.rightMargin: Style.space(8)
+    spacing: Style.space(8)
 
     // DEV tag
     Rectangle {
       implicitWidth: devTagText.implicitWidth + Style.space(8)
-      implicitHeight: Style.space(16)
+      implicitHeight: Style.space(18)
       radius: Math.min(2, Style.cornerRadius)
       color: root.alpha(root.accent, 0.22)
       Layout.alignment: Qt.AlignVCenter
@@ -84,14 +82,15 @@ Rectangle {
       }
     }
 
-    // Branch@commit + dirty & daemon version
+    // Branch@commit + inline dirty pill & daemon version
     Column {
       Layout.fillWidth: true
-      spacing: Style.space(1)
+      Layout.alignment: Qt.AlignVCenter
+      spacing: Style.space(2)
 
       RowLayout {
         width: parent.width
-        spacing: Style.space(4)
+        spacing: Style.space(5)
 
         Text {
           textFormat: Text.PlainText
@@ -101,17 +100,32 @@ Rectangle {
           font.pixelSize: Math.max(10, Style.font.caption - 1)
           font.bold: true
           elide: Text.ElideRight
-          Layout.fillWidth: true
+          Layout.alignment: Qt.AlignVCenter
+          Layout.maximumWidth: Math.max(0, parent.width - (dirtyPill.visible ? dirtyPill.implicitWidth + Style.space(5) : 0))
         }
 
-        Text {
+        Rectangle {
+          id: dirtyPill
           visible: root.pluginIsDev && root.info && root.info.dirty === true
-          textFormat: Text.PlainText
-          text: root.t("dev.dirty")
-          color: root.urgent
-          font.family: root.fontFamily
-          font.pixelSize: Math.max(9, Style.font.caption - 2)
+          implicitWidth: dirtyTxt.implicitWidth + Style.space(6)
+          implicitHeight: Style.space(14)
+          radius: Math.min(2, Style.cornerRadius)
+          color: root.alpha(root.urgent, 0.16)
+          Layout.alignment: Qt.AlignVCenter
+
+          Text {
+            id: dirtyTxt
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: root.t("dev.dirty")
+            color: root.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(9, Style.font.caption - 2)
+            font.bold: true
+          }
         }
+
+        Item { Layout.fillWidth: true }
       }
 
       Text {
@@ -130,8 +144,8 @@ Rectangle {
     // Quick Reload button
     Item {
       id: reloadBtn
-      implicitWidth: reloadRow.implicitWidth + Style.space(10)
-      implicitHeight: Style.space(22)
+      implicitWidth: reloadRow.implicitWidth + Style.space(12)
+      implicitHeight: Style.space(24)
       Layout.alignment: Qt.AlignVCenter
 
       Rectangle {
@@ -140,6 +154,10 @@ Rectangle {
         color: reloadMouse.containsMouse
           ? root.alpha(root.accent, 0.24)
           : root.alpha(root.foreground, 0.08)
+        border.width: 1
+        border.color: reloadMouse.containsMouse
+          ? root.alpha(root.accent, 0.55)
+          : root.alpha(root.foreground, 0.14)
       }
 
       RowLayout {

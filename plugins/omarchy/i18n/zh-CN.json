@@ -211,5 +211,21 @@
   "dev.dirty": "未提交",
   "dev.pluginProd": "插件：生产版",
   "dev.daemonOffline": "daemon：未运行",
-  "dev.daemonProd": "生产版"
+  "dev.daemonProd": "生产版",
+
+  "action.paste": "粘贴",
+  "action.broadcast": "广播",
+  "action.open": "打开",
+  "overlay.unifiedSearchPlaceholder": "搜索剪贴板历史…",
+  "overlay.filterLocal": "本机",
+  "overlay.clearAll": "清空全部",
+  "overlay.clearAllConfirm": "确认清空本机与跨设备同步的剪贴板历史？",
+  "overlay.localSource": "本机剪贴板",
+  "overlay.pushed": "已推送",
+  "overlay.guestCreating": "正在生成阅后即焚访客二维码…",
+  "overlay.guestReady": "阅后即焚访客二维码 · 扫码即可接收",
+  "overlay.copyGuestLink": "复制链接",
+  "overlay.offlineLocalOnly": "离线 · 仅本机历史",
+  "overlay.unpairedLocalOnly": "未配对 · 仅本机历史",
+  "settings.takeoverClipboard": "接管系统剪贴板面板（Super+Ctrl+V）"
 }

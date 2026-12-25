@@ -19,7 +19,7 @@ BarWidget {
   readonly property bool popoutSwitchClosing: panelLoader.item ? panelLoader.item.popoutSwitchClosing === true : false
 
   function open() {
-    if (overlayLoader.item) overlayLoader.item.close()
+    Quickshell.execDetached(["omarchy-shell", "-q", "airclipboard.overlay", "close"])
     if (panelLoader.item) panelLoader.item.open()
   }
 
@@ -28,28 +28,22 @@ BarWidget {
   }
 
   function togglePanel() {
-    if (overlayLoader.item && overlayLoader.item.shown) overlayLoader.item.close()
+    Quickshell.execDetached(["omarchy-shell", "-q", "airclipboard.overlay", "close"])
     if (panelLoader.item) panelLoader.item.toggle()
   }
 
   function openOverlay() {
     if (panelLoader.item) panelLoader.item.close()
-    if (overlayLoader.item) overlayLoader.item.open()
+    Quickshell.execDetached(["omarchy-shell", "-q", "airclipboard.overlay", "openUnified"])
   }
 
   function closeOverlay() {
-    if (overlayLoader.item) overlayLoader.item.close()
+    Quickshell.execDetached(["omarchy-shell", "-q", "airclipboard.overlay", "close"])
   }
 
   function toggleOverlay() {
-    if (overlayLoader.item) {
-      if (overlayLoader.item.shown) {
-        overlayLoader.item.close()
-      } else {
-        if (panelLoader.item) panelLoader.item.close()
-        overlayLoader.item.open()
-      }
-    }
+    if (panelLoader.item) panelLoader.item.close()
+    Quickshell.execDetached(["omarchy-shell", "-q", "airclipboard.overlay", "toggle"])
   }
 
   function closeForPopoutSwitch() {
@@ -67,21 +61,10 @@ BarWidget {
     if ("strings" in target) target.strings = strings
   }
 
-  function injectOverlay() {
-    var target = overlayLoader.item
-    if (!target) return
-    if ("bar" in target) target.bar = root.bar
-    if ("daemon" in target) target.daemon = daemonClient
-    if ("strings" in target) target.strings = strings
-  }
-
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  onBarChanged: {
-    injectPanel()
-    injectOverlay()
-  }
+  onBarChanged: injectPanel()
   onSettingsChanged: injectPanel()
 
   Commons.Translations {
@@ -115,16 +98,6 @@ BarWidget {
     }
   }
 
-  Loader {
-    id: overlayLoader
-    active: true
-    source: Qt.resolvedUrl("HistoryOverlay.qml")
-    onLoaded: {
-      root.injectOverlay()
-      Qt.callLater(root.injectOverlay)
-    }
-  }
-
   IpcHandler {
     target: "airclipboard"
 
@@ -146,6 +119,15 @@ BarWidget {
     if (daemonClient.hasDirectError) return Commons.Color.urgent
     if (daemonClient.guestActive) return Commons.Color.accent
     return button.foreground
+  }
+
+  readonly property bool isDevBuild: {
+    var info = daemonClient.devInfo
+    if (info && info.plugin_dev === true) return true
+    var ver = (daemonClient.status && daemonClient.status.daemon_version)
+      ? String(daemonClient.status.daemon_version)
+      : ""
+    return ver === "dev" || ver.indexOf("dev+") === 0 || ver.indexOf("dev-") === 0
   }
 
   readonly property real iconAlpha: {
@@ -176,7 +158,7 @@ BarWidget {
     }
 
     tooltipText: {
-      var title = "AirClipboard"
+      var title = root.isDevBuild ? "AirClipboard [DEV]" : "AirClipboard"
       if (!daemonClient.daemonConnected) {
         return title + "\n" + Helpers.neutralizeMarkup(strings.t("tooltip.daemonStopped"))
       }

@@ -452,18 +452,7 @@ Panel {
             foreground: root.foreground
           }
 
-          // ---------- Local Dev Status Strip (hidden in prod) ----------
-          DevStatusBar {
-            visible: root.screen === "main" && active
-            width: parent.width
-            daemon: root.daemon
-            strings: root.strings
-            foreground: root.foreground
-            accent: root.accent
-            urgent: root.urgent
-            dim: root.dim
-            fontFamily: root.fontFamily
-          }
+          // ---------- Local Dev Status Strip moved to bottom-right BuildVersionBadge ----------
 
           // ---------- Inline flat Group Switcher ----------
           GroupSwitcher {
@@ -595,6 +584,26 @@ Panel {
             fontFamily: root.fontFamily
             onBackRequested: root.screen = "main"
             onToggleHints: root.showHints = !root.showHints
+          }
+
+          // Bottom-right unified DEV / Version badge
+          Item {
+            visible: panelVersionBadge.visible
+            width: parent.width
+            height: visible ? (panelVersionBadge.implicitHeight + Style.space(4)) : 0
+
+            BuildVersionBadge {
+              id: panelVersionBadge
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              daemon: root.daemon
+              strings: root.strings
+              foreground: root.foreground
+              accent: root.accent
+              urgent: root.urgent
+              dim: root.dim
+              fontFamily: root.fontFamily
+            }
           }
         }
       }

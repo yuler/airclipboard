@@ -241,26 +241,18 @@ run = "rm -rf .build AirClipboard.xcodeproj AirClipboardKit/.build"
 
 # ── Omarchy Plugin (QML / Quickshell) ─────────────────────────────────────────
 
-[tasks."plugin:omarchy:dev"]
-description = "Link Omarchy plugin, enable in bar, rescan shell, and run preflight checks"
-run = "./scripts/omarchy-plugin.sh dev"
+[tasks."omarchy:install"]
+description = "Link current repo plugins/omarchy into Omarchy Shell, enable, and reload shell"
+run = "./scripts/omarchy-plugin.sh install"
 
-[tasks."plugin:omarchy:link"]
-description = "Symlink plugins/omarchy into ~/.config/omarchy/plugins/airclipboard (backing up prod) and rescan"
-run = "./scripts/omarchy-plugin.sh link"
+[tasks."omarchy:install:prod"]
+description = "Install latest production Omarchy plugin from online release and reload shell"
+run = "./scripts/omarchy-plugin.sh install-prod"
 
-[tasks."plugin:omarchy:prod"]
-description = "Restore backed-up production Omarchy plugin directory and rescan"
-run = "./scripts/omarchy-plugin.sh prod"
-
-[tasks."plugin:omarchy:unlink"]
-description = "Disable Omarchy plugin, remove its symlink, and rescan"
-run = "./scripts/omarchy-plugin.sh unlink"
-
-[tasks."plugin:omarchy:reload"]
+[tasks."omarchy:reload"]
 description = "Rescan Omarchy Shell plugins (pass -- --restart for a full shell restart)"
 run = "./scripts/omarchy-plugin.sh reload"
 
-[tasks."plugin:omarchy:check"]
+[tasks."omarchy:check"]
 description = "Validate Omarchy plugin manifest, i18n JSON, Python bridge, and QML lint"
 run = "./scripts/omarchy-plugin.sh check"

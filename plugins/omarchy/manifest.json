@@ -5,16 +5,22 @@
   "version": "0.1.0",
   "author": "Yu Le",
   "license": "MIT",
-  "description": "Zero-account E2EE cross-device clipboard sync status, pairing QR, and guest share in the Omarchy bar.",
+  "description": "Zero-account E2EE cross-device clipboard sync status, unified clipboard history overlay, pairing QR, and guest share in Omarchy.",
   "kinds": [
-    "bar-widget"
+    "bar-widget",
+    "overlay"
   ],
+  "keepLoaded": true,
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "BarWidget.qml",
+    "overlay": "ClipboardOverlay.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.clipboard"
   },
   "barWidget": {
     "displayName": "AirClipboard",
-    "description": "Encrypted cross-device clipboard sync with pairing QR and temporary guest links.",
+    "description": "Encrypted cross-device clipboard sync with unified clipboard history, pairing QR, and temporary guest links.",
     "category": "Productivity",
     "defaultSection": "right",
     "allowMultiple": false,

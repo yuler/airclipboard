@@ -23,8 +23,13 @@ Column {
 
   readonly property bool inputFocused: deviceNameField.activeFocus
   readonly property string hyprlandSnippet:
-    "o.bind(\"SUPER SHIFT, V\", \"omarchy-shell airclipboard overlay\")\n" +
+    "# SUPER + CTRL + V opens AirClipboard automatically when takeover is ON\n" +
     "o.bind(\"SUPER SHIFT, B\", \"airclipboard push\")"
+
+  LocalClipboardStore {
+    id: takeoverStore
+    activeWatcher: false
+  }
 
   signal toggleHints()
 
@@ -63,12 +68,16 @@ Column {
   }
 
   function toggleSelectedBehavior() {
-    if (!daemon) return
     if (selectedToggle === 0) {
+      takeoverStore.setTakeoverEnabled(!takeoverStore.takeoverEnabled)
+      return
+    }
+    if (!daemon) return
+    if (selectedToggle === 1) {
       daemon.setSystemdEnabled(!daemon.systemdEnabled)
-    } else if (selectedToggle === 1 && daemon.daemonConnected && daemon.paired) {
-      daemon.updateConfig({ auto_write_clipboard: !daemon.autoWriteClipboard })
     } else if (selectedToggle === 2 && daemon.daemonConnected && daemon.paired) {
+      daemon.updateConfig({ auto_write_clipboard: !daemon.autoWriteClipboard })
+    } else if (selectedToggle === 3 && daemon.daemonConnected && daemon.paired) {
       daemon.updateConfig({ auto_broadcast: !daemon.autoBroadcast })
     }
   }
@@ -110,7 +119,7 @@ Column {
       return true
     }
     if (event.key === Qt.Key_Down || text === "j") {
-      var maxRow = (daemon && daemon.daemonConnected && daemon.paired) ? 2 : 0
+      var maxRow = (daemon && daemon.daemonConnected && daemon.paired) ? 3 : 1
       selectedToggle = Math.min(maxRow, selectedToggle + 1)
       return true
     }
@@ -147,12 +156,55 @@ Column {
     font.letterSpacing: 0.8
   }
 
-  // Row 0: Launch at login (systemd)
+  // Row 0: Take over Omarchy system clipboard panel (SUPER + CTRL + V)
+  Rectangle {
+    width: parent.width
+    implicitHeight: rowTakeover.implicitHeight + Style.space(10)
+    radius: Math.min(2, Style.cornerRadius)
+    color: (root.showHints && root.selectedToggle === 0)
+      ? root.alpha(root.accent, 0.16)
+      : (mTakeover.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent")
+
+    MouseArea {
+      id: mTakeover
+      anchors.fill: parent
+      hoverEnabled: true
+      onEntered: root.selectedToggle = 0
+    }
+
+    RowLayout {
+      id: rowTakeover
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.leftMargin: Style.space(6)
+      anchors.rightMargin: Style.space(6)
+      spacing: Style.space(8)
+
+      Text {
+        Layout.fillWidth: true
+        textFormat: Text.PlainText
+        text: root.t("settings.takeoverClipboard")
+        color: root.foreground
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.caption
+      }
+
+      ToggleSwitch {
+        checked: takeoverStore.takeoverEnabled
+        foreground: root.foreground
+        accent: root.accent
+        onToggled: takeoverStore.setTakeoverEnabled(!takeoverStore.takeoverEnabled)
+      }
+    }
+  }
+
+  // Row 1: Launch at login (systemd)
   Rectangle {
     width: parent.width
     implicitHeight: row0.implicitHeight + Style.space(10)
     radius: Math.min(2, Style.cornerRadius)
-    color: (root.showHints && root.selectedToggle === 0)
+    color: (root.showHints && root.selectedToggle === 1)
       ? root.alpha(root.accent, 0.16)
       : (m0.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent")
 
@@ -160,7 +212,7 @@ Column {
       id: m0
       anchors.fill: parent
       hoverEnabled: true
-      onEntered: root.selectedToggle = 0
+      onEntered: root.selectedToggle = 1
     }
 
     RowLayout {
@@ -202,13 +254,13 @@ Column {
     wrapMode: Text.WordWrap
   }
 
-  // Row 1: Auto-write incoming
+  // Row 2: Auto-write incoming
   Rectangle {
     visible: daemon !== null && daemon.daemonConnected && daemon.paired
     width: parent.width
     implicitHeight: row1.implicitHeight + Style.space(10)
     radius: Math.min(2, Style.cornerRadius)
-    color: (root.showHints && root.selectedToggle === 1)
+    color: (root.showHints && root.selectedToggle === 2)
       ? root.alpha(root.accent, 0.16)
       : (m1.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent")
 
@@ -216,7 +268,7 @@ Column {
       id: m1
       anchors.fill: parent
       hoverEnabled: true
-      onEntered: root.selectedToggle = 1
+      onEntered: root.selectedToggle = 2
     }
 
     RowLayout {
@@ -247,13 +299,13 @@ Column {
     }
   }
 
-  // Row 2: Auto-broadcast every copy
+  // Row 3: Auto-broadcast every copy
   Rectangle {
     visible: daemon !== null && daemon.daemonConnected && daemon.paired
     width: parent.width
     implicitHeight: row2.implicitHeight + Style.space(10)
     radius: Math.min(2, Style.cornerRadius)
-    color: (root.showHints && root.selectedToggle === 2)
+    color: (root.showHints && root.selectedToggle === 3)
       ? root.alpha(root.accent, 0.16)
       : (m2.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent")
 
@@ -261,7 +313,7 @@ Column {
       id: m2
       anchors.fill: parent
       hoverEnabled: true
-      onEntered: root.selectedToggle = 2
+      onEntered: root.selectedToggle = 3
     }
 
     RowLayout {

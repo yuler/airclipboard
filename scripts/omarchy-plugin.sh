@@ -8,8 +8,8 @@ source "$ROOT_DIR/scripts/lib/ui.sh"
 PLUGIN_ID="airclipboard"
 PLUGIN_SRC="$ROOT_DIR/plugins/omarchy"
 PLUGIN_DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$PLUGIN_ID"
-BACKUP_DIR="${AIRCLIPBOARD_PROD_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/airclipboard/prod-backup}"
-BACKUP_PLUGIN="$BACKUP_DIR/omarchy-plugin"
+LATEST_URL="${AIRCLIPBOARD_LATEST_URL:-https://airclipboard.yuler.dev/releases/cli/latest.json}"
+LEGACY_LATEST_URL="https://airclipboard.yuler.dev/releases/desktop/latest.json"
 
 require_linux_omarchy() {
   if [[ "$(uname -s)" != "Linux" ]]; then
@@ -22,97 +22,16 @@ require_linux_omarchy() {
   fi
 }
 
-resolve_daemon_socket() {
-  if [[ -n "${AIRCLIPBOARD_SOCKET:-}" ]]; then
-    printf '%s\n' "$AIRCLIPBOARD_SOCKET"
-    return
-  fi
-  local state_home="${XDG_STATE_HOME:-$HOME/.local/state}"
-  printf '%s/airclipboard/daemon.sock\n' "$state_home"
-}
-
-cmd_link() {
-  require_linux_omarchy
-  mkdir -p "$(dirname "$PLUGIN_DEST")"
-  if [[ -e "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST" ]]; then
-    mkdir -p "$BACKUP_DIR"
-    rm -rf "$BACKUP_PLUGIN"
-    mv "$PLUGIN_DEST" "$BACKUP_PLUGIN"
-    ui_ok "Backed up production plugin to $BACKUP_PLUGIN"
-  fi
-  ln -sfn "$PLUGIN_SRC" "$PLUGIN_DEST"
-  ui_ok "Linked $PLUGIN_DEST -> $PLUGIN_SRC"
-
-  ui_step "Rescanning Omarchy Shell plugins..."
-  omarchy-shell -q shell rescanPlugins
-  ui_ok "Omarchy Shell rescanned plugins"
-}
-
-cmd_prod() {
-  require_linux_omarchy
-  mkdir -p "$(dirname "$PLUGIN_DEST")"
-
-  if [[ -e "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST" ]]; then
-    ui_ok "Plugin is already using production directory: $PLUGIN_DEST"
-    return 0
-  fi
-
-  if [[ -d "$BACKUP_PLUGIN" ]]; then
-    if [[ -L "$PLUGIN_DEST" ]]; then
-      rm -f "$PLUGIN_DEST"
-    fi
-    mv "$BACKUP_PLUGIN" "$PLUGIN_DEST"
-    ui_ok "Restored production plugin to $PLUGIN_DEST"
-  elif command -v airclipboard >/dev/null 2>&1; then
-    if [[ -L "$PLUGIN_DEST" ]]; then
-      rm -f "$PLUGIN_DEST"
-    fi
-    ui_warn "No plugin backup found at $BACKUP_PLUGIN; installing embedded plugin via airclipboard..."
-    airclipboard omarchy install --no-systemd --no-desktop
-    return 0
-  else
-    ui_err "No production plugin backup found at $BACKUP_PLUGIN and airclipboard is not on PATH."
-    exit 1
-  fi
-
-  ui_step "Rescanning Omarchy Shell plugins..."
-  omarchy-shell -q shell rescanPlugins
-  ui_ok "Omarchy Shell rescanned plugins"
-}
-
-cmd_unlink() {
-  require_linux_omarchy
-  if command -v omarchy-plugin-disable >/dev/null 2>&1; then
-    if omarchy-plugin-disable "$PLUGIN_ID" >/dev/null 2>&1; then
-      ui_ok "Disabled plugin '$PLUGIN_ID'"
-    else
-      ui_warn "Plugin '$PLUGIN_ID' was not enabled or not registered in Omarchy Shell"
-    fi
-  fi
-
-  if [[ -L "$PLUGIN_DEST" ]]; then
-    rm -f "$PLUGIN_DEST"
-    ui_ok "Removed symlink $PLUGIN_DEST"
-  elif [[ -e "$PLUGIN_DEST" ]]; then
-    ui_err "$PLUGIN_DEST exists and is not a symlink; refusing to remove."
-    exit 1
-  else
-    ui_warn "Symlink not present: $PLUGIN_DEST"
-  fi
-
-  omarchy-shell -q shell rescanPlugins
-  ui_ok "Omarchy Shell rescanned plugins"
-}
-
-cmd_reload() {
-  require_linux_omarchy
-  local restart=false
+parse_restart_flag() {
+  local usage="$1"
+  shift
+  RESTART_SHELL=false
   for arg in "$@"; do
     case "$arg" in
-      --restart) restart=true ;;
+      --restart) RESTART_SHELL=true ;;
       -h|--help)
-        echo "Usage: mise run plugin:omarchy:reload [-- --restart]"
-        return 0
+        echo "Usage: $usage"
+        exit 0
         ;;
       *)
         ui_err "Unknown option: $arg"
@@ -120,8 +39,22 @@ cmd_reload() {
         ;;
     esac
   done
+}
 
-  if [[ "$restart" == "true" ]]; then
+restart_or_rescan_shell() {
+  if command -v omarchy-restart-shell >/dev/null 2>&1; then
+    ui_step "Reloading Omarchy Shell (omarchy-restart-shell)..."
+    omarchy-restart-shell
+    ui_ok "Omarchy Shell reloaded"
+  else
+    ui_step "Rescanning Omarchy Shell plugins..."
+    omarchy-shell -q shell rescanPlugins
+    ui_ok "Omarchy Shell rescanned plugins"
+  fi
+}
+
+reload_shell() {
+  if [[ "${RESTART_SHELL:-false}" == "true" ]]; then
     if ! command -v omarchy-restart-shell >/dev/null 2>&1; then
       ui_err "omarchy-restart-shell not found on PATH."
       exit 1
@@ -131,17 +64,13 @@ cmd_reload() {
     ui_ok "Omarchy Shell restarted"
   else
     ui_step "Rescanning Omarchy Shell plugins..."
-    omarchy-shell shell rescanPlugins >/dev/null
+    omarchy-shell -q shell rescanPlugins
     ui_ok "Omarchy Shell rescanned plugins (pass -- --restart for a full shell restart)"
   fi
 }
 
-cmd_dev() {
-  ui_header "Omarchy Plugin Dev Setup"
-  cmd_link
-
+enable_plugin() {
   if command -v omarchy-plugin-enable >/dev/null 2>&1; then
-    ui_step "Enabling '$PLUGIN_ID' in Omarchy bar..."
     if omarchy-plugin-enable "$PLUGIN_ID" >/dev/null 2>&1; then
       ui_ok "Enabled '$PLUGIN_ID' in Omarchy bar"
     else
@@ -150,31 +79,102 @@ cmd_dev() {
   else
     ui_warn "omarchy-plugin-enable not found; add {\"id\": \"$PLUGIN_ID\"} to ~/.config/omarchy/shell.json"
   fi
+}
 
-  # Preflight checks (non-fatal warnings)
-  if ! command -v airclipboard >/dev/null 2>&1; then
-    ui_warn "airclipboard binary not found on PATH. Build with 'mise run cli:build' or install to ~/.local/bin/airclipboard."
+cmd_install() {
+  require_linux_omarchy
+
+  mkdir -p "$(dirname "$PLUGIN_DEST")"
+  if [[ -e "$PLUGIN_DEST" && ! -L "$PLUGIN_DEST" ]]; then
+    rm -rf "$PLUGIN_DEST"
+  fi
+  ln -sfn "$PLUGIN_SRC" "$PLUGIN_DEST"
+  ui_ok "Linked $PLUGIN_DEST -> $PLUGIN_SRC"
+
+  enable_plugin
+  restart_or_rescan_shell
+}
+
+cmd_install_prod() {
+  require_linux_omarchy
+
+  if ! command -v curl >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+    ui_err "curl and python3 are required to fetch the latest production release."
+    exit 1
   fi
 
-  if ! command -v wl-copy >/dev/null 2>&1 || ! command -v wl-paste >/dev/null 2>&1; then
-    ui_warn "wl-clipboard (wl-copy/wl-paste) not found on PATH; clipboard copy/paste will not work."
+  local arch asset_key
+  case "$(uname -m)" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *)
+      ui_err "Unsupported Linux architecture: $(uname -m)"
+      exit 1
+      ;;
+  esac
+  asset_key="linux-$arch"
+
+  ui_step "Fetching latest production release metadata..."
+  local raw_json="" meta="" version="" asset_url="" sums_url=""
+  for url in "$LATEST_URL" "$LEGACY_LATEST_URL"; do
+    raw_json="$(curl -fsSL --connect-timeout 10 "$url" 2>/dev/null || true)"
+    [[ -n "$raw_json" ]] || continue
+    meta="$(python3 -c '
+import json, sys
+asset_key = sys.argv[1]
+data = json.load(sys.stdin)
+assets = data.get("assets") if isinstance(data.get("assets"), dict) else data
+ver = str(data.get("version", "")).strip()
+asset = str(assets.get(asset_key, "")).strip()
+sums = str(assets.get("sha256sums", "")).strip()
+if ver and asset and sums:
+    print(f"{ver}\t{asset}\t{sums}")
+    sys.exit(0)
+sys.exit(1)
+' "$asset_key" <<<"$raw_json")" && break || meta=""
+  done
+
+  if [[ -z "$meta" ]]; then
+    ui_err "Could not resolve latest $asset_key release from $LATEST_URL"
+    exit 1
   fi
 
-  local sock
-  sock="$(resolve_daemon_socket)"
-  if [[ ! -S "$sock" ]]; then
-    ui_warn "airclipboard daemon socket not found at $sock. Start it with 'mise run cli:dev' or systemd."
-  else
-    ui_ok "Daemon socket detected at $sock"
+  IFS=$'\t' read -r version asset_url sums_url <<< "$meta"
+  local asset_name="${asset_url##*/}"
+
+  local tmp_dir
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/airclipboard-omarchy-prod.XXXXXX")"
+  trap 'rm -rf "${tmp_dir:-}"' RETURN
+
+  ui_step "Downloading AirClipboard v$version ($asset_name)..."
+  curl -fsSL -o "$tmp_dir/$asset_name" "$asset_url"
+  curl -fsSL -o "$tmp_dir/SHA256SUMS" "$sums_url"
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    (
+      cd "$tmp_dir"
+      grep "  $asset_name\$" SHA256SUMS | sha256sum -c - >/dev/null
+    )
+    ui_ok "Verified SHA256 checksum"
   fi
 
-  if command -v python3 >/dev/null 2>&1; then
-    local blocked_port=""
-    blocked_port="$(python3 "$PLUGIN_SRC/daemon_bridge.py" ufw-check 47890 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("blocked_port",0))' 2>/dev/null || echo 0)"
-    if [[ "${blocked_port:-0}" != "0" ]]; then
-      ui_warn "UFW is enabled and TCP port $blocked_port is not allowed. Run: sudo ufw allow ${blocked_port}/tcp comment 'AirClipboard'"
-    fi
+  chmod +x "$tmp_dir/$asset_name"
+
+  if [[ -L "$PLUGIN_DEST" ]]; then
+    rm -f "$PLUGIN_DEST"
   fi
+
+  ui_step "Installing production Omarchy plugin (v$version)..."
+  "$tmp_dir/$asset_name" omarchy install --no-systemd --no-desktop
+  ui_ok "Installed production Omarchy plugin v$version"
+
+  restart_or_rescan_shell
+}
+
+cmd_reload() {
+  parse_restart_flag "mise run omarchy:reload [-- --restart]" "$@"
+  require_linux_omarchy
+  reload_shell
 }
 
 cmd_check() {
@@ -245,20 +245,18 @@ PY
 
 subcommand="${1:-}"
 if [[ -z "$subcommand" ]]; then
-  ui_err "Usage: $0 <dev|link|prod|unlink|reload|check> [args...]"
+  ui_err "Usage: $0 <install|install-prod|reload|check> [args...]"
   exit 1
 fi
 shift
 
 case "$subcommand" in
-  dev) cmd_dev "$@" ;;
-  link) cmd_link "$@" ;;
-  prod) cmd_prod "$@" ;;
-  unlink) cmd_unlink "$@" ;;
+  install) cmd_install "$@" ;;
+  install-prod) cmd_install_prod "$@" ;;
   reload) cmd_reload "$@" ;;
   check) cmd_check "$@" ;;
   *)
-    ui_err "Unknown subcommand: $subcommand (expected: dev, link, prod, unlink, reload, check)"
+    ui_err "Unknown subcommand: $subcommand (expected: install, install-prod, reload, check)"
     exit 1
     ;;
 esac

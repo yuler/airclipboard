@@ -18,7 +18,7 @@ done
 
 ui_header "AirClipboard Quality Check"
 
-STEPS=("cli:check" "relay:check" "plugin:omarchy:check")
+STEPS=("cli:check" "relay:check" "omarchy:check")
 if [[ "$SKIP_MACOS" == "false" && "$(uname -s)" == "Darwin" ]] && command -v xcodebuild >/dev/null 2>&1; then
   STEPS+=("macos:test" "ios:check")
 fi
