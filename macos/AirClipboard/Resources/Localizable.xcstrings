@@ -22,6 +22,26 @@
         }
       }
     },
+    "%lld items": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 项"
+          }
+        }
+      }
+    },
+    "%lld online": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 台在线"
+          }
+        }
+      }
+    },
     "A daemon (%@) with an incompatible API is running.": {
       "localizations": {
         "zh-Hans": {
@@ -98,6 +118,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在“系统设置 › 通用 › 登录项”中允许 AirClipboard。"
+          }
+        }
+      }
+    },
+    "Auto": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
           }
         }
       }
@@ -372,6 +402,16 @@
         }
       }
     },
+    "DEVICES": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备"
+          }
+        }
+      }
+    },
     "Daemon": {
       "localizations": {
         "zh-Hans": {
@@ -522,6 +562,16 @@
         }
       }
     },
+    "File": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      }
+    },
     "From %@ via %@": {
       "localizations": {
         "zh-Hans": {
@@ -582,6 +632,16 @@
         }
       }
     },
+    "Image": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片"
+          }
+        }
+      }
+    },
     "Invalid Pairing URI.": {
       "localizations": {
         "zh-Hans": {
@@ -598,6 +658,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "局域网直连"
+          }
+        }
+      }
+    },
+    "LAN Ready": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网就绪"
           }
         }
       }
@@ -628,6 +698,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已订阅临时通道 · 等待访客发送…"
+          }
+        }
+      }
+    },
+    "Manual": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动"
           }
         }
       }
@@ -778,6 +858,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出 AirClipboard"
+          }
+        }
+      }
+    },
+    "RECENT": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近"
           }
         }
       }

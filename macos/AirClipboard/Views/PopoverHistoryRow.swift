@@ -3,14 +3,25 @@ import SwiftUI
 
 struct PopoverHistoryRow: View {
     let item: RecentPayload
+    var now: Date = Date()
+    var isCopied: Bool = false
     @ObservedObject var model: AppModel
     @ObservedObject var history: ClipboardHistoryStore
     let onPreviewImage: (RecentPayload) -> Void
+    var onCopied: (String) -> Void = { _ in }
 
+    @State private var isHovered = false
     @State private var hoveringPreview = false
+
+    private var isSent: Bool { item.direction == "sent" }
 
     var body: some View {
         HStack(spacing: 8) {
+            Image(systemName: isSent ? "arrow.up" : "arrow.down.left")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(isSent ? Color.secondary : Color.accentColor)
+                .frame(width: 12)
+
             if item.isImage {
                 Button {
                     if hoveringPreview {
@@ -22,11 +33,11 @@ struct PopoverHistoryRow: View {
                     leadingVisual
                         .overlay {
                             if hoveringPreview {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.black.opacity(0.35))
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .fill(Color.black.opacity(0.4))
                                     .overlay(
                                         Image(systemName: "plus.magnifyingglass")
-                                            .font(.caption.weight(.semibold))
+                                            .font(.system(size: 9, weight: .semibold))
                                             .foregroundStyle(.white)
                                     )
                             }
@@ -58,61 +69,49 @@ struct PopoverHistoryRow: View {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                 } else {
                     model.write(item)
+                    onCopied(item.id)
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if !item.isImage {
+                    if item.isFile {
                         leadingVisual
                     }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(rowTitle)
-                            .font(item.isImage || item.isFile
-                                  ? .system(.callout, weight: .medium)
-                                  : .system(.callout, design: .monospaced))
-                            .lineLimit(1)
-                            .truncationMode(item.isFile ? .middle : .tail)
-                            .foregroundStyle(.primary)
-                        HStack(spacing: 5) {
-                            Text(item.sender.isEmpty ? String(localized: "Device") : item.sender)
-                                .font(.caption2.weight(.medium))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(
-                                    (item.direction == "sent" ? Color.secondary : Color.accentColor).opacity(0.16),
-                                    in: Capsule()
-                                )
-                                .foregroundStyle(item.direction == "sent" ? Color.secondary : Color.accentColor)
-                            Text("·")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                            Text(Date(timeIntervalSince1970: TimeInterval(item.ts)), style: .relative)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
+                    Text(isCopied ? String(localized: "Copied") : rowTitle)
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(item.isFile ? .middle : .tail)
+                        .foregroundStyle(isCopied ? Color.accentColor : .primary)
+
+                    Spacer(minLength: 4)
+
+                    let relativeTime = MediaFormatters.compactRelativeTime(from: item.ts, now: now)
+                    if !relativeTime.isEmpty {
+                        Text(relativeTime)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.tertiary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            Button {
-                model.deleteRecent(id: item.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(5)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-            }
-            .buttonStyle(.plain)
-            .help(String(localized: "Delete from all devices in group"))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(
+            isCopied
+                ? Color.accentColor.opacity(0.14)
+                : (isHovered ? Color.primary.opacity(0.06) : Color.clear),
+            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+        )
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .contextMenu {
-            Button("Copy") { model.write(item) }
+            Button("Copy") {
+                model.write(item)
+                onCopied(item.id)
+            }
             if item.isImage {
                 Button("Open in Preview") {
                     onPreviewImage(item)
@@ -154,34 +153,35 @@ struct PopoverHistoryRow: View {
                 Image(nsImage: thumb)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .frame(width: 34, height: 34)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: 20, height: 20)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
                     )
             } else {
                 Image(systemName: "photo")
-                    .font(.callout)
+                    .font(.system(size: 10))
                     .foregroundStyle(.secondary)
-                    .frame(width: 34, height: 34)
-                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: 20, height: 20)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .onAppear {
                         model.loadThumbnailIfNeeded(id: item.id, savedPath: item.savedPath)
                     }
             }
         } else if item.isFile {
             Image(systemName: "doc.fill")
-                .font(.callout)
+                .font(.system(size: 10))
                 .foregroundStyle(Color.accentColor)
-                .frame(width: 34, height: 34)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(width: 20, height: 20)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
     }
 
     private var rowTitle: String {
         if item.isImage {
-            return MediaFormatters.imageSummary(
+            return MediaFormatters.compactImageSummary(
+                filename: item.filename,
                 mime: item.mime,
                 width: item.width,
                 height: item.height,
@@ -189,9 +189,15 @@ struct PopoverHistoryRow: View {
             )
         }
         if item.isFile {
-            return (item.filename?.isEmpty == false) ? item.filename! : String(localized: "File")
+            return MediaFormatters.compactFileSummary(
+                filename: item.filename,
+                byteSize: item.byteSize
+            )
         }
         let text = item.effectiveText.isEmpty ? item.text : item.effectiveText
-        return text.replacingOccurrences(of: "\n", with: " ")
+        return text
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 }
