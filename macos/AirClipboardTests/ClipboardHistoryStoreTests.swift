@@ -257,7 +257,7 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertEqual(imgItem.height, 10)
     }
 
-    func testFinderFolderAndMultiFileIgnored() throws {
+    func testFinderFolderIgnoredAndMultiFileCapturedAsBatch() throws {
         let pb = NSPasteboard(name: NSPasteboard.Name("dev.yuler.airclipboard.finderskip.\(UUID().uuidString)"))
         defer { pb.releaseGlobally() }
 
@@ -265,7 +265,7 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         pb.clearContents()
         store.pollPasteboard(pasteboard: pb)
 
-        // Folder must be ignored.
+        // Folder must still be ignored.
         let folderURL = tempDir.appendingPathComponent("my-folder", isDirectory: true)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         pb.clearContents()
@@ -273,7 +273,7 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         store.pollPasteboard(pasteboard: pb)
         XCTAssertTrue(store.items.isEmpty)
 
-        // Multiple files must be ignored.
+        // Multiple files are captured as a local batch sharing one batchID.
         let f1 = tempDir.appendingPathComponent("a.txt")
         let f2 = tempDir.appendingPathComponent("b.txt")
         try Data("a".utf8).write(to: f1)
@@ -281,7 +281,11 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         pb.clearContents()
         pb.writeObjects([f1 as NSURL, f2 as NSURL])
         store.pollPasteboard(pasteboard: pb)
-        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertEqual(store.items.count, 2)
+        let batchIDs = Set(store.items.compactMap(\.batchID))
+        XCTAssertEqual(batchIDs.count, 1)
+        XCTAssertEqual(Set(store.items.compactMap(\.batchIndex)), Set([0, 1]))
+        XCTAssertTrue(store.items.allSatisfy { $0.batchTotal == 2 && $0.origin == .localOnly })
     }
 
     func testOversizedLANFlagsDurationAndFileDeduplication() throws {
