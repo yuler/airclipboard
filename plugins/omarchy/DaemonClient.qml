@@ -553,6 +553,48 @@ Item {
     })
   }
 
+  function pushBatch(paths, onDone) {
+    if (!Array.isArray(paths) || paths.length === 0) return
+    root.actionError = ""
+    rpc("POST", "/push-batch", { paths: paths }, function(r) {
+      if (r.ok && r.body) {
+        root.refresh()
+        if (typeof onDone === "function") onDone(true, r.body)
+      } else {
+        root.actionError = String(r.error || "batch push failed")
+        if (typeof onDone === "function") onDone(false, null)
+      }
+    })
+  }
+
+  function saveBatch(batchId, dir, onDone) {
+    if (!batchId) return
+    root.actionError = ""
+    var payload = dir ? { dir: String(dir) } : {}
+    rpc("POST", "/recent/batch/" + encodeURIComponent(String(batchId)) + "/save", payload, function(r) {
+      if (r.ok && r.body) {
+        root.refresh()
+        if (typeof onDone === "function") onDone(true, r.body)
+      } else {
+        root.actionError = String(r.error || "save batch failed")
+        if (typeof onDone === "function") onDone(false, null)
+      }
+    })
+  }
+
+  function writeBatchToClipboard(batchId, onDone) {
+    if (!batchId) return
+    root.actionError = ""
+    rpc("POST", "/recent/batch/" + encodeURIComponent(String(batchId)) + "/write", null, function(r) {
+      if (r.ok) {
+        if (typeof onDone === "function") onDone(true)
+      } else {
+        root.actionError = String(r.error || "copy batch failed")
+        if (typeof onDone === "function") onDone(false)
+      }
+    })
+  }
+
   function testRelay(url, token, onDone) { sysHelper.testRelay(url, token, onDone) }
 
   // Copy helper via daemon_bridge.py copy (never puts sensitive URIs in argv)

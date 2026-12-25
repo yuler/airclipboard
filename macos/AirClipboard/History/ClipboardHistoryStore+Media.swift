@@ -78,28 +78,51 @@ extension ClipboardHistoryStore {
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL] ?? []
-        guard urls.count == 1, let url = urls.first else { return }
-        guard let info = FileMetadataHelper.inspectSingleFile(at: url) else { return }
+        guard !urls.isEmpty else { return }
 
-        if info.isImage, let data = try? Data(contentsOf: url), !data.isEmpty {
-            recordImage(
-                data: data,
-                mime: info.mime,
-                filename: info.filename,
-                source: localSourceName,
-                isLocal: true
-            )
+        if urls.count == 1, let url = urls.first {
+            guard let info = FileMetadataHelper.inspectSingleFile(at: url) else { return }
+            if info.isImage, let data = try? Data(contentsOf: url), !data.isEmpty {
+                recordImage(
+                    data: data,
+                    mime: info.mime,
+                    filename: info.filename,
+                    source: localSourceName,
+                    isLocal: true
+                )
+                return
+            }
+            recordFileReference(info: info, source: localSourceName, isLocal: true)
             return
         }
 
-        recordFileReference(info: info, source: localSourceName, isLocal: true)
+        // Multi-file Finder ⌘C: record as a local batch without auto-broadcasting.
+        let inspected = urls.prefix(20).compactMap { FileMetadataHelper.inspectSingleFile(at: $0) }
+        guard !inspected.isEmpty else { return }
+        let batchID = "local-\(UUID().uuidString.prefix(12).lowercased())"
+        let total = inspected.count
+        let ts = Date()
+        for (idx, info) in inspected.enumerated() {
+            recordFileReference(
+                info: info,
+                source: localSourceName,
+                isLocal: true,
+                timestamp: ts,
+                batchID: batchID,
+                batchIndex: idx,
+                batchTotal: total
+            )
+        }
     }
 
     func recordFileReference(
         info: FileMetadataHelper.InspectedFile,
         source: String? = nil,
         isLocal: Bool = true,
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil
     ) {
         let resolvedSource = source ?? localSourceName
         let path = info.url.path
@@ -123,6 +146,9 @@ extension ClipboardHistoryStore {
             filename: info.filename,
             byteSize: info.byteSize,
             lanOnly: info.byteSize > FileMetadataHelper.maxInlineMediaBytes,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             imagePath: path,
             source: resolvedSource,
             isLocal: isLocal,

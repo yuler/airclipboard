@@ -36,6 +36,9 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     let blobID: String?
     let lanOnly: Bool
     let directURLs: [String]?
+    let batchID: String?
+    let batchIndex: Int?
+    let batchTotal: Int?
     let imagePath: String?
     let contentHash: String?
     let source: String
@@ -58,6 +61,9 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         blobID: String? = nil,
         lanOnly: Bool = false,
         directURLs: [String]? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         imagePath: String? = nil,
         contentHash: String? = nil,
         source: String,
@@ -79,6 +85,9 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.blobID = blobID
         self.lanOnly = lanOnly
         self.directURLs = directURLs
+        self.batchID = batchID
+        self.batchIndex = batchIndex
+        self.batchTotal = batchTotal
         self.imagePath = imagePath
         self.contentHash = contentHash ?? (kind == .text && !text.isEmpty ? Self.sha256Hex(Data(text.utf8)) : nil)
         self.source = source
@@ -89,7 +98,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, remoteID, kind, text, mime, filename, byteSize, width, height
-        case duration, thumbnailBase64, blobID, lanOnly, directURLs
+        case duration, thumbnailBase64, blobID, lanOnly, directURLs, batchID, batchIndex, batchTotal
         case imagePath, contentHash, source, isLocal, origin, timestamp
     }
 
@@ -111,6 +120,9 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.blobID = try c.decodeIfPresent(String.self, forKey: .blobID)
         self.lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly) ?? false
         self.directURLs = try c.decodeIfPresent([String].self, forKey: .directURLs)
+        self.batchID = try c.decodeIfPresent(String.self, forKey: .batchID)
+        self.batchIndex = try c.decodeIfPresent(Int.self, forKey: .batchIndex)
+        self.batchTotal = try c.decodeIfPresent(Int.self, forKey: .batchTotal)
         self.imagePath = try c.decodeIfPresent(String.self, forKey: .imagePath)
         self.contentHash = try c.decodeIfPresent(String.self, forKey: .contentHash)
             ?? (decodedKind == .text && !decodedText.isEmpty ? Self.sha256Hex(Data(decodedText.utf8)) : nil)

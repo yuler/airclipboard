@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -137,11 +136,19 @@ func main() {
 	root.AddCommand(pairCmd)
 
 	// push
-	var pushFile string
+	var pushFiles []string
+	var pushFilesMode bool
 	pushCmd := &cobra.Command{
-		Use:   "push [text]",
-		Short: "Encrypt and push text (arg, stdin, clipboard) or a file (--file)",
+		Use:   "push [text | --files file1 file2...]",
+		Short: "Encrypt and push text (arg, stdin, clipboard) or one/more files (-f/--file, --files)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			filePaths := append([]string(nil), pushFiles...)
+			if pushFilesMode {
+				filePaths = append(filePaths, args...)
+			}
+			if len(filePaths) > 0 {
+				return runPushFiles(context.Background(), resolveConfig, resolveSocket, filePaths)
+			}
 			p, err := resolveConfig()
 			if err != nil {
 				return err
@@ -155,66 +162,40 @@ func main() {
 				return err
 			}
 			var env crypto.WireEnvelope
-			if pushFile != "" {
-				info, err := os.Stat(pushFile)
+			var text string
+			if len(args) > 0 {
+				text = strings.Join(args, " ")
+			} else if stat, _ := os.Stdin.Stat(); stat != nil && (stat.Mode()&os.ModeCharDevice) == 0 {
+				b, err := io.ReadAll(io.LimitReader(os.Stdin, crypto.MaxTextBytes+1))
 				if err != nil {
 					return err
 				}
-				if info.IsDir() {
-					return errors.New("cannot push a directory")
-				}
-				if info.Size() > crypto.MaxMediaBytes {
-					return fmt.Errorf("file exceeds %d bytes limit", crypto.MaxMediaBytes)
-				}
-				data, err := os.ReadFile(pushFile)
-				if err != nil {
-					return err
-				}
-				mime := http.DetectContentType(data)
-				kind := crypto.KindFile
-				if strings.HasPrefix(mime, "image/") {
-					kind = crypto.KindImage
-				}
-				env, err = crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, kind, mime, filepath.Base(pushFile), data, 0, 0)
-				if err != nil {
-					return err
-				}
+				text = string(b)
 			} else {
-				var text string
-				if len(args) > 0 {
-					text = strings.Join(args, " ")
-				} else if stat, _ := os.Stdin.Stat(); stat != nil && (stat.Mode()&os.ModeCharDevice) == 0 {
-					b, err := io.ReadAll(io.LimitReader(os.Stdin, crypto.MaxTextBytes+1))
-					if err != nil {
-						return err
-					}
-					text = string(b)
-				} else {
-					clip := clipboard.NewSystemProvider()
-					text, err = clip.Read()
-					if err != nil {
-						return err
-					}
-					if text == "" {
-						if imgClip, ok := clip.(clipboard.ImageProvider); ok {
-							if raw, mime, imgErr := imgClip.ReadImage(); imgErr == nil && len(raw) > 0 {
-								prepared, outMime, w, h, prepErr := daemon.PrepareImageForSend(raw, mime)
-								if prepErr != nil {
-									return prepErr
-								}
-								env, err = crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, crypto.KindImage, outMime, "", prepared, w, h)
-								if err != nil {
-									return err
-								}
+				clip := clipboard.NewSystemProvider()
+				text, err = clip.Read()
+				if err != nil {
+					return err
+				}
+				if text == "" {
+					if imgClip, ok := clip.(clipboard.ImageProvider); ok {
+						if raw, mime, imgErr := imgClip.ReadImage(); imgErr == nil && len(raw) > 0 {
+							prepared, outMime, w, h, prepErr := daemon.PrepareImageForSend(raw, mime)
+							if prepErr != nil {
+								return prepErr
+							}
+							env, err = crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, crypto.KindImage, outMime, "", prepared, w, h)
+							if err != nil {
+								return err
 							}
 						}
 					}
 				}
-				if env.ID == "" {
-					env, err = crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
-					if err != nil {
-						return err
-					}
+			}
+			if env.ID == "" {
+				env, err = crypto.EncryptEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, text)
+				if err != nil {
+					return err
 				}
 			}
 			client := transport.NewClient(cfg.RelayURL, cfg.RelayToken, cfg.DirectEndpoints)
@@ -226,15 +207,22 @@ func main() {
 			return nil
 		},
 	}
-	pushCmd.Flags().StringVar(&pushFile, "file", "", "encrypt and push an image or file (up to 4 MiB)")
+	pushCmd.Flags().StringArrayVarP(&pushFiles, "file", "f", nil, "encrypt and push an image or file (repeatable; up to 20 files, 4–100 MiB LAN-only via daemon)")
+	pushCmd.Flags().BoolVar(&pushFilesMode, "files", false, "treat positional arguments as file paths for batch push (supports shell globs)")
 	root.AddCommand(pushCmd)
 
 	// pull
-	var pullBurn, pullWrite bool
+	var pullBurn, pullWrite, pullLatestOnly bool
+	var pullOutDir string
 	pullCmd := &cobra.Command{
 		Use:   "pull",
-		Short: "Pull and decrypt latest clipboard payload (Direct -> Relay)",
+		Short: "Pull and decrypt latest clipboard payload or batch (Direct -> Relay)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !pullLatestOnly && !pullBurn {
+				if handled, err := tryPullBatchFromDaemon(context.Background(), resolveSocket, pullOutDir); handled {
+					return err
+				}
+			}
 			p, err := resolveConfig()
 			if err != nil {
 				return err
@@ -288,6 +276,8 @@ func main() {
 	}
 	pullCmd.Flags().BoolVar(&pullBurn, "burn", false, "delete ciphertext on relay after reading")
 	pullCmd.Flags().BoolVar(&pullWrite, "clipboard", false, "also write pulled text to system clipboard")
+	pullCmd.Flags().StringVarP(&pullOutDir, "out", "o", "", "output directory when pulling a batch of files (default current directory)")
+	pullCmd.Flags().BoolVar(&pullLatestOnly, "latest", false, "pull only the single latest item even when it belongs to a batch")
 	root.AddCommand(pullCmd)
 
 	// guest

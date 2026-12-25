@@ -143,6 +143,66 @@ func (c *SocketClient) Push(ctx context.Context, text string) (*transport.PushRe
 	return &res, nil
 }
 
+func (c *SocketClient) PushBatch(ctx context.Context, paths []string) (*BatchPushResult, error) {
+	var res BatchPushResult
+	longClient := &http.Client{
+		Timeout:   5 * time.Minute,
+		Transport: c.httpClient.Transport,
+	}
+	raw, err := json.Marshal(map[string]any{"paths": paths})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://daemon/push-batch", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := longClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("daemon returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *SocketClient) SaveBatch(ctx context.Context, batchID, dir string) (*BatchSaveResult, error) {
+	var res BatchSaveResult
+	longClient := &http.Client{
+		Timeout:   5 * time.Minute,
+		Transport: c.httpClient.Transport,
+	}
+	raw, err := json.Marshal(map[string]string{"dir": dir})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://daemon/recent/batch/"+batchID+"/save", bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := longClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("daemon returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *SocketClient) Pause(ctx context.Context) (*Status, error) {
 	var st Status
 	if err := c.doJSON(ctx, http.MethodPost, "/pause", nil, &st); err != nil {

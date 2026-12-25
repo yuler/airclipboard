@@ -169,6 +169,15 @@ struct DaemonClient: Sendable {
         let esc = channelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? channelId
         _ = try call("DELETE", "/guest/\(esc)")
     }
+    func pushBatch(paths: [String]) throws -> BatchPushResponse {
+        try decode(BatchPushResponse.self, call("POST", "/push-batch", json: ["paths": paths]))
+    }
+    func saveBatch(batchId: String, dir: String? = nil) throws -> BatchSaveResponse {
+        let esc = batchId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? batchId
+        var payload: [String: Any] = [:]
+        if let dir, !dir.isEmpty { payload["dir"] = dir }
+        return try decode(BatchSaveResponse.self, call("POST", "/recent/batch/\(esc)/save", json: payload))
+    }
 
     /// Streams `/events` forever, reconnecting with backoff; cancel the consuming task to stop.
     func events() -> AsyncStream<DaemonEvent> {

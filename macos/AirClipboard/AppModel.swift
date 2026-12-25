@@ -189,13 +189,25 @@ final class AppModel: ObservableObject {
         if let g = result.2 { guests = g }
     }
 
+    private var notifiedBatchIDs: Set<String> = []
+
     func handle(_ ev: DaemonEvent) async {
         if let warning = SkipWarning.from(ev) {
             latestSkipWarning = warning
             return
         }
         if ev.type == "clipboard_received" || ev.type == "guest_received" {
-            Notifier.notifyReceived(sender: ev.sender ?? "", route: ev.route ?? "")
+            if let bid = ev.batchId, !bid.isEmpty {
+                if notifiedBatchIDs.insert(bid).inserted {
+                    let total = ev.batchTotal ?? 1
+                    let senderLabel = (ev.sender ?? "").isEmpty
+                        ? "\(total) items"
+                        : "\(ev.sender!) (\(total) items)"
+                    Notifier.notifyReceived(sender: senderLabel, route: ev.route ?? "")
+                }
+            } else {
+                Notifier.notifyReceived(sender: ev.sender ?? "", route: ev.route ?? "")
+            }
         } else if ev.type == "peer_connected" {
             Notifier.notifyPeerConnected(sender: ev.sender ?? "", route: ev.route ?? "direct")
         }

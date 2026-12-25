@@ -5,8 +5,10 @@ package clipboard
 import (
 	"bytes"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -182,4 +184,82 @@ func (s *systemProvider) WriteImage(data []byte, mime string) error {
 		return cmd.Run()
 	}
 	return errors.New("no image clipboard tool found (install wl-clipboard or xclip)")
+}
+
+func parseURIList(raw string) []string {
+	var paths []string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		u, err := url.Parse(line)
+		if err != nil || u.Scheme != "file" {
+			continue
+		}
+		if p := u.Path; p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+func formatURIList(paths []string) string {
+	var b strings.Builder
+	for _, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			abs = p
+		}
+		u := url.URL{Scheme: "file", Path: abs}
+		b.WriteString(u.String())
+		b.WriteString("\r\n")
+	}
+	return b.String()
+}
+
+func (s *systemProvider) ReadFileURLs() ([]string, error) {
+	if path, err := exec.LookPath("wl-paste"); err == nil && waylandUsable() {
+		typesOut, err := wlPasteTypes(path)
+		if err == nil && matchPreferredMime(typesOut, []string{"text/uri-list"}) != "" {
+			out, err := exec.Command(path, "--type", "text/uri-list").Output()
+			if err == nil {
+				if paths := parseURIList(string(out)); len(paths) > 0 {
+					return paths, nil
+				}
+			}
+		}
+		return nil, errors.New("no file URLs in clipboard")
+	}
+	if path, err := exec.LookPath("xclip"); err == nil {
+		if targets, err := exec.Command(path, "-selection", "clipboard", "-t", "TARGETS", "-o").Output(); err == nil {
+			if matchPreferredMime(string(targets), []string{"text/uri-list"}) != "" {
+				out, err := exec.Command(path, "-selection", "clipboard", "-t", "text/uri-list", "-o").Output()
+				if err == nil {
+					if paths := parseURIList(string(out)); len(paths) > 0 {
+						return paths, nil
+					}
+				}
+			}
+		}
+	}
+	return nil, errors.New("no file URLs in clipboard")
+}
+
+func (s *systemProvider) WriteFileURLs(paths []string) error {
+	if len(paths) == 0 {
+		return errors.New("no file paths to write")
+	}
+	payload := formatURIList(paths)
+	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
+		cmd := exec.Command(path, "--type", "text/uri-list")
+		cmd.Stdin = strings.NewReader(payload)
+		return cmd.Run()
+	}
+	if path, err := exec.LookPath("xclip"); err == nil {
+		cmd := exec.Command(path, "-selection", "clipboard", "-t", "text/uri-list", "-i")
+		cmd.Stdin = strings.NewReader(payload)
+		return cmd.Run()
+	}
+	return errors.New("no file URL clipboard tool found (install wl-clipboard or xclip)")
 }

@@ -86,6 +86,46 @@ function isFileItem(item) {
   return !!item && String(item.kind || "") === "file"
 }
 
+function isBatchEntry(item) {
+  return !!item && item._is_batch === true && Array.isArray(item._items)
+}
+
+function groupRecentWithBatches(items) {
+  if (!Array.isArray(items)) return []
+  var out = []
+  var batchMap = {}
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i]
+    if (!it) continue
+    var bid = String(it.batch_id || "")
+    if (bid) {
+      if (batchMap[bid] !== undefined) {
+        var entry = out[batchMap[bid]]
+        entry._items.push(it)
+        entry.byte_size = (entry.byte_size || 0) + Number(it.byte_size || 0)
+      } else {
+        batchMap[bid] = out.length
+        out.push({
+          _is_batch: true,
+          _items: [it],
+          id: "batch-" + bid,
+          batch_id: bid,
+          batch_total: Number(it.batch_total || 1),
+          kind: "batch",
+          direction: it.direction || "received",
+          sender: it.sender || "",
+          route: it.route || "",
+          ts: it.ts || 0,
+          byte_size: Number(it.byte_size || 0)
+        })
+      }
+    } else {
+      out.push(it)
+    }
+  }
+  return out
+}
+
 function itemImageUrl(item) {
   if (!isImageItem(item)) return ""
   var p = String(item.saved_path || "")
@@ -104,7 +144,7 @@ function itemDimensionsLabel(item) {
 
 function itemSizeLabel(item) {
   if (!item) return "0 B"
-  if (isImageItem(item) || isFileItem(item)) {
+  if (isBatchEntry(item) || isImageItem(item) || isFileItem(item)) {
     return formatByteCount(item.byte_size || 0)
   }
   return formatBytes(item.text || "")
@@ -112,6 +152,14 @@ function itemSizeLabel(item) {
 
 function itemSummaryLabel(item, maxLen, strings) {
   if (!item) return ""
+  if (isBatchEntry(item)) {
+    var count = item._items.length
+    var total = Number(item.batch_total || count)
+    var countText = count < total ? (count + "/" + total) : String(count)
+    var label = "📦 " + countText + " files"
+    if (Number(item.byte_size || 0) > 0) label += " · " + formatByteCount(item.byte_size)
+    return truncateText(label, maxLen || 90)
+  }
   if (isImageItem(item)) {
     var parts = []
     var name = String(item.filename || "").trim()

@@ -2,7 +2,7 @@ use std::env;
 use std::time::Duration;
 
 pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 MiB
-pub const DEFAULT_MAX_CHANNEL_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
+pub const DEFAULT_MAX_CHANNEL_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
 
 #[derive(Debug, Clone)]
 pub struct RelayConfig {

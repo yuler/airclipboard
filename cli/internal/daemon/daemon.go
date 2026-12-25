@@ -78,12 +78,15 @@ type Status struct {
 }
 
 type Event struct {
-	Type   string `json:"type"`
-	Sender string `json:"sender,omitempty"`
-	Route  string `json:"route,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	Size   int    `json:"size,omitempty"`
-	TS     int64  `json:"ts"`
+	Type       string `json:"type"`
+	Sender     string `json:"sender,omitempty"`
+	Route      string `json:"route,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Size       int    `json:"size,omitempty"`
+	BatchID    string `json:"batch_id,omitempty"`
+	BatchIndex int    `json:"batch_index,omitempty"`
+	BatchTotal int    `json:"batch_total,omitempty"`
+	TS         int64  `json:"ts"`
 }
 
 type Daemon struct {
@@ -389,7 +392,7 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		return nil
 	}
 	kind := payload.EffectiveKind()
-	autoWrite := cfg.ShouldAutoWriteClipboard()
+	autoWrite := cfg.ShouldAutoWriteClipboard() && payload.BatchID == ""
 
 	if kind == crypto.KindImage || kind == crypto.KindFile {
 		itemTS := payload.TS
@@ -423,18 +426,21 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 			envCopy := env
 			d.latestEnvelope = &envCopy
 			d.recordRecentLocked(RecentPayload{
-				ID:        env.ID,
-				Kind:      kind,
-				Mime:      payload.Mime,
-				Filename:  payload.Filename,
-				ByteSize:  byteSize,
-				Width:     width,
-				Height:    height,
-				SavedPath: savedPath,
-				Sender:    payload.Sender,
-				Direction: "received",
-				Route:     route,
-				TS:        itemTS,
+				ID:         env.ID,
+				Kind:       kind,
+				Mime:       payload.Mime,
+				Filename:   payload.Filename,
+				ByteSize:   byteSize,
+				Width:      width,
+				Height:     height,
+				BatchID:    payload.BatchID,
+				BatchIndex: payload.BatchIndex,
+				BatchTotal: payload.BatchTotal,
+				SavedPath:  savedPath,
+				Sender:     payload.Sender,
+				Direction:  "received",
+				Route:      route,
+				TS:         itemTS,
 			}, &envCopy)
 			d.mu.Unlock()
 		}
@@ -445,7 +451,14 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 		if route == "guest" {
 			evType = "guest_received"
 		}
-		d.emit(Event{Type: evType, Sender: payload.Sender, Route: route})
+		d.emit(Event{
+			Type:       evType,
+			Sender:     payload.Sender,
+			Route:      route,
+			BatchID:    payload.BatchID,
+			BatchIndex: payload.BatchIndex,
+			BatchTotal: payload.BatchTotal,
+		})
 		return nil
 	}
 

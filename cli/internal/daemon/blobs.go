@@ -31,6 +31,7 @@ type FilePushMeta struct {
 	Height          int
 	Duration        float64
 	ThumbnailBase64 string
+	Batch           crypto.BatchMeta
 }
 
 func verifyChannelHeader(got, expected string) bool {
@@ -453,9 +454,9 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 					height = imgCfg.Height
 				}
 			}
-			return d.PushImage(ctx, data, mime, filename, width, height)
+			return d.PushImageWithBatch(ctx, data, mime, filename, width, height, meta.Batch)
 		}
-		return d.PushMedia(ctx, crypto.KindFile, mime, filename, data, meta.Width, meta.Height)
+		return d.PushMediaWithBatch(ctx, crypto.KindFile, mime, filename, data, meta.Width, meta.Height, meta.Batch)
 	}
 
 	// 4 MiB < size <= 100 MiB: LAN Direct metadata-only broadcast (zero copy).
@@ -485,6 +486,9 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		BlobID:     blobID,
 		LANOnly:    true,
 		DirectURLs: directURLs,
+		BatchID:    meta.Batch.ID,
+		BatchIndex: meta.Batch.Index,
+		BatchTotal: meta.Batch.Total,
 		Sender:     cfg.DeviceName,
 		TS:         nowUnix,
 	}
@@ -534,6 +538,9 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		BlobID:     blobID,
 		LANOnly:    true,
 		DirectURLs: directURLs,
+		BatchID:    meta.Batch.ID,
+		BatchIndex: meta.Batch.Index,
+		BatchTotal: meta.Batch.Total,
 		SavedPath:  path,
 		Sender:     cfg.DeviceName,
 		Direction:  "sent",
@@ -542,7 +549,14 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 	}, &envForHist)
 	d.mu.Unlock()
 	d.wsHub.BroadcastEnvelope(env)
-	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
+	d.emit(Event{
+		Type:       "clipboard_sent",
+		Sender:     cfg.DeviceName,
+		Route:      res.Route,
+		BatchID:    meta.Batch.ID,
+		BatchIndex: meta.Batch.Index,
+		BatchTotal: meta.Batch.Total,
+	})
 	return res, nil
 }
 
@@ -564,6 +578,9 @@ func (d *Daemon) recentFromLANBlobLocked(envID string, payload crypto.PlaintextP
 		BlobID:     payload.BlobID,
 		LANOnly:    true,
 		DirectURLs: payload.DirectURLs,
+		BatchID:    payload.BatchID,
+		BatchIndex: payload.BatchIndex,
+		BatchTotal: payload.BatchTotal,
 		SavedPath:  savedPath,
 		Sender:     payload.Sender,
 		Direction:  "received",

@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+
+	"github.com/yuler/airclipboard/cli/internal/crypto"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -113,11 +115,15 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 			Height          int     `json:"height"`
 			Duration        float64 `json:"duration"`
 			ThumbnailBase64 string  `json:"thumbnail_base64"`
+			BatchID         string  `json:"batch_id"`
+			BatchIndex      int     `json:"batch_index"`
+			BatchTotal      int     `json:"batch_total"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 			http.Error(w, "invalid json", http.StatusBadRequest)
 			return
 		}
+		batch := crypto.BatchMeta{ID: body.BatchID, Index: body.BatchIndex, Total: body.BatchTotal}
 		var (
 			res any
 			err error
@@ -131,6 +137,7 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 				Height:          body.Height,
 				Duration:        body.Duration,
 				ThumbnailBase64: body.ThumbnailBase64,
+				Batch:           batch,
 			})
 		case body.ImagePath != "" || body.ImageBase64 != "":
 			var raw []byte
@@ -152,12 +159,27 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 				http.Error(w, prepErr.Error(), http.StatusBadRequest)
 				return
 			}
-			res, err = d.PushImage(r.Context(), prepared, outMime, body.Filename, width, height)
+			res, err = d.PushImageWithBatch(r.Context(), prepared, outMime, body.Filename, width, height, batch)
 		case body.Text != "":
 			res, err = d.PushText(r.Context(), body.Text)
 		default:
 			res, err = d.PushClipboard(r.Context())
 		}
+		if err != nil {
+			writeErr(w, err, http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, res)
+	})
+	mux.HandleFunc("POST /push-batch", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Paths []string `json:"paths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		res, err := d.PushBatch(r.Context(), body.Paths)
 		if err != nil {
 			writeErr(w, err, http.StatusBadGateway)
 			return
@@ -293,6 +315,31 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "id": id})
+	})
+	mux.HandleFunc("POST /recent/batch/{batch_id}/save", func(w http.ResponseWriter, r *http.Request) {
+		batchID := r.PathValue("batch_id")
+		var body struct {
+			Dir string `json:"dir"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid json", http.StatusBadRequest)
+			return
+		}
+		res, err := d.SaveBatch(r.Context(), batchID, body.Dir)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, res)
+	})
+	mux.HandleFunc("POST /recent/batch/{batch_id}/write", func(w http.ResponseWriter, r *http.Request) {
+		batchID := r.PathValue("batch_id")
+		paths, err := d.WriteBatchToClipboard(batchID)
+		if err != nil {
+			writeErr(w, err, http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "batch_id": batchID, "paths": paths})
 	})
 	mux.HandleFunc("POST /recent/{id}/rebroadcast", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

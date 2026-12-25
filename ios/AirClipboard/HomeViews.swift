@@ -8,6 +8,8 @@ struct HomeView: View {
     @State private var filter = HistoryFilter.all
     @State private var scanning = false
     @State private var pendingBroadcast: PendingBroadcast?
+    @State private var pendingBatch: PendingBatchBroadcast?
+    @State private var activeBatchID: String?
     @State private var showingShortcutsGuide = false
     @State private var showingAllowPaste = false
     @State private var isSelecting = false
@@ -35,6 +37,7 @@ struct HomeView: View {
                         Section {
                             LiveBroadcastCardView(
                                 pendingBroadcast: $pendingBroadcast,
+                                pendingBatch: $pendingBatch,
                                 showingAllowPaste: $showingAllowPaste
                             )
                             .listRowInsets(EdgeInsets())
@@ -46,7 +49,8 @@ struct HomeView: View {
                         query: query,
                         isSelecting: $isSelecting,
                         selectedIDs: $selectedIDs,
-                        detailItemID: $detailItemID
+                        detailItemID: $detailItemID,
+                        activeBatchID: $activeBatchID
                     )
                 }
                 .listSectionSpacing(12)
@@ -132,6 +136,28 @@ struct HomeView: View {
                 ScannerSheet { raw in
                     scanning = false
                     model.submitPairing(raw)
+                }
+            }
+            .sheet(item: $pendingBatch) { _ in
+                BatchBroadcastConfirmSheet(
+                    draft: $pendingBatch,
+                    targetName: pairing.displayName,
+                    isBusy: model.busy || model.largeUpload != nil || model.batchUpload != nil,
+                    onConfirm: { batch in
+                        pendingBatch = nil
+                        model.pushBatch(batch)
+                    },
+                    onCancel: {
+                        pendingBatch?.cleanupAllTempFiles()
+                        pendingBatch = nil
+                    }
+                )
+            }
+            .sheet(isPresented: Binding(get: { activeBatchID != nil }, set: { if !$0 { activeBatchID = nil } })) {
+                if let bid = activeBatchID {
+                    BatchHistoryDetailSheet(batchID: bid) { itemID in
+                        detailItemID = itemID
+                    }
                 }
             }
             .sheet(item: $pendingBroadcast) { draft in

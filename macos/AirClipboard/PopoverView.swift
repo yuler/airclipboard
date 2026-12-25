@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PopoverView: View {
     @ObservedObject var model: AppModel
@@ -63,6 +64,25 @@ struct PopoverView: View {
         }
         .padding(14)
         .frame(width: 368)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard model.attachment == .attached, model.status?.paired == true else { return false }
+            Task { @MainActor in
+                var urls: [URL] = []
+                for p in providers {
+                    if let data = await withCheckedContinuation({ cont in
+                        p.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                            cont.resume(returning: data)
+                        }
+                    }), let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL {
+                        urls.append(url)
+                    }
+                }
+                if !urls.isEmpty {
+                    await model.broadcastDroppedFiles(urls)
+                }
+            }
+            return true
+        }
         .onDisappear {
             copiedResetTask?.cancel()
             copiedItemId = nil

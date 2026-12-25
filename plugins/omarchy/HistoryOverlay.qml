@@ -86,7 +86,7 @@ OverlayWindow {
       }
       out.push(item)
     }
-    return out
+    return Helpers.groupRecentWithBatches(out)
   }
 
   readonly property var currentItem: (selectedIndex >= 0 && selectedIndex < filteredItems.length)
@@ -123,9 +123,19 @@ OverlayWindow {
 
   function copySelectedAndClose() {
     if (!currentItem || !daemon) return
-    if (currentItem.id) daemon.writeRecent(currentItem.id)
-    else if (currentItem.text) daemon.copyText(currentItem.text)
+    if (Helpers.isBatchEntry(currentItem)) {
+      daemon.writeBatchToClipboard(currentItem.batch_id)
+    } else if (currentItem.id) {
+      daemon.writeRecent(currentItem.id)
+    } else if (currentItem.text) {
+      daemon.copyText(currentItem.text)
+    }
     root.close()
+  }
+
+  function saveSelectedBatch() {
+    if (!currentItem || !daemon || !Helpers.isBatchEntry(currentItem)) return
+    daemon.saveBatch(currentItem.batch_id, "")
   }
 
   function rebroadcastSelected() {

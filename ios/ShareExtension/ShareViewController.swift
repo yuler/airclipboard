@@ -36,32 +36,72 @@ final class ShareViewController: UIViewController {
 
     private func run(_ items: [NSExtensionItem]) async {
         do {
-            guard let payload = try await Self.firstPayload(items) else {
+            let extracted = await Self.extractPayloads(items, limit: ClipClient.maxBatchItems)
+            let payloads = extracted.payloads
+            guard !payloads.isEmpty else {
+                if let firstErr = extracted.firstError {
+                    throw firstErr
+                }
                 state.phase = .failed(String(localized: "Only text, links, images, and files can be pushed."))
                 return
             }
-            let message: String
-            switch payload {
-            case .text(let text):
-                message = try await AirClipboardService.push(text, source: .shared)
-            case .image(let data, let mime, let filename, let width, let height):
-                message = try await AirClipboardService.pushImage(
-                    data,
-                    mime: mime,
-                    filename: filename,
-                    width: width,
-                    height: height,
-                    source: .shared
-                )
-            case .file(let data, let mime, let filename):
-                message = try await AirClipboardService.pushFile(
-                    data,
-                    mime: mime,
-                    filename: filename,
-                    source: .shared
-                )
+
+            let isBatch = payloads.count > 1
+            let batchID = isBatch ? UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased() : nil
+            let total = payloads.count
+            var sentCount = 0
+            var lastMessage = ""
+            var skippedCount = extracted.skippedCount
+
+            for (idx, payload) in payloads.enumerated() {
+                if isBatch {
+                    state.progressText = String(localized: "Pushing \(idx + 1) / \(total)…")
+                }
+                do {
+                    switch payload {
+                    case .text(let text):
+                        lastMessage = try await AirClipboardService.push(text, source: .shared)
+                    case .image(let data, let mime, let filename, let width, let height):
+                        lastMessage = try await AirClipboardService.pushImage(
+                            data,
+                            mime: mime,
+                            filename: filename,
+                            width: width,
+                            height: height,
+                            batchID: batchID,
+                            batchIndex: isBatch ? idx : nil,
+                            batchTotal: isBatch ? total : nil,
+                            source: .shared
+                        )
+                    case .file(let data, let mime, let filename):
+                        lastMessage = try await AirClipboardService.pushFile(
+                            data,
+                            mime: mime,
+                            filename: filename,
+                            batchID: batchID,
+                            batchIndex: isBatch ? idx : nil,
+                            batchTotal: isBatch ? total : nil,
+                            source: .shared
+                        )
+                    }
+                    sentCount += 1
+                } catch {
+                    if !isBatch { throw error }
+                    skippedCount += 1
+                }
             }
-            state.phase = .done(message)
+
+            let finalMessage: String
+            if isBatch {
+                if skippedCount > 0 {
+                    finalMessage = String(localized: "Sent \(sentCount) items · \(skippedCount) skipped")
+                } else {
+                    finalMessage = String(localized: "Sent \(sentCount) items")
+                }
+            } else {
+                finalMessage = lastMessage
+            }
+            state.phase = .done(finalMessage)
             try? await Task.sleep(for: .milliseconds(900))
             finish()
         } catch {
@@ -73,63 +113,96 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil)
     }
 
-    /// Extracts the first web URL, image, plain-text, or file payload from shared items.
-    static func firstPayload(_ items: [NSExtensionItem]) async throws -> SharedPayload? {
+    struct ExtractedBatch: Sendable {
+        var payloads: [SharedPayload]
+        var skippedCount: Int
+        var firstError: Error?
+    }
+
+    /// Extracts up to `limit` shared payloads (images, files, web URLs, or text) from the Share Sheet.
+    static func extractPayloads(_ items: [NSExtensionItem], limit: Int = ClipClient.maxBatchItems) async -> ExtractedBatch {
         let providers = items.flatMap { $0.attachments ?? [] }
+        var payloads: [SharedPayload] = []
+        var skipped = 0
+        var firstError: Error?
+
         for p in providers {
+            if payloads.count >= limit {
+                skipped += 1
+                continue
+            }
             if p.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 if let url = await load(URL.self, from: p), !url.isFileURL {
-                    return .text(url.absoluteString)
+                    payloads.append(.text(url.absoluteString))
+                    continue
                 }
                 if let extracted = await loadURLString(from: p) {
-                    return .text(extracted)
+                    payloads.append(.text(extracted))
+                    continue
                 }
             }
             if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 switch await loadImage(from: p) {
                 case .image(let data, let mime, let filename, let width, let height):
-                    return .image(data: data, mime: mime, filename: filename, width: width, height: height)
+                    payloads.append(.image(data: data, mime: mime, filename: filename, width: width, height: height))
+                    continue
                 case .file(let data, let mime, let filename):
-                    return .file(data: data, mime: mime, filename: filename)
+                    payloads.append(.file(data: data, mime: mime, filename: filename))
+                    continue
                 case .tooLarge(let bytes):
-                    throw ClipError.tooLarge(bytes: bytes)
+                    skipped += 1
+                    firstError = firstError ?? ClipError.tooLarge(bytes: bytes)
+                    continue
                 case .unsupported:
                     break
                 }
             }
             if !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                var matchedText = false
                 for typeID in [UTType.plainText.identifier, UTType.utf8PlainText.identifier, UTType.text.identifier] {
                     guard p.hasItemConformingToTypeIdentifier(typeID) else { continue }
                     if let text = await load(String.self, from: p), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return .text(text)
+                        payloads.append(.text(text))
+                        matchedText = true
+                        break
                     }
                     if let extracted = await loadTextString(typeIdentifier: typeID, from: p),
                        !extracted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return .text(extracted)
+                        payloads.append(.text(extracted))
+                        matchedText = true
+                        break
                     }
                 }
+                if matchedText { continue }
             }
             if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 switch await loadFile(from: p) {
                 case .image(let data, let mime, let filename, let width, let height):
-                    return .image(data: data, mime: mime, filename: filename, width: width, height: height)
+                    payloads.append(.image(data: data, mime: mime, filename: filename, width: width, height: height))
+                    continue
                 case .file(let data, let mime, let filename):
-                    return .file(data: data, mime: mime, filename: filename)
+                    payloads.append(.file(data: data, mime: mime, filename: filename))
+                    continue
                 case .tooLarge(let bytes):
-                    throw ClipError.tooLarge(bytes: bytes)
+                    skipped += 1
+                    firstError = firstError ?? ClipError.tooLarge(bytes: bytes)
+                    continue
                 case .unsupported:
+                    skipped += 1
+                }
+            }
+        }
+        if payloads.isEmpty {
+            for item in items {
+                if let text = item.attributedContentText?.string,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    payloads.append(.text(text))
                     break
                 }
             }
         }
-        for item in items {
-            if let text = item.attributedContentText?.string,
-               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return .text(text)
-            }
-        }
-        return nil
+        return ExtractedBatch(payloads: payloads, skippedCount: skipped, firstError: firstError)
     }
 
     private static func load<T: Transferable & Sendable>(_ type: T.Type, from provider: NSItemProvider) async -> T? {
@@ -298,6 +371,7 @@ final class ShareState {
     }
 
     var phase: Phase = .sending
+    var progressText: String = String(localized: "Pushing…")
 }
 
 struct ShareStatusView: View {
@@ -310,7 +384,7 @@ struct ShareStatusView: View {
             case .sending:
                 ProgressView()
                     .controlSize(.large)
-                Text("Pushing…")
+                Text(state.progressText)
             case .done(let message):
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 44))

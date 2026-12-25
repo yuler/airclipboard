@@ -20,6 +20,7 @@ const (
 	MaxTextBytes      = 65536
 	MaxMediaBytes     = 4 * 1024 * 1024   // 4 MiB decoded media payload
 	MaxLANBlobBytes   = 100 * 1024 * 1024 // 100 MiB LAN direct blob
+	MaxBatchItems     = 20                // max files/photos per batch push
 	MaxThumbnailBytes = 32 * 1024         // 32 KiB decoded JPEG thumbnail
 	BlobChunkSize     = 1024 * 1024       // 1 MiB plaintext chunk size
 	MaxEnvelopeBytes  = 8 * 1024 * 1024   // 8 MiB HTTP/WS wire envelope
@@ -55,6 +56,9 @@ type PlaintextPayload struct {
 	BlobID     string   `json:"blob_id,omitempty"`
 	LANOnly    bool     `json:"lan_only,omitempty"`
 	DirectURLs []string `json:"direct_urls,omitempty"`
+	BatchID    string   `json:"batch_id,omitempty"`
+	BatchIndex int      `json:"batch_index,omitempty"`
+	BatchTotal int      `json:"batch_total,omitempty"`
 	TargetID   string   `json:"target_id,omitempty"`
 	Sender     string   `json:"sender,omitempty"`
 	TS         int64    `json:"ts"`
@@ -201,7 +205,18 @@ func EncryptEnvelope(key []byte, channelID, senderID, senderName, text string) (
 	})
 }
 
+// BatchMeta attaches optional multi-item batch grouping fields to a payload.
+type BatchMeta struct {
+	ID    string
+	Index int
+	Total int
+}
+
 func EncryptMediaEnvelope(key []byte, channelID, senderID, senderName, kind, mime, filename string, data []byte, width, height int) (WireEnvelope, error) {
+	return EncryptMediaEnvelopeWithBatch(key, channelID, senderID, senderName, kind, mime, filename, data, width, height, BatchMeta{})
+}
+
+func EncryptMediaEnvelopeWithBatch(key []byte, channelID, senderID, senderName, kind, mime, filename string, data []byte, width, height int, batch BatchMeta) (WireEnvelope, error) {
 	if len(data) == 0 {
 		return WireEnvelope{}, errors.New("media payload is empty")
 	}
@@ -211,7 +226,7 @@ func EncryptMediaEnvelope(key []byte, channelID, senderID, senderName, kind, mim
 	if kind != KindImage && kind != KindFile {
 		return WireEnvelope{}, fmt.Errorf("unsupported media kind: %s", kind)
 	}
-	return EncryptPayload(key, channelID, senderID, PlaintextPayload{
+	p := PlaintextPayload{
 		Kind:     kind,
 		Mime:     mime,
 		Filename: filename,
@@ -220,7 +235,13 @@ func EncryptMediaEnvelope(key []byte, channelID, senderID, senderName, kind, mim
 		Height:   height,
 		Sender:   senderName,
 		TS:       time.Now().UTC().Unix(),
-	})
+	}
+	if batch.ID != "" {
+		p.BatchID = batch.ID
+		p.BatchIndex = batch.Index
+		p.BatchTotal = batch.Total
+	}
+	return EncryptPayload(key, channelID, senderID, p)
 }
 
 func EncryptControlEnvelope(key []byte, channelID, senderID, senderName, op, targetID string) (WireEnvelope, error) {
