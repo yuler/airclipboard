@@ -39,7 +39,7 @@ Or manage each piece independently:
 - CLI only: `mise run cli:link` / `mise run cli:prod`
 - Plugin only: `mise run omarchy:install` / `mise run omarchy:install:prod` / `mise run omarchy:reload` (pass `-- --restart` for a full shell restart) / `mise run omarchy:check`
 
-When running in dev mode, the bar icon displays a subtle accent dot (and `[DEV]` in its tooltip), and the panel displays a compact **DEV** status strip with the linked git `branch@commit`, dirty state, connected daemon version, and a quick **Reload** button.
+When running in dev mode, the bar icon tooltip includes `[DEV]`, and the panel and unified clipboard overlay show a compact bottom-right **DEV** badge with the linked git `branch@commit`, dirty state, and a quick **Reload** button. Production builds show a subtle version label there instead.
 
 ## Features
 

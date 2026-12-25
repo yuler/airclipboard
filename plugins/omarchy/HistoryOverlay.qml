@@ -259,8 +259,8 @@ OverlayWindow {
   }
 
   function copyGuestUrl() {
-    if (!root.guestSession || !root.guestSession.url) return
-    var url = String(root.guestSession.url)
+    if (!root.guestSession || !root.guestSession.guest_url) return
+    var url = String(root.guestSession.guest_url)
     if (daemon) daemon.copyText(url)
     else if (localStore) localStore.pasteItem({ kind: "text", text: url, localIndex: -1 }, true, null)
     root.guestUrlCopied = true

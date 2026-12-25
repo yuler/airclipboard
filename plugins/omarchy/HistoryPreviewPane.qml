@@ -174,7 +174,7 @@ Item {
           QRCodeView {
             visible: !root.guestLoading && root.guestSession !== null
             anchors.horizontalCenter: parent.horizontalCenter
-            value: root.guestSession ? String(root.guestSession.url || "") : ""
+            value: root.guestSession ? String(root.guestSession.guest_url || "") : ""
             qrSize: Style.space(164)
           }
 

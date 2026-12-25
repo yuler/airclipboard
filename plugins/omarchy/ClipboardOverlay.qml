@@ -16,6 +16,13 @@ Item {
 
   property bool opened: false
 
+  // Keep the built-in clipboard disabled while this clone is loaded, including
+  // after an upgrade that never re-enabled the plugin. Enabling omarchy.clipboard
+  // would restore it over AirClipboard's bar entry.
+  Component.onCompleted: {
+    Quickshell.execDetached(["omarchy-shell", "-q", "shell", "setPluginEnabled", "omarchy.clipboard", "false"])
+  }
+
   function open(payloadJson) {
     if (!localStore.takeoverEnabled) {
       if (nativeLoader.item && typeof nativeLoader.item.open === "function") {

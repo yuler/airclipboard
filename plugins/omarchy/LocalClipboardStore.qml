@@ -42,12 +42,11 @@ Item {
     root.takeoverEnabled = next
     Quickshell.execDetached(["mkdir", "-p", root.stateDir])
     takeoverFile.setText(JSON.stringify({ enabled: next }, null, 2) + "\n")
-    // Keep omarchy.clipboard disabled while AirClipboard owns takeover, and
-    // restore it when user switches back to native mode.
-    Quickshell.execDetached([
-      "omarchy-shell", "-q", "shell", "setPluginEnabled",
-      "omarchy.clipboard", next ? "false" : "true"
-    ])
+    // Do not re-enable omarchy.clipboard here. Omarchy treats enabling the
+    // cloned source as "restore the original", which replaces this plugin's
+    // bar entry with omarchy.clipboard and unloads AirClipboard. Native mode
+    // is served by the embedded Clipboard.qml inside ClipboardOverlay, and
+    // uninstall restores omarchy.clipboard.
   }
 
   function addCapturedJson(line) {
