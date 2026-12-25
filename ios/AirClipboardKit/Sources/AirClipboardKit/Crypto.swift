@@ -73,6 +73,9 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
     public var blobID: String?
     public var lanOnly: Bool?
     public var directURLs: [String]?
+    public var batchID: String?
+    public var batchIndex: Int?
+    public var batchTotal: Int?
     public var targetID: String?
     public var sender: String
     public var ts: Int64
@@ -83,6 +86,9 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         case blobID = "blob_id"
         case lanOnly = "lan_only"
         case directURLs = "direct_urls"
+        case batchID = "batch_id"
+        case batchIndex = "batch_index"
+        case batchTotal = "batch_total"
         case targetID = "target_id"
     }
 
@@ -116,6 +122,9 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         blobID: String? = nil,
         lanOnly: Bool? = nil,
         directURLs: [String]? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         targetID: String? = nil,
         sender: String,
         ts: Int64
@@ -134,6 +143,9 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         self.blobID = blobID
         self.lanOnly = lanOnly
         self.directURLs = directURLs
+        self.batchID = batchID
+        self.batchIndex = batchIndex
+        self.batchTotal = batchTotal
         self.targetID = targetID
         self.sender = sender
         self.ts = ts
@@ -155,6 +167,9 @@ public struct ClipboardPayload: Codable, Sendable, Equatable {
         blobID = try c.decodeIfPresent(String.self, forKey: .blobID)
         lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly)
         directURLs = try c.decodeIfPresent([String].self, forKey: .directURLs)
+        batchID = try c.decodeIfPresent(String.self, forKey: .batchID)
+        batchIndex = try c.decodeIfPresent(Int.self, forKey: .batchIndex)
+        batchTotal = try c.decodeIfPresent(Int.self, forKey: .batchTotal)
         targetID = try c.decodeIfPresent(String.self, forKey: .targetID)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0

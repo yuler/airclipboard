@@ -71,6 +71,9 @@ extension ClipClient {
         width: Int? = nil,
         height: Int? = nil,
         thumbnailBase64: String? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         now: Date = .now,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> (outcome: PushOutcome, blobID: String, directURLs: [String]) {
@@ -140,6 +143,9 @@ extension ClipClient {
             blobID: blobID,
             lanOnly: true,
             directURLs: directURLStrings,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             sender: pairing.deviceName,
             ts: Int64(now.timeIntervalSince1970)
         )

@@ -31,6 +31,7 @@ final class AppModel {
     private(set) var liveRouteState: LiveRouteState = .disconnected
     var blobDownloads: [UUID: BlobDownloadState] = [:]
     var largeUpload: LargeUploadState?
+    var batchUpload: BatchUploadState?
 
     let store = AirClipboardService.store
     let cache = AirClipboardService.cache
@@ -41,6 +42,7 @@ final class AppModel {
     @ObservationIgnored private var toastClearTask: Task<Void, Never>?
     @ObservationIgnored var blobDownloadTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var largeUploadTask: Task<Void, Never>?
+    @ObservationIgnored var batchUploadTask: Task<Void, Never>?
 
     var pairing: Pairing? { registry.active }
     var pairings: [Pairing] { registry.items }

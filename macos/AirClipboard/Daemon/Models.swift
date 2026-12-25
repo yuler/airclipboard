@@ -95,6 +95,9 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var blobId: String?
     var lanOnly: Bool?
     var directUrls: [String]?
+    var batchId: String?
+    var batchIndex: Int?
+    var batchTotal: Int?
     var savedPath: String?
     var sender: String
     var direction: String
@@ -116,6 +119,9 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         case blobId = "blob_id"
         case lanOnly = "lan_only"
         case directUrls = "direct_urls"
+        case batchId = "batch_id"
+        case batchIndex = "batch_index"
+        case batchTotal = "batch_total"
         case savedPath = "saved_path"
     }
 
@@ -133,6 +139,9 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         blobId: String? = nil,
         lanOnly: Bool? = nil,
         directUrls: [String]? = nil,
+        batchId: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         savedPath: String? = nil,
         sender: String,
         direction: String,
@@ -152,6 +161,9 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         self.blobId = blobId
         self.lanOnly = lanOnly
         self.directUrls = directUrls
+        self.batchId = batchId
+        self.batchIndex = batchIndex
+        self.batchTotal = batchTotal
         self.savedPath = savedPath
         self.sender = sender
         self.direction = direction
@@ -174,6 +186,9 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         blobId = try c.decodeIfPresent(String.self, forKey: .blobId)
         lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly)
         directUrls = try c.decodeIfPresent([String].self, forKey: .directUrls)
+        batchId = try c.decodeIfPresent(String.self, forKey: .batchId)
+        batchIndex = try c.decodeIfPresent(Int.self, forKey: .batchIndex)
+        batchTotal = try c.decodeIfPresent(Int.self, forKey: .batchTotal)
         savedPath = try c.decodeIfPresent(String.self, forKey: .savedPath)
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         direction = try c.decodeIfPresent(String.self, forKey: .direction) ?? ""
@@ -190,13 +205,68 @@ struct DownloadRecentResponse: Codable, Equatable, Sendable {
     }
 }
 
+struct BatchSkippedItem: Codable, Equatable, Sendable {
+    var path: String
+    var reason: String
+}
+
+struct BatchSentItem: Codable, Equatable, Sendable {
+    var path: String
+    var filename: String
+    var route: String
+    var lanOnly: Bool?
+    var batchIndex: Int
+
+    enum CodingKeys: String, CodingKey {
+        case path, filename, route
+        case lanOnly = "lan_only"
+        case batchIndex = "batch_index"
+    }
+}
+
+struct BatchPushResponse: Codable, Equatable, Sendable {
+    var batchId: String
+    var total: Int
+    var sent: [BatchSentItem]
+    var skipped: [BatchSkippedItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case total, sent, skipped
+        case batchId = "batch_id"
+    }
+}
+
+struct BatchSaveResponse: Codable, Equatable, Sendable {
+    var batchId: String
+    var savedDir: String
+    var savedPaths: [String]
+    var failed: [BatchSkippedItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case failed
+        case batchId = "batch_id"
+        case savedDir = "saved_dir"
+        case savedPaths = "saved_paths"
+    }
+}
+
 struct DaemonEvent: Codable, Equatable {
     var type: String
     var sender: String?
     var route: String?
     var reason: String?
     var size: Int?
+    var batchId: String?
+    var batchIndex: Int?
+    var batchTotal: Int?
     var ts: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case type, sender, route, reason, size, ts
+        case batchId = "batch_id"
+        case batchIndex = "batch_index"
+        case batchTotal = "batch_total"
+    }
 }
 
 struct PairingURIResponse: Codable, Equatable {

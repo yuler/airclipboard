@@ -35,6 +35,9 @@ type RecentPayload struct {
 	BlobID     string   `json:"blob_id,omitempty"`
 	LANOnly    bool     `json:"lan_only,omitempty"`
 	DirectURLs []string `json:"direct_urls,omitempty"`
+	BatchID    string   `json:"batch_id,omitempty"`
+	BatchIndex int      `json:"batch_index,omitempty"`
+	BatchTotal int      `json:"batch_total,omitempty"`
 	SavedPath  string   `json:"saved_path,omitempty"`
 	Sender     string   `json:"sender"`
 	Direction  string   `json:"direction"` // "sent" | "received"

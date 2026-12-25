@@ -25,6 +25,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     public var blobID: String?
     public var lanOnly: Bool
     public var directURLs: [String]?
+    public var batchID: String?
+    public var batchIndex: Int?
+    public var batchTotal: Int?
     public var source: ClipboardHistorySource
     public var deviceName: String?
     public var timestamp: Date
@@ -73,6 +76,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
         blobID: String? = nil,
         lanOnly: Bool = false,
         directURLs: [String]? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         source: ClipboardHistorySource,
         deviceName: String? = nil,
         timestamp: Date = .now,
@@ -94,6 +100,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
         self.blobID = blobID
         self.lanOnly = lanOnly
         self.directURLs = directURLs
+        self.batchID = batchID
+        self.batchIndex = batchIndex
+        self.batchTotal = batchTotal
         self.source = source
         self.deviceName = deviceName
         self.timestamp = timestamp
@@ -103,7 +112,7 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, remoteID, kind, text, mime, filename, mediaFileName, byteSize, width, height
-        case duration, thumbnailBase64, blobID, lanOnly, directURLs
+        case duration, thumbnailBase64, blobID, lanOnly, directURLs, batchID, batchIndex, batchTotal
         case source, deviceName, timestamp, isStarred, isArchived
     }
 
@@ -124,6 +133,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
         blobID = try c.decodeIfPresent(String.self, forKey: .blobID)
         lanOnly = try c.decodeIfPresent(Bool.self, forKey: .lanOnly) ?? false
         directURLs = try c.decodeIfPresent([String].self, forKey: .directURLs)
+        batchID = try c.decodeIfPresent(String.self, forKey: .batchID)
+        batchIndex = try c.decodeIfPresent(Int.self, forKey: .batchIndex)
+        batchTotal = try c.decodeIfPresent(Int.self, forKey: .batchTotal)
         source = try c.decode(ClipboardHistorySource.self, forKey: .source)
         deviceName = try c.decodeIfPresent(String.self, forKey: .deviceName)
         timestamp = try c.decode(Date.self, forKey: .timestamp)

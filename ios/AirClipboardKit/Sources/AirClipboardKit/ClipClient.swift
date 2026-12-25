@@ -70,6 +70,7 @@ public struct ClipClient: Sendable {
     public static let maxTextBytes = 65_536
     public static let maxMediaBytes = 4 * 1024 * 1024
     public static let maxLANBlobBytes = 100 * 1024 * 1024
+    public static let maxBatchItems = 20
     public static let channelHeader = "X-Airclipboard-Channel"
     public static let filenameHeader = "X-Airclipboard-Filename"
     public static let plainSizeHeader = "X-Airclipboard-Plain-Size"
@@ -110,6 +111,9 @@ public struct ClipClient: Sendable {
         filename: String? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         now: Date = .now
     ) async throws -> PushOutcome {
         guard !data.isEmpty else { throw ClipError.emptyText }
@@ -122,6 +126,9 @@ public struct ClipClient: Sendable {
             data: data.base64EncodedString(),
             width: width,
             height: height,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             sender: pairing.deviceName,
             ts: Int64(now.timeIntervalSince1970)
         )
@@ -133,6 +140,9 @@ public struct ClipClient: Sendable {
         _ data: Data,
         mime: String,
         filename: String,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         now: Date = .now
     ) async throws -> PushOutcome {
         guard !data.isEmpty else { throw ClipError.emptyText }
@@ -143,6 +153,9 @@ public struct ClipClient: Sendable {
             mime: mime,
             filename: filename,
             data: data.base64EncodedString(),
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             sender: pairing.deviceName,
             ts: Int64(now.timeIntervalSince1970)
         )

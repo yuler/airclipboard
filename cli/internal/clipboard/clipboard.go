@@ -21,6 +21,13 @@ type ImageProvider interface {
 	WriteImage(data []byte, mime string) error
 }
 
+// FileURLsProvider is an optional interface implemented by clipboard providers
+// that can read and write a list of local file paths (e.g. text/uri-list on Linux).
+type FileURLsProvider interface {
+	ReadFileURLs() ([]string, error)
+	WriteFileURLs(paths []string) error
+}
+
 // ChangeCounter is implemented by providers that can report a counter which
 // advances whenever the clipboard changes, so a watcher can skip reads when
 // nothing changed.
@@ -44,6 +51,7 @@ type MemoryProvider struct {
 	text      string
 	image     []byte
 	imageMime string
+	fileURLs  []string
 }
 
 func NewMemoryProvider(initial string) *MemoryProvider {
@@ -81,5 +89,25 @@ func (m *MemoryProvider) WriteImage(data []byte, mime string) error {
 	copy(cp, data)
 	m.image = cp
 	m.imageMime = mime
+	return nil
+}
+
+func (m *MemoryProvider) ReadFileURLs() ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.fileURLs) == 0 {
+		return nil, errors.New("no file URLs in clipboard")
+	}
+	cp := make([]string, len(m.fileURLs))
+	copy(cp, m.fileURLs)
+	return cp, nil
+}
+
+func (m *MemoryProvider) WriteFileURLs(paths []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make([]string, len(paths))
+	copy(cp, paths)
+	m.fileURLs = cp
 	return nil
 }

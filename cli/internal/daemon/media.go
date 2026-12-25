@@ -331,10 +331,14 @@ func (d *Daemon) PushClipboard(ctx context.Context) (transport.PushResult, error
 }
 
 func (d *Daemon) PushImage(ctx context.Context, data []byte, mime, filename string, width, height int) (transport.PushResult, error) {
+	return d.PushImageWithBatch(ctx, data, mime, filename, width, height, crypto.BatchMeta{})
+}
+
+func (d *Daemon) PushImageWithBatch(ctx context.Context, data []byte, mime, filename string, width, height int, batch crypto.BatchMeta) (transport.PushResult, error) {
 	if mime == "" {
 		mime = "image/png"
 	}
-	return d.PushMedia(ctx, crypto.KindImage, mime, filename, data, width, height)
+	return d.PushMediaWithBatch(ctx, crypto.KindImage, mime, filename, data, width, height, batch)
 }
 
 func (d *Daemon) PushFile(ctx context.Context, path string) (transport.PushResult, error) {
@@ -342,11 +346,15 @@ func (d *Daemon) PushFile(ctx context.Context, path string) (transport.PushResul
 }
 
 func (d *Daemon) PushMedia(ctx context.Context, kind, mime, filename string, data []byte, width, height int) (transport.PushResult, error) {
+	return d.PushMediaWithBatch(ctx, kind, mime, filename, data, width, height, crypto.BatchMeta{})
+}
+
+func (d *Daemon) PushMediaWithBatch(ctx context.Context, kind, mime, filename string, data []byte, width, height int, batch crypto.BatchMeta) (transport.PushResult, error) {
 	cfg, chID, encKey, client := d.currentConfig()
 	if cfg == nil {
 		return transport.PushResult{}, ErrNotPaired
 	}
-	env, err := crypto.EncryptMediaEnvelope(encKey, chID, cfg.SenderID, cfg.DeviceName, kind, mime, filename, data, width, height)
+	env, err := crypto.EncryptMediaEnvelopeWithBatch(encKey, chID, cfg.SenderID, cfg.DeviceName, kind, mime, filename, data, width, height, batch)
 	if err != nil {
 		return transport.PushResult{}, err
 	}
@@ -381,21 +389,31 @@ func (d *Daemon) PushMedia(ctx context.Context, kind, mime, filename string, dat
 	d.lastRoute = res.Route
 	envForHist := env
 	d.recordRecentLocked(RecentPayload{
-		ID:        env.ID,
-		Kind:      kind,
-		Mime:      mime,
-		Filename:  filename,
-		ByteSize:  len(data),
-		Width:     width,
-		Height:    height,
-		SavedPath: savedPath,
-		Sender:    cfg.DeviceName,
-		Direction: "sent",
-		Route:     res.Route,
-		TS:        nowUnix,
+		ID:         env.ID,
+		Kind:       kind,
+		Mime:       mime,
+		Filename:   filename,
+		ByteSize:   len(data),
+		Width:      width,
+		Height:     height,
+		BatchID:    batch.ID,
+		BatchIndex: batch.Index,
+		BatchTotal: batch.Total,
+		SavedPath:  savedPath,
+		Sender:     cfg.DeviceName,
+		Direction:  "sent",
+		Route:      res.Route,
+		TS:         nowUnix,
 	}, &envForHist)
 	d.mu.Unlock()
 	d.wsHub.BroadcastEnvelope(env)
-	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
+	d.emit(Event{
+		Type:       "clipboard_sent",
+		Sender:     cfg.DeviceName,
+		Route:      res.Route,
+		BatchID:    batch.ID,
+		BatchIndex: batch.Index,
+		BatchTotal: batch.Total,
+	})
 	return res, nil
 }

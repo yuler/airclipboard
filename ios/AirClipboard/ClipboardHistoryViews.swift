@@ -60,14 +60,16 @@ struct HistorySection: View {
     @Binding var isSelecting: Bool
     @Binding var selectedIDs: Set<UUID>
     @Binding var detailItemID: UUID?
+    @Binding var activeBatchID: String?
     @Environment(AppModel.self) private var model
 
     private var filteredItems: [ClipboardHistoryItem] {
         filter.results(in: model.history, query: query)
     }
 
-    private var previewItems: [ClipboardHistoryItem] {
-        query.isEmpty && !isSelecting ? Array(filteredItems.prefix(6)) : filteredItems
+    private var displayEntries: [HistoryDisplayEntry] {
+        let grouped = HistoryDisplayEntry.group(filteredItems)
+        return query.isEmpty && !isSelecting ? Array(grouped.prefix(6)) : grouped
     }
 
     var body: some View {
@@ -95,34 +97,61 @@ struct HistorySection: View {
             }
         }
         Section {
-            if previewItems.isEmpty && !query.isEmpty {
+            if displayEntries.isEmpty && !query.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if previewItems.isEmpty {
+            } else if displayEntries.isEmpty {
                 emptyRow
             } else {
-                ForEach(previewItems) { item in
-                    ClipboardHistoryRow(
-                        item: item,
-                        showTextBadge: !isSelecting,
-                        isHighlighted: model.highlightedItemID == item.id,
-                        isSelecting: isSelecting,
-                        isSelected: selectedIDs.contains(item.id),
-                        busy: model.busy,
-                        onTap: {
-                            if isSelecting {
-                                toggleSelection(item.id)
-                            } else {
-                                detailItemID = item.id
-                            }
-                        },
-                        onLongPress: {
-                            enterSelectionMode(with: item.id)
-                        },
-                        onSend: { Task { await model.pushHistoryItem(item) } },
-                        onToggleStar: { model.toggleStar(id: item.id) },
-                        onToggleArchive: { model.toggleArchive(id: item.id) },
-                        onDelete: { model.deleteHistoryItem(id: item.id) }
-                    )
+                ForEach(displayEntries) { entry in
+                    switch entry {
+                    case .batch(let batchID, let batchItems) where !isSelecting:
+                        BatchHistoryRow(
+                            batchID: batchID,
+                            items: batchItems,
+                            onTap: { activeBatchID = batchID },
+                            onSaveAll: { Task { _ = await model.saveBatchMediaToPhotos(batchItems) } }
+                        )
+                    case .batch(_, let batchItems):
+                        ForEach(batchItems) { item in
+                            ClipboardHistoryRow(
+                                item: item,
+                                showTextBadge: false,
+                                isHighlighted: model.highlightedItemID == item.id,
+                                isSelecting: isSelecting,
+                                isSelected: selectedIDs.contains(item.id),
+                                busy: model.busy,
+                                onTap: { toggleSelection(item.id) },
+                                onLongPress: { enterSelectionMode(with: item.id) },
+                                onSend: { Task { await model.pushHistoryItem(item) } },
+                                onToggleStar: { model.toggleStar(id: item.id) },
+                                onToggleArchive: { model.toggleArchive(id: item.id) },
+                                onDelete: { model.deleteHistoryItem(id: item.id) }
+                            )
+                        }
+                    case .single(let item):
+                        ClipboardHistoryRow(
+                            item: item,
+                            showTextBadge: !isSelecting,
+                            isHighlighted: model.highlightedItemID == item.id,
+                            isSelecting: isSelecting,
+                            isSelected: selectedIDs.contains(item.id),
+                            busy: model.busy,
+                            onTap: {
+                                if isSelecting {
+                                    toggleSelection(item.id)
+                                } else {
+                                    detailItemID = item.id
+                                }
+                            },
+                            onLongPress: {
+                                enterSelectionMode(with: item.id)
+                            },
+                            onSend: { Task { await model.pushHistoryItem(item) } },
+                            onToggleStar: { model.toggleStar(id: item.id) },
+                            onToggleArchive: { model.toggleArchive(id: item.id) },
+                            onDelete: { model.deleteHistoryItem(id: item.id) }
+                        )
+                    }
                 }
             }
         }

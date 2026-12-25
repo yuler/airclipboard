@@ -6,15 +6,16 @@ import UniformTypeIdentifiers
 
 struct LiveBroadcastCardView: View {
     @Binding var pendingBroadcast: PendingBroadcast?
+    @Binding var pendingBatch: PendingBatchBroadcast?
     @Binding var showingAllowPaste: Bool
     @Environment(AppModel.self) private var model
 
-    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showingFileImporter = false
     @State private var preparingMedia = false
 
     private var isBusy: Bool {
-        model.busy || model.largeUpload != nil || preparingMedia
+        model.busy || model.largeUpload != nil || model.batchUpload != nil || preparingMedia
     }
 
     var body: some View {
@@ -32,7 +33,9 @@ struct LiveBroadcastCardView: View {
                         .foregroundStyle(.secondary).font(.subheadline)
                 }
             }
-            if let upload = model.largeUpload {
+            if let batch = model.batchUpload {
+                batchUploadProgressView(batch)
+            } else if let upload = model.largeUpload {
                 largeUploadProgressView(upload)
             } else {
                 preview
@@ -66,19 +69,46 @@ struct LiveBroadcastCardView: View {
         }
         .padding(17)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 23))
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            guard let newItem else { return }
-            selectedPhotoItem = nil
+        .onChange(of: selectedPhotoItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            selectedPhotoItems = []
             Task {
-                await handlePickedMedia(newItem)
+                await handlePickedMediaItems(newItems)
             }
         }
         .fileImporter(
             isPresented: $showingFileImporter,
             allowedContentTypes: [.item],
-            allowsMultipleSelection: false
+            allowsMultipleSelection: true
         ) { result in
-            handlePickedFile(result)
+            handlePickedFiles(result)
+        }
+    }
+
+    private func batchUploadProgressView(_ batch: BatchUploadState) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Pushing \(batch.currentIndex + 1) / \(batch.total)", systemImage: "arrow.up.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(Int((batch.overallProgress * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            ProgressView(value: batch.overallProgress)
+                .progressViewStyle(.linear)
+            HStack {
+                Text(batch.currentFilename)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    model.cancelBatchUpload()
+                }
+                .font(.caption.weight(.semibold))
+            }
         }
     }
 
@@ -149,7 +179,8 @@ struct LiveBroadcastCardView: View {
     private var mediaPickerStrip: some View {
         HStack(spacing: 12) {
             PhotosPicker(
-                selection: $selectedPhotoItem,
+                selection: $selectedPhotoItems,
+                maxSelectionCount: ClipClient.maxBatchItems,
                 matching: .any(of: [.images, .videos]),
                 photoLibrary: .shared()
             ) {
@@ -171,6 +202,48 @@ struct LiveBroadcastCardView: View {
         .frame(minHeight: 40)
         .airGlassSurface(in: Capsule())
         .disabled(isBusy)
+    }
+
+    private func handlePickedMediaItems(_ items: [PhotosPickerItem]) async {
+        if items.count == 1, let first = items.first {
+            await handlePickedMedia(first)
+            return
+        }
+        preparingMedia = true
+        defer { preparingMedia = false }
+        var drafts: [BatchDraftItem] = []
+        var skipped: [String] = []
+        for (idx, item) in items.prefix(ClipClient.maxBatchItems).enumerated() {
+            let isMovie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+            if isMovie, let picked = try? await item.loadTransferable(type: VideoFileTransferable.self) {
+                if let draft = await buildFileDraft(picked.url, originalFilename: nil, isAlreadyTemp: true, skipped: &skipped) {
+                    drafts.append(draft)
+                }
+                continue
+            }
+            guard let rawData = try? await item.loadTransferable(type: Data.self) else { continue }
+            if let uiImage = UIImage(data: rawData), let prepared = MediaEncoding.prepareImage(uiImage) {
+                let ext = prepared.mime == "image/png" ? "png" : "jpg"
+                drafts.append(BatchDraftItem(
+                    content: .image(data: prepared.data, mime: prepared.mime, filename: "Photo_\(idx + 1).\(ext)", width: prepared.width, height: prepared.height),
+                    isTempFile: false
+                ))
+            } else if rawData.count <= ClipClient.maxMediaBytes {
+                let mime = MediaEncoding.mimeType(forImageData: rawData)
+                let ext = mime == "image/png" ? "png" : "jpg"
+                drafts.append(BatchDraftItem(
+                    content: .image(data: rawData, mime: mime, filename: "Photo_\(idx + 1).\(ext)", width: nil, height: nil),
+                    isTempFile: false
+                ))
+            } else {
+                skipped.append("Photo_\(idx + 1) (>4 MiB)")
+            }
+        }
+        if drafts.count == 1, skipped.isEmpty {
+            pendingBroadcast = PendingBroadcast(content: drafts[0].content)
+        } else if !drafts.isEmpty {
+            pendingBatch = PendingBatchBroadcast(items: drafts, skippedReasons: skipped)
+        }
     }
 
     private func handlePickedMedia(_ item: PhotosPickerItem) async {
@@ -208,6 +281,93 @@ struct LiveBroadcastCardView: View {
                 )
             )
         }
+    }
+
+    private func handlePickedFiles(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, !urls.isEmpty else { return }
+        if urls.count == 1 {
+            handlePickedFile(result)
+            return
+        }
+        var copiedFiles: [(URL, String)] = []
+        var skipped: [String] = []
+        for url in urls.prefix(ClipClient.maxBatchItems) {
+            let accessed = url.startAccessingSecurityScopedResource()
+            let filename = url.lastPathComponent
+            let ext = url.pathExtension
+            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            if isDir {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+                skipped.append("\(filename) (directory)")
+                continue
+            }
+            let tempURL = FileManager.default.temporaryDirectory
+                .appending(path: "airclipboard-file-\(UUID().uuidString)\(ext.isEmpty ? "" : ".\(ext)")")
+            do {
+                try FileManager.default.copyItem(at: url, to: tempURL)
+                copiedFiles.append((tempURL, filename))
+            } catch {
+                skipped.append("\(filename) (unreadable)")
+            }
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        Task {
+            preparingMedia = true
+            defer { preparingMedia = false }
+            var drafts: [BatchDraftItem] = []
+            for (tempURL, filename) in copiedFiles {
+                if let draft = await buildFileDraft(tempURL, originalFilename: filename, isAlreadyTemp: true, skipped: &skipped) {
+                    drafts.append(draft)
+                }
+            }
+            if drafts.count == 1, skipped.isEmpty {
+                pendingBroadcast = PendingBroadcast(content: drafts[0].content)
+            } else if !drafts.isEmpty {
+                pendingBatch = PendingBatchBroadcast(items: drafts, skippedReasons: skipped)
+            }
+        }
+    }
+
+    private func buildFileDraft(_ url: URL, originalFilename: String?, isAlreadyTemp: Bool, skipped: inout [String]) async -> BatchDraftItem? {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let filename = originalFilename ?? url.lastPathComponent
+        guard size > 0 else {
+            if isAlreadyTemp { try? FileManager.default.removeItem(at: url) }
+            skipped.append("\(filename) (empty)")
+            return nil
+        }
+        if size > ClipClient.maxLANBlobBytes {
+            if isAlreadyTemp { try? FileManager.default.removeItem(at: url) }
+            skipped.append("\(filename) (>100 MiB)")
+            return nil
+        }
+        let mime = MediaEncoding.mimeType(for: url)
+        if size <= ClipClient.maxMediaBytes {
+            defer { if isAlreadyTemp { try? FileManager.default.removeItem(at: url) } }
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+            if mime.hasPrefix("image/"), let uiImage = UIImage(data: data), let prepared = MediaEncoding.prepareImage(uiImage) {
+                return BatchDraftItem(
+                    content: .image(data: prepared.data, mime: prepared.mime, filename: filename, width: prepared.width, height: prepared.height),
+                    isTempFile: false
+                )
+            }
+            return BatchDraftItem(content: .file(data: data, mime: mime, filename: filename), isTempFile: false)
+        }
+        var duration: Double?
+        var width: Int?
+        var height: Int?
+        var thumbData: Data?
+        if mime.hasPrefix("video/") {
+            let meta = await MediaEncoding.extractVideoMetadata(url: url)
+            duration = meta.duration
+            width = meta.width
+            height = meta.height
+            thumbData = meta.thumbnailData
+        }
+        return BatchDraftItem(
+            content: .largeFile(url: url, mime: mime, filename: filename, byteSize: size, duration: duration, width: width, height: height, thumbnailData: thumbData),
+            isTempFile: isAlreadyTemp
+        )
     }
 
     private func handlePickedFile(_ result: Result<[URL], Error>) {

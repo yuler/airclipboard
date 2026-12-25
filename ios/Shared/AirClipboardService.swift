@@ -45,11 +45,23 @@ enum AirClipboardService {
         filename: String? = nil,
         width: Int? = nil,
         height: Int? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         source: ClipboardHistorySource = .pushed
     ) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
-        let outcome = try await client.pushImage(data, mime: mime, filename: filename, width: width, height: height)
+        let outcome = try await client.pushImage(
+            data,
+            mime: mime,
+            filename: filename,
+            width: width,
+            height: height,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal
+        )
         history.recordMedia(
             kind: .image,
             data: data,
@@ -57,6 +69,9 @@ enum AirClipboardService {
             filename: filename,
             width: width,
             height: height,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             source: source,
             deviceName: pairing.deviceName,
             remoteID: outcome.envelopeID,
@@ -70,16 +85,29 @@ enum AirClipboardService {
         _ data: Data,
         mime: String,
         filename: String,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         source: ClipboardHistorySource = .pushed
     ) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
-        let outcome = try await client.pushFile(data, mime: mime, filename: filename)
+        let outcome = try await client.pushFile(
+            data,
+            mime: mime,
+            filename: filename,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal
+        )
         history.recordMedia(
             kind: .file,
             data: data,
             mime: mime,
             filename: filename,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             source: source,
             deviceName: pairing.deviceName,
             remoteID: outcome.envelopeID,
@@ -97,6 +125,9 @@ enum AirClipboardService {
         width: Int? = nil,
         height: Int? = nil,
         thumbnailBase64: String? = nil,
+        batchID: String? = nil,
+        batchIndex: Int? = nil,
+        batchTotal: Int? = nil,
         source: ClipboardHistorySource = .pushed,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> String {
@@ -110,6 +141,9 @@ enum AirClipboardService {
             width: width,
             height: height,
             thumbnailBase64: thumbnailBase64,
+            batchID: batchID,
+            batchIndex: batchIndex,
+            batchTotal: batchTotal,
             progress: progress
         )
         let byteSize = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -125,6 +159,9 @@ enum AirClipboardService {
                 thumbnailBase64: thumbnailBase64,
                 blobID: result.blobID,
                 directURLs: result.directURLs,
+                batchID: batchID,
+                batchIndex: batchIndex,
+                batchTotal: batchTotal,
                 source: source,
                 deviceName: pairing.deviceName,
                 remoteID: result.outcome.envelopeID,
