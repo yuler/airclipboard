@@ -26,20 +26,20 @@ Open the AirClipboard panel from the bar icon, from the **Apps** launcher (`Supe
 
 ### Local development (switch between local dev and production)
 
-Switch both the CLI binary (`~/.local/bin/airclipboard`) and the Omarchy plugin (`~/.config/omarchy/plugins/airclipboard`) to the current repo/worktree (automatically backing up the existing production binary and plugin directory):
+Switch both the CLI binary (`~/.local/bin/airclipboard`) and the Omarchy plugin (`~/.config/omarchy/plugins/airclipboard`) to the current repo/worktree:
 
 ```bash
-mise run dev:local    # Build dev CLI + symlink plugin, restart systemd daemon, rescan Omarchy Shell
+mise run dev:local    # Build dev CLI + link local plugin, restart systemd daemon, rescan Omarchy Shell
 mise run dev:status   # Show whether CLI, daemon, and plugin are running dev or prod
-mise run dev:prod     # Restore backed-up production CLI + plugin, restart daemon, rescan
+mise run dev:prod     # Restore production CLI + install latest production plugin, restart daemon, rescan
 ```
 
-Or switch each piece independently:
+Or manage each piece independently:
 
 - CLI only: `mise run cli:link` / `mise run cli:prod`
-- Plugin only: `mise run plugin:omarchy:link` / `mise run plugin:omarchy:prod` / `mise run plugin:omarchy:reload` (or `-- --restart`) / `mise run plugin:omarchy:check`
+- Plugin only: `mise run omarchy:install` / `mise run omarchy:install:prod` / `mise run omarchy:reload` (pass `-- --restart` for a full shell restart) / `mise run omarchy:check`
 
-When running in dev mode, the panel displays a compact **DEV** status strip with the linked git `branch@commit`, dirty state, connected daemon version, and a quick **Reload** button.
+When running in dev mode, the bar icon displays a subtle accent dot (and `[DEV]` in its tooltip), and the panel displays a compact **DEV** status strip with the linked git `branch@commit`, dirty state, connected daemon version, and a quick **Reload** button.
 
 ## Features
 

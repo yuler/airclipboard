@@ -432,19 +432,36 @@ def cmd_dev_info():
 
     branch = ""
     commit = ""
+    tag = ""
     dirty = False
     if plugin_dev and in_git:
         branch = _git_output(real_dir, ["rev-parse", "--abbrev-ref", "HEAD"]) or ""
         commit = _git_output(real_dir, ["rev-parse", "--short", "HEAD"]) or ""
+        tag = _git_output(real_dir, ["describe", "--tags", "--exact-match", "HEAD"]) or ""
         porcelain = _git_output(real_dir, ["status", "--porcelain"])
         dirty = bool(porcelain)
+
+    plugin_version = ""
+    for candidate in (managed_marker, os.path.join(real_dir, "manifest.json")):
+        if os.path.isfile(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                v = str(meta.get("version") or "").strip()
+                if v:
+                    plugin_version = v
+                    break
+            except Exception:
+                pass
 
     emit({
         "plugin_dev": plugin_dev,
         "linked": linked,
         "branch": branch,
         "commit": commit,
+        "tag": tag,
         "dirty": dirty,
+        "plugin_version": plugin_version,
         "target": real_dir if plugin_dev else "",
     })
     return 0

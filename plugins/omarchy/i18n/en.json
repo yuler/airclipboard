@@ -211,5 +211,21 @@
   "dev.dirty": "dirty",
   "dev.pluginProd": "plugin: prod",
   "dev.daemonOffline": "daemon: offline",
-  "dev.daemonProd": "prod"
+  "dev.daemonProd": "prod",
+
+  "action.paste": "Paste",
+  "action.broadcast": "Broadcast",
+  "action.open": "Open",
+  "overlay.unifiedSearchPlaceholder": "Filter clipboard history…",
+  "overlay.filterLocal": "Local",
+  "overlay.clearAll": "Clear all",
+  "overlay.clearAllConfirm": "Clear local and synced clipboard history?",
+  "overlay.localSource": "Local clipboard",
+  "overlay.pushed": "Sent",
+  "overlay.guestCreating": "Creating read-once Guest QR…",
+  "overlay.guestReady": "Read-Once Guest QR · Scan to receive",
+  "overlay.copyGuestLink": "Copy Link",
+  "overlay.offlineLocalOnly": "Offline · Local only",
+  "overlay.unpairedLocalOnly": "Unpaired · Local only",
+  "settings.takeoverClipboard": "Take over system clipboard (Super+Ctrl+V)"
 }

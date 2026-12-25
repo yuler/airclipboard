@@ -131,6 +131,10 @@ func Install(ctx context.Context, paths Paths, runner Runner, opts InstallOption
 		} else {
 			fmt.Fprintf(out, "Note: omarchy-plugin-enable not found; add {\"id\": %q} to %s\n", PluginID, paths.ShellConfigPath())
 		}
+		// Disable built-in omarchy.clipboard so AirClipboard takes over SUPER+CTRL+V.
+		if _, err := runner.Run(ctx, "omarchy-shell", "-q", "shell", "setPluginEnabled", "omarchy.clipboard", "false"); err == nil {
+			fmt.Fprintf(out, "Enabled unified clipboard takeover (disabled built-in omarchy.clipboard)\n")
+		}
 	}
 
 	// 4. systemd user service
@@ -180,6 +184,8 @@ func Uninstall(ctx context.Context, paths Paths, runner Runner, out io.Writer) e
 	}
 
 	if _, err := runner.LookPath("omarchy-shell"); err == nil {
+		// Restore built-in omarchy.clipboard when AirClipboard is uninstalled.
+		_, _ = runner.Run(ctx, "omarchy-shell", "-q", "shell", "setPluginEnabled", "omarchy.clipboard", "true")
 		_, _ = runner.Run(ctx, "omarchy-shell", "-q", "shell", "rescanPlugins")
 	}
 

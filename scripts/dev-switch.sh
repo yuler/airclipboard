@@ -10,7 +10,6 @@ LOCAL_BIN="$ROOT_DIR/cli/build/airclipboard"
 PLUGIN_DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/airclipboard"
 BACKUP_DIR="${AIRCLIPBOARD_PROD_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/airclipboard/prod-backup}"
 BACKUP_BIN="$BACKUP_DIR/airclipboard"
-BACKUP_PLUGIN="$BACKUP_DIR/omarchy-plugin"
 SERVICE_NAME="airclipboard.service"
 
 git_dev_version() {
@@ -101,12 +100,9 @@ cmd_local() {
   cmd_cli_link
 
   if [[ "$(uname -s)" == "Linux" ]] && command -v omarchy-shell >/dev/null 2>&1; then
-    "$ROOT_DIR/scripts/omarchy-plugin.sh" link
-    if command -v omarchy-plugin-enable >/dev/null 2>&1; then
-      omarchy-plugin-enable airclipboard >/dev/null 2>&1 || true
-    fi
+    "$ROOT_DIR/scripts/omarchy-plugin.sh" install
   else
-    ui_warn "omarchy-shell not detected; skipped Omarchy plugin link."
+    ui_warn "omarchy-shell not detected; skipped Omarchy plugin install."
   fi
 
   echo ""
@@ -120,7 +116,7 @@ cmd_prod() {
   cmd_cli_prod || cli_rc=$?
 
   if [[ "$(uname -s)" == "Linux" ]] && command -v omarchy-shell >/dev/null 2>&1; then
-    "$ROOT_DIR/scripts/omarchy-plugin.sh" prod
+    "$ROOT_DIR/scripts/omarchy-plugin.sh" install-prod
   else
     ui_warn "omarchy-shell not detected; skipped Omarchy plugin restore."
   fi
@@ -226,11 +222,8 @@ PY
   fi
 
   # 4. Prod backup status
-  local backups=()
-  [[ -f "$BACKUP_BIN" ]] && backups+=("cli")
-  [[ -d "$BACKUP_PLUGIN" ]] && backups+=("plugin")
-  if [[ "${#backups[@]}" -gt 0 ]]; then
-    printf 'Prod backup: %s (%s)\n' "$BACKUP_DIR" "${backups[*]}"
+  if [[ -f "$BACKUP_BIN" ]]; then
+    printf 'Prod backup: %s (cli)\n' "$BACKUP_DIR"
   else
     printf 'Prod backup: none\n'
   fi

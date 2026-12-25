@@ -128,7 +128,7 @@ function groupRecentWithBatches(items) {
 
 function itemImageUrl(item) {
   if (!isImageItem(item)) return ""
-  var p = String(item.saved_path || "")
+  var p = String(item.saved_path || item.local_path || item.path || "")
   if (!p) return ""
   if (p.indexOf("file://") === 0) return p
   return "file://" + p

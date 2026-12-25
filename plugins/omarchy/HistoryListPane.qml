@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "Helpers.js" as Helpers
 
-// Left-hand scrollable history list pane for HistoryOverlay.qml.
+// Left-hand scrollable unified history list pane for HistoryOverlay.qml.
 Item {
   id: root
 
@@ -17,14 +17,17 @@ Item {
   property bool showHints: false
   property color foreground: Commons.Color.menu.text
   property color accent: Commons.Color.accent
+  property color warningColor: "#e0af68"
   property color dim: Qt.darker(foreground, 1.45)
   property string fontFamily: Style.font.family
 
   signal itemSelected(int index)
   signal itemActivated(int index)
 
-  function t(key) {
-    return strings ? strings.t(key) : key
+  function t(key, fallback) {
+    if (!strings) return fallback || key
+    var val = strings.t(key)
+    return (val && val !== key) ? val : (fallback || key)
   }
 
   function alpha(c, a) {
@@ -41,7 +44,9 @@ Item {
     width: parent.width - Style.space(24)
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
-    text: root.query.trim() !== "" ? root.t("overlay.noMatches") : root.t("main.emptyTitle")
+    text: root.query.trim() !== ""
+      ? root.t("overlay.noMatches", "No matching history items")
+      : root.t("main.emptyTitle", "Clipboard history is empty")
     color: root.dim
     font.family: root.fontFamily
     font.pixelSize: Style.font.caption
@@ -63,12 +68,17 @@ Item {
       required property var modelData
       required property int index
       readonly property bool isSel: index === root.selectedIndex
-      readonly property bool isSent: String(modelData.direction || "") === "sent"
+      readonly property bool isPinned: modelData.pinned === true
+      readonly property string dir: String(modelData.direction || "local")
+      readonly property bool isLocal: dir === "local"
+      readonly property bool isSent: dir === "sent"
+      readonly property bool isReceived: dir === "received"
       readonly property bool isImage: Helpers.isImageItem(modelData)
       readonly property string imageUrl: Helpers.itemImageUrl(modelData)
+      readonly property string senderTag: (!isLocal && modelData.sender) ? String(modelData.sender) : ""
 
       width: listView.width
-      height: Style.space(34)
+      height: Style.space(42)
 
       Rectangle {
         anchors.fill: parent
@@ -77,22 +87,33 @@ Item {
           : (rowMouse.containsMouse ? root.alpha(root.foreground, 0.06) : "transparent")
       }
 
+      // Subtle amber edge marker for pinned items
+      Rectangle {
+        visible: rowItem.isPinned
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 2
+        color: root.warningColor
+      }
+
       RowLayout {
         anchors.fill: parent
         anchors.leftMargin: Style.space(12)
-        anchors.rightMargin: Style.space(12)
-        spacing: Style.space(8)
+        anchors.rightMargin: Style.space(10)
+        spacing: Style.space(7)
 
         SvgIcon {
-          name: rowItem.isSent ? "arrow-up" : "arrow-down-left"
-          size: Style.space(11)
-          color: rowItem.isSent ? root.dim : root.accent
+          visible: rowItem.isPinned
+          name: "pin"
+          size: Style.space(13)
+          color: root.warningColor
         }
 
         Rectangle {
           visible: rowItem.isImage
-          Layout.preferredWidth: Style.space(22)
-          Layout.preferredHeight: Style.space(22)
+          Layout.preferredWidth: Style.space(26)
+          Layout.preferredHeight: Style.space(26)
           radius: Math.min(2, Style.cornerRadius)
           color: root.alpha(root.foreground, 0.08)
           border.width: 1
@@ -127,27 +148,46 @@ Item {
           text: Helpers.itemSummaryLabel(modelData, 80, strings)
           color: root.foreground
           font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: Style.font.body
           font.bold: rowItem.isSel
           elide: Text.ElideRight
         }
 
+        Rectangle {
+          visible: rowItem.senderTag.length > 0
+          implicitWidth: Math.min(Style.space(76), senderBadgeTxt.implicitWidth + Style.space(10))
+          implicitHeight: senderBadgeTxt.implicitHeight + Style.space(4)
+          radius: Math.min(2, Style.cornerRadius)
+          color: root.alpha(rowItem.isReceived ? root.accent : root.foreground, 0.12)
+
+          Text {
+            id: senderBadgeTxt
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, Style.space(66))
+            textFormat: Text.PlainText
+            text: rowItem.senderTag
+            color: rowItem.isReceived ? root.accent : root.dim
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(10, Style.font.caption - 1)
+            elide: Text.ElideRight
+          }
+        }
+
         Text {
           textFormat: Text.PlainText
-          text: daemon ? Helpers.formatCompactRelative(modelData.ts, daemon.nowSec) : ""
-          color: root.dim
+          text: {
+            if (rowItem.isPinned) return "PIN"
+            if (modelData.ts && Number(modelData.ts) > 0 && daemon) {
+              return Helpers.formatCompactRelative(modelData.ts, daemon.nowSec)
+            }
+            if (modelData.capturedAt) return String(modelData.capturedAt)
+            return ""
+          }
+          color: rowItem.isPinned ? root.warningColor : root.dim
           font.family: root.fontFamily
-          font.pixelSize: Math.max(10, Style.font.caption - 1)
-          opacity: 0.75
+          font.pixelSize: Style.font.caption
+          opacity: rowItem.isPinned ? 0.95 : 0.72
         }
-      }
-
-      HotkeyBadge {
-        label: String(rowItem.index + 1)
-        shown: root.showHints && rowItem.index < 9
-        mode: "row"
-        accent: root.accent
-        fontFamily: root.fontFamily
       }
 
       MouseArea {

@@ -351,6 +351,54 @@ Item {
     })
   }
 
+  function broadcastImage(imagePath, mime, onDone) {
+    var path = String(imagePath || "").trim()
+    if (!path) {
+      if (typeof onDone === "function") onDone(false)
+      return
+    }
+    root.actionError = ""
+    root.broadcastNotice = ""
+    var payload = { image_path: path }
+    if (mime) payload.mime = String(mime)
+    rpc("POST", "/push", payload, function(r) {
+      if (!r.ok) {
+        root.actionError = String(r.error || "broadcast image failed")
+        if (typeof onDone === "function") onDone(false)
+      } else {
+        root.broadcastNotice = root.strings
+          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+          : ("Sent to " + root.activeGroupName)
+        broadcastNoticeTimer.restart()
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      }
+    })
+  }
+
+  function broadcastFile(filePath, onDone) {
+    var path = String(filePath || "").trim()
+    if (!path) {
+      if (typeof onDone === "function") onDone(false)
+      return
+    }
+    root.actionError = ""
+    root.broadcastNotice = ""
+    rpc("POST", "/push", { file_path: path }, function(r) {
+      if (!r.ok) {
+        root.actionError = String(r.error || "broadcast file failed")
+        if (typeof onDone === "function") onDone(false)
+      } else {
+        root.broadcastNotice = root.strings
+          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+          : ("Sent to " + root.activeGroupName)
+        broadcastNoticeTimer.restart()
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      }
+    })
+  }
+
   function pushClipboard() {
     root.broadcast()
   }
@@ -538,6 +586,25 @@ Item {
         root.refreshGuests()
       } else {
         root.guestError = String(r.error || "failed to create guest link")
+      }
+    })
+  }
+
+  function createGuestForText(text, onDone) {
+    var payloadText = String(text || "")
+    if (!payloadText) {
+      if (typeof onDone === "function") onDone(false, null, "empty text")
+      return
+    }
+    root.guestError = ""
+    rpc("POST", "/guest", { mode: "read-once", ttl_seconds: 300, text: payloadText }, function(r) {
+      if (r.ok && r.body) {
+        root.refreshGuests()
+        if (typeof onDone === "function") onDone(true, r.body, "")
+      } else {
+        var err = String(r.error || "failed to create guest link")
+        root.guestError = err
+        if (typeof onDone === "function") onDone(false, null, err)
       }
     })
   }
