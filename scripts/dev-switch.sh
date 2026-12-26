@@ -1,103 +1,18 @@
 #!/usr/bin/env bash
+# Combined dev/prod switcher for CLI + Omarchy plugin (Linux).
+# Delegates CLI symlink & prod-cache management to scripts/cli-install.sh.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/ui.sh
 source "$ROOT_DIR/scripts/lib/ui.sh"
 
-BIN_DEST="${AIRCLIPBOARD_BIN_DEST:-$HOME/.local/bin/airclipboard}"
-LOCAL_BIN="$ROOT_DIR/cli/build/airclipboard"
 PLUGIN_DEST="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/airclipboard"
-BACKUP_DIR="${AIRCLIPBOARD_PROD_BACKUP_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/airclipboard/prod-backup}"
-BACKUP_BIN="$BACKUP_DIR/airclipboard"
 SERVICE_NAME="airclipboard.service"
-
-git_dev_version() {
-  local branch commit dirty=""
-  branch="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")"
-  commit="$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
-  if [[ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null || true)" ]]; then
-    dirty="-dirty"
-  fi
-  printf 'dev+%s@%s%s\n' "$branch" "$commit" "$dirty"
-}
-
-restart_daemon_service() {
-  if [[ "$(uname -s)" != "Linux" ]] || ! command -v systemctl >/dev/null 2>&1; then
-    return 0
-  fi
-  if systemctl --user cat "$SERVICE_NAME" >/dev/null 2>&1; then
-    ui_step "Restarting $SERVICE_NAME..."
-    if systemctl --user restart "$SERVICE_NAME"; then
-      ui_ok "Restarted $SERVICE_NAME"
-    else
-      ui_warn "Failed to restart $SERVICE_NAME (check: systemctl --user status $SERVICE_NAME)"
-    fi
-  else
-    ui_warn "$SERVICE_NAME is not installed; skipping daemon restart."
-  fi
-}
-
-build_local_cli() {
-  local version
-  version="$(git_dev_version)"
-  ui_step "Building local CLI ($version)..."
-  (
-    cd "$ROOT_DIR/cli"
-    if [[ "$(uname -s)" == "Linux" ]]; then
-      go generate ./internal/omarchy
-    fi
-    mkdir -p build
-    go build \
-      -ldflags "-s -w -X github.com/yuler/airclipboard/cli/internal/daemon.Version=${version} -X github.com/yuler/airclipboard/cli/internal/daemon.Channel=dev" \
-      -o build/airclipboard \
-      ./cmd/airclipboard
-  )
-  ui_ok "Built $LOCAL_BIN ($version)"
-}
-
-cmd_cli_link() {
-  build_local_cli
-  mkdir -p "$(dirname "$BIN_DEST")"
-
-  if [[ -e "$BIN_DEST" && ! -L "$BIN_DEST" ]]; then
-    mkdir -p "$BACKUP_DIR"
-    mv "$BIN_DEST" "$BACKUP_BIN"
-    ui_ok "Backed up production CLI to $BACKUP_BIN"
-  fi
-
-  ln -sfn "$LOCAL_BIN" "$BIN_DEST"
-  ui_ok "Linked $BIN_DEST -> $LOCAL_BIN"
-
-  restart_daemon_service
-}
-
-cmd_cli_prod() {
-  mkdir -p "$(dirname "$BIN_DEST")"
-
-  if [[ -e "$BIN_DEST" && ! -L "$BIN_DEST" ]]; then
-    ui_ok "CLI is already using production binary: $BIN_DEST"
-    return 0
-  fi
-
-  if [[ -f "$BACKUP_BIN" ]]; then
-    if [[ -L "$BIN_DEST" ]]; then
-      rm -f "$BIN_DEST"
-    fi
-    mv "$BACKUP_BIN" "$BIN_DEST"
-    chmod +x "$BIN_DEST"
-    ui_ok "Restored production CLI to $BIN_DEST"
-    restart_daemon_service
-  else
-    ui_err "No production CLI backup found at $BACKUP_BIN."
-    ui_warn "Reinstall the latest release or run 'airclipboard upgrade' to restore production."
-    return 1
-  fi
-}
 
 cmd_local() {
   ui_header "Switch to Local Dev"
-  cmd_cli_link
+  "$ROOT_DIR/scripts/cli-install.sh" local "$@"
 
   if [[ "$(uname -s)" == "Linux" ]] && command -v omarchy-shell >/dev/null 2>&1; then
     "$ROOT_DIR/scripts/omarchy-plugin.sh" install
@@ -111,9 +26,9 @@ cmd_local() {
 
 cmd_prod() {
   ui_header "Switch Back to Production"
-  # Keep going if the CLI cannot be restored so the plugin backup is still restored.
+  # Keep going if the CLI cannot be restored so the plugin is still restored.
   local cli_rc=0
-  cmd_cli_prod || cli_rc=$?
+  "$ROOT_DIR/scripts/cli-install.sh" prod "$@" || cli_rc=$?
 
   if [[ "$(uname -s)" == "Linux" ]] && command -v omarchy-shell >/dev/null 2>&1; then
     "$ROOT_DIR/scripts/omarchy-plugin.sh" install-prod
@@ -143,23 +58,8 @@ describe_git_dir() {
 cmd_status() {
   ui_header "AirClipboard Dev / Prod Status"
 
-  # 1. CLI binary
-  if [[ -L "$BIN_DEST" ]]; then
-    local target ver=""
-    target="$(readlink -f "$BIN_DEST" 2>/dev/null || readlink "$BIN_DEST")"
-    if [[ -x "$BIN_DEST" ]]; then
-      ver="$("$BIN_DEST" --version 2>/dev/null | head -n 1 || true)"
-    fi
-    printf 'CLI binary : DEV  (%s -> %s)\n' "$BIN_DEST" "$target"
-    [[ -n "$ver" ]] && printf '             %s\n' "$ver"
-  elif [[ -x "$BIN_DEST" ]]; then
-    local ver=""
-    ver="$("$BIN_DEST" --version 2>/dev/null | head -n 1 || true)"
-    printf 'CLI binary : PROD (%s)\n' "$BIN_DEST"
-    [[ -n "$ver" ]] && printf '             %s\n' "$ver"
-  else
-    printf 'CLI binary : MISSING (%s)\n' "$BIN_DEST"
-  fi
+  # 1. CLI binary + prod cache
+  "$ROOT_DIR/scripts/cli-install.sh" status
 
   # 2. Systemd daemon
   if [[ "$(uname -s)" == "Linux" ]] && command -v systemctl >/dev/null 2>&1; then
@@ -220,13 +120,6 @@ PY
   else
     printf 'Plugin     : NOT INSTALLED (%s)\n' "$PLUGIN_DEST"
   fi
-
-  # 4. Prod backup status
-  if [[ -f "$BACKUP_BIN" ]]; then
-    printf 'Prod backup: %s (cli)\n' "$BACKUP_DIR"
-  else
-    printf 'Prod backup: none\n'
-  fi
 }
 
 subcommand="${1:-}"
@@ -240,8 +133,8 @@ case "$subcommand" in
   local) cmd_local "$@" ;;
   prod) cmd_prod "$@" ;;
   status) cmd_status "$@" ;;
-  cli-link) cmd_cli_link "$@" ;;
-  cli-prod) cmd_cli_prod "$@" ;;
+  cli-link) exec "$ROOT_DIR/scripts/cli-install.sh" local "$@" ;;
+  cli-prod) exec "$ROOT_DIR/scripts/cli-install.sh" prod "$@" ;;
   *)
     ui_err "Unknown subcommand: $subcommand (expected: local, prod, status, cli-link, cli-prod)"
     exit 1

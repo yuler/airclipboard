@@ -24,7 +24,7 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
         super.init()
         let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
         let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        guard !key.isEmpty, !underTest else { return }
+        guard !AppIdentity.isDevBuild, !key.isEmpty, !underTest else { return }
         let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
         controller = c
         automaticallyChecks = c.updater.automaticallyChecksForUpdates
