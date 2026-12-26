@@ -12,12 +12,27 @@ Multi-platform encrypted clipboard sync. See [`README.md`](./README.md) for the 
 | `cli/`         | Go CLI / daemon / TUI                                                    |
 | `macos/`       | Swift menu bar app                                                       |
 | `ios/`         | Swift AppIntent + Share Extension                                        |
-| `android/`     | Kotlin TileService + ACTION_PROCESS_TEXT                                 |
-| `web/`         | Static HTML + TS guest / emergency page                                  |
-| `cf-worker/`   | Cloudflare Worker one-click deploy                                       |
+| `website/`     | Static landing page + installer (`website/public`)                       |
+| `plugins/`     | Ecosystem plugins (e.g. `plugins/omarchy/`)                              |
 | `spec/`        | Protocol docs + cross-language E2EE test vectors                         |
 | `docs/`        | Architecture and ADRs                                                    |
 | `docs/agents/` | Agent configuration (issue tracker, triage labels, domain docs)          |
+
+## Common Tasks (`mise`)
+
+Run `mise run menu` for the interactive picker, or invoke tasks directly:
+
+| Task                          | Purpose                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `mise run check`              | Run lint + test across all modules                                               |
+| `mise run cli:install`        | Build local CLI and symlink `~/.local/bin/airclipboard`                          |
+| `mise run cli:install:prod`   | Download/cache production CLI from GitHub Releases and symlink it                |
+| `mise run cli:status`         | Show active CLI binary (local vs prod) and version                               |
+| `mise run macos:dev`          | Build Debug `AirClipboard Dev.app` in `macos/.build/` (Canary isolated) & launch |
+| `mise run macos:install`      | Build local Release `AirClipboard Dev.app` into `/Applications/` & launch        |
+| `mise run macos:install:prod` | Download latest production DMG from GitHub Releases into `/Applications/`        |
+| `mise run ios:gen`            | Generate `ios/AirClipboard.xcodeproj` via XcodeGen                               |
+| `mise run website:dev`        | Serve `website/public` locally with Bun                                          |
 
 ## Rules
 

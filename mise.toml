@@ -1,12 +1,13 @@
 # Project toolchain & daily tasks managed by mise (https://mise.jdx.dev)
-# Swift / xcodebuild on macOS is provided by Xcode rather than mise.
+# Run `mise install` once, then `mise run menu` (or `mise tasks`).
+# Note: Xcode / Swift on macOS and Android SDK are provided by the host OS rather than mise.
 
 [tools]
-go = "latest"
+go = "1.27"
 rust = { version = "stable", components = "rustfmt,clippy" }
-bun = "latest"
-gum = "latest"
-xcodegen = { version = "latest", os = ["macos"], bin = "asc" }
+bun = "1.3"
+gum = "0.17"
+xcodegen = { version = "2.48", os = ["macos"] }
 # App Store Connect CLI: provisioning profiles and TestFlight uploads (scripts/ios-testflight.sh).
 "github:rorkai/App-Store-Connect-CLI" = { version = "latest", os = ["macos"], bin = "asc" }
 
@@ -38,25 +39,52 @@ depends = ["cli:fmt", "relay:fmt"]
 
 [tasks.clean]
 description = "Remove build artifacts across all modules"
-depends = ["cli:clean", "relay:clean", "macos:clean", "ios:clean"]
+depends = ["cli:clean", "relay:clean", "macos:clean", "ios:clean", "website:clean"]
 
 [tasks.prototypes]
 description = "Select a prototype under prototypes/ and open it in the browser (accepts optional name)"
 run = "./scripts/prototypes.sh"
 
-# ── Local Dev / Prod Switch ───────────────────────────────────────────────────
+# ── Local Dev / Prod Switch (Linux CLI + Omarchy) ─────────────────────────────
 
 [tasks."dev:local"]
-description = "Switch CLI binary + Omarchy plugin to local dev build/symlink (backs up prod, restarts daemon & rescans)"
+description = "Switch CLI binary + Omarchy plugin to local dev build/symlink (restarts daemon & rescans)"
 run = "./scripts/dev-switch.sh local"
 
 [tasks."dev:prod"]
-description = "Restore backed-up production CLI binary + Omarchy plugin (restarts daemon & rescans)"
+description = "Switch CLI binary + Omarchy plugin back to production (restarts daemon & rescans)"
 run = "./scripts/dev-switch.sh prod"
 
 [tasks."dev:status"]
-description = "Show whether CLI binary, systemd daemon, and Omarchy plugin are running dev or prod"
+description = "Show whether CLI binary, systemd daemon, and Omarchy plugin are running local or prod"
 run = "./scripts/dev-switch.sh status"
+
+# ── Website (Static) ──────────────────────────────────────────────────────────
+
+[tasks."website:dev"]
+description = "Start local static dev server for website/public (default http://localhost:4321)"
+dir = "website"
+run = '''
+PORT="${PORT:-4321}" bun -e '
+  const port = Number(process.env.PORT || 4321);
+  Bun.serve({
+    port,
+    async fetch(req) {
+      const url = new URL(req.url);
+      const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
+      const file = Bun.file("./public" + pathname);
+      if (await file.exists()) return new Response(file);
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+  console.log(`Serving website/public at http://localhost:${port}`);
+'
+'''
+
+[tasks."website:clean"]
+description = "Remove generated website release metadata and build output"
+dir = "website"
+run = "rm -rf public/releases dist"
 
 # ── CLI (Go) ──────────────────────────────────────────────────────────────────
 
@@ -70,18 +98,22 @@ dir = "cli"
 run = "go generate ./internal/omarchy"
 
 [tasks."cli:build"]
-description = "Build airclipboard binary into cli/build/airclipboard"
+description = "Build airclipboard binary into cli/.build/airclipboard"
 depends = ["cli:bundle-omarchy"]
 dir = "cli"
-run = "mkdir -p build && go build -o build/airclipboard ./cmd/airclipboard"
+run = "mkdir -p .build && go build -o .build/airclipboard ./cmd/airclipboard"
 
-[tasks."cli:link"]
-description = "Build local dev CLI, symlink ~/.local/bin/airclipboard (backing up prod), and restart daemon"
-run = "./scripts/dev-switch.sh cli-link"
+[tasks."cli:install"]
+description = "Build local CLI (pass -- --release for stripped build), symlink ~/.local/bin/airclipboard, and restart daemon"
+run = "./scripts/cli-install.sh local"
 
-[tasks."cli:prod"]
-description = "Restore backed-up production ~/.local/bin/airclipboard and restart daemon"
-run = "./scripts/dev-switch.sh cli-prod"
+[tasks."cli:install:prod"]
+description = "Download/cache production CLI from GitHub Releases, symlink ~/.local/bin/airclipboard, and restart daemon"
+run = "./scripts/cli-install.sh prod"
+
+[tasks."cli:status"]
+description = "Show whether ~/.local/bin/airclipboard points to local or prod + version"
+run = "./scripts/cli-install.sh status"
 
 [tasks."cli:test"]
 description = "Run Go unit tests with race detector"
@@ -164,7 +196,7 @@ depends = ["relay:lint", "relay:test"]
 
 # ── macOS (Swift / Xcode) ─────────────────────────────────────────────────────
 
-[tasks."macos:project"]
+[tasks."macos:gen"]
 description = "Generate macos/AirClipboard.xcodeproj via xcodegen"
 hide = true
 dir = "macos"
@@ -176,21 +208,25 @@ run = "./scripts/macos-bundle-daemon.sh"
 
 [tasks."macos:build"]
 description = "Build Debug AirClipboard.app"
-depends = ["macos:project"]
+depends = ["macos:gen"]
 dir = "macos"
 run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -configuration Debug -derivedDataPath .build/dd build"
 
+[tasks."macos:dev"]
+description = "Build Debug AirClipboard Dev.app in macos/.build/ (Canary isolated) and launch it"
+run = "./scripts/macos-dev.sh"
+
 [tasks."macos:install"]
-description = "Build signed Release AirClipboard.app, install to /Applications, and launch it"
+description = "Build local Release AirClipboard Dev.app (Canary isolated), install to /Applications/AirClipboard Dev.app, and launch"
 run = "./scripts/macos-install.sh"
 
-[tasks."macos:dev"]
-description = "Build Debug AirClipboard.app, restart and launch it"
-run = "./scripts/macos-dev.sh"
+[tasks."macos:install:prod"]
+description = "Download latest signed production AirClipboard.app from GitHub Releases and install to /Applications/AirClipboard.app"
+run = "./scripts/macos-install-prod.sh"
 
 [tasks."macos:test"]
 description = "Run macOS AirClipboard unit tests"
-depends = ["macos:project"]
+depends = ["macos:gen"]
 dir = "macos"
 run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -derivedDataPath .build/dd test"
 
@@ -205,7 +241,7 @@ run = "rm -rf .build AirClipboard.xcodeproj"
 
 # ── iOS (Swift / Xcode) ───────────────────────────────────────────────────────
 
-[tasks."ios:project"]
+[tasks."ios:gen"]
 description = "Generate ios/AirClipboard.xcodeproj via xcodegen (APPLE_TEAM_ID from env or .env)"
 run = "./scripts/ios-project.sh"
 
@@ -216,7 +252,7 @@ run = "swift test"
 
 [tasks."ios:build"]
 description = "Build AirClipboard for the iOS Simulator without code signing"
-depends = ["ios:project"]
+depends = ["ios:gen"]
 dir = "ios"
 run = "xcodebuild -project AirClipboard.xcodeproj -scheme AirClipboard -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/dd CODE_SIGNING_ALLOWED=NO build"
 
@@ -230,7 +266,7 @@ run = "./scripts/ios-testflight.sh"
 
 [tasks."ios:open"]
 description = "Generate and open ios/AirClipboard.xcodeproj in Xcode (run on a device from there)"
-depends = ["ios:project"]
+depends = ["ios:gen"]
 dir = "ios"
 run = "open AirClipboard.xcodeproj"
 

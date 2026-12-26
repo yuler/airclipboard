@@ -184,7 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let view = SettingsView(model: model, updater: updater, history: history, hotKey: hotKey)
             let hosting = NSHostingController(rootView: view)
             let created = SettingsWindow(contentViewController: hosting)
-            created.title = String(localized: "AirClipboard Settings")
+            created.title = AppIdentity.isDevBuild
+                ? "\(AppIdentity.appName) Settings"
+                : String(localized: "AirClipboard Settings")
             created.styleMask = [.titled, .closable]
             created.isReleasedWhenClosed = false
             created.delegate = self

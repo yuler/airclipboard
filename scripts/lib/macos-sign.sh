@@ -104,10 +104,52 @@ macos_codesign() {
   fi
 }
 
-# Inside-out codesign of AirClipboard.app (bundled daemon, Sparkle helpers, and app bundle).
+# Generate an amber DEV-badged AppIconDev.icns and apply it to a built .app bundle before signing.
+macos_apply_dev_icon() {
+  local app=$1 root=$2 work=$3
+  local src_png="$root/macos/AirClipboard/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png"
+  if [[ ! -f "$src_png" ]]; then
+    return 0
+  fi
+
+  local dev_png="$work/AppIconDev.png"
+  local iconset="$work/AppIconDev.iconset"
+  local icns="$work/AppIconDev.icns"
+
+  swift "$root/scripts/macos-dev-icon.swift" "$src_png" "$dev_png"
+  rm -rf "$iconset"
+  mkdir -p "$iconset"
+
+  local spec size name
+  for spec in \
+    "16 icon_16x16.png" \
+    "32 icon_16x16@2x.png" \
+    "32 icon_32x32.png" \
+    "64 icon_32x32@2x.png" \
+    "128 icon_128x128.png" \
+    "256 icon_128x128@2x.png" \
+    "256 icon_256x256.png" \
+    "512 icon_256x256@2x.png" \
+    "512 icon_512x512.png" \
+    "1024 icon_512x512@2x.png"; do
+    size=${spec%% *}
+    name=${spec#* }
+    sips -z "$size" "$size" "$dev_png" --out "$iconset/$name" >/dev/null
+  done
+
+  iconutil -c icns "$iconset" -o "$icns"
+  cp "$icns" "$app/Contents/Resources/AppIconDev.icns"
+  /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$app/Contents/Info.plist" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIconDev" "$app/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIconDev" "$app/Contents/Info.plist"
+}
+
+# Inside-out codesign of AirClipboard.app / AirClipboard Dev.app (bundled daemon, Sparkle helpers, and app bundle).
 macos_sign_app() {
   local app=$1
-  macos_codesign --options runtime --identifier dev.yuler.airclipboard.daemon "$app/Contents/Helpers/airclipboard"
+  local bundle_id
+  bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" 2>/dev/null || echo "dev.yuler.airclipboard")
+  macos_codesign --options runtime --identifier "${bundle_id}.daemon" "$app/Contents/Helpers/airclipboard"
   # Sparkle ships pre-built helpers; re-sign them with our identity (inside-out) so verification/notarization accepts them.
   local sparkle=$app/Contents/Frameworks/Sparkle.framework/Versions/B
   if [[ -d $sparkle ]]; then

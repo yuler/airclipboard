@@ -6,7 +6,7 @@ enum ImagePreviewOpener {
 
     static var defaultPreviewDirectory: URL {
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("AirClipboardPreview", isDirectory: true)
+            .appendingPathComponent(AppIdentity.previewDirectoryName(), isDirectory: true)
     }
 
     static func resolvedFilename(filename: String?, mime: String?, date: Date = Date()) -> String {
