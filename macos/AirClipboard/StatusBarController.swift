@@ -103,22 +103,46 @@ final class StatusBarController: NSObject {
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
         let assetName = model.paused ? "MenuBarIconPaused" : "MenuBarIcon"
-        let image = NSImage(named: assetName)
+        let baseImage = NSImage(named: assetName)
             ?? NSImage(
                 systemSymbolName: model.paused ? "paperclip.badge.ellipsis" : "paperclip",
-                accessibilityDescription: "AirClipboard"
+                accessibilityDescription: AppIdentity.appName
             )
-        image?.isTemplate = true
-        image?.accessibilityDescription = "AirClipboard"
+        let image: NSImage?
+        if AppIdentity.isDevBuild, let baseImage {
+            image = tintedDevStatusIcon(from: baseImage)
+        } else {
+            baseImage?.isTemplate = true
+            image = baseImage
+        }
+        image?.accessibilityDescription = AppIdentity.appName
         button.image = image
 
         let disconnected = model.attachment != .attached
         button.appearsDisabled = disconnected
-        button.toolTip = disconnected
-            ? String(localized: "AirClipboard (Daemon disconnected)")
-            : (model.paused
-                ? String(localized: "AirClipboard (Paused)")
-                : String(localized: "AirClipboard"))
+        if AppIdentity.isDevBuild {
+            button.toolTip = disconnected
+                ? "\(AppIdentity.appName) (Daemon disconnected)"
+                : (model.paused ? "\(AppIdentity.appName) (Paused)" : AppIdentity.appName)
+        } else {
+            button.toolTip = disconnected
+                ? String(localized: "AirClipboard (Daemon disconnected)")
+                : (model.paused
+                    ? String(localized: "AirClipboard (Paused)")
+                    : String(localized: "AirClipboard"))
+        }
+    }
+
+    private func tintedDevStatusIcon(from source: NSImage) -> NSImage {
+        let size = source.size
+        let tinted = NSImage(size: size, flipped: false) { rect in
+            source.draw(in: rect)
+            NSColor(srgbRed: 0.96, green: 0.65, blue: 0.14, alpha: 1.0).set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.isTemplate = false
+        return tinted
     }
 
     // MARK: Click Handling
@@ -218,8 +242,11 @@ final class StatusBarController: NSObject {
         stopQuitItem.target = self
         menu.addItem(stopQuitItem)
 
+        let quitTitle = AppIdentity.isDevBuild
+            ? "Quit \(AppIdentity.appName)"
+            : String(localized: "Quit AirClipboard")
         let quitItem = NSMenuItem(
-            title: String(localized: "Quit AirClipboard"),
+            title: quitTitle,
             action: #selector(quitAction),
             keyEquivalent: "q"
         )

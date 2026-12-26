@@ -97,11 +97,14 @@ final class ClipboardHistoryStore: ObservableObject {
         localSourceName = trimmed
     }
 
-    nonisolated static func defaultStorageURL(fileManager: FileManager = .default) -> URL {
+    nonisolated static func defaultStorageURL(
+        fileManager: FileManager = .default,
+        isDev: Bool = AppIdentity.isDevBuild
+    ) -> URL {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base
-            .appendingPathComponent("AirClipboard", isDirectory: true)
+            .appendingPathComponent(AppIdentity.applicationSupportDirectoryName(isDev: isDev), isDirectory: true)
             .appendingPathComponent("history.json")
     }
 
