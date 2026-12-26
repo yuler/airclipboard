@@ -125,7 +125,11 @@ download_prod_cli() {
   local asset_key work meta api_json bin_url sha_url resolved_version bin_name tmp_bin sha_file expected actual
   asset_key="$(resolve_platform_asset_key)"
   work="$(mktemp -d "${TMPDIR:-/tmp}/airclipboard-cli-prod.XXXXXX")"
-  trap 'rm -rf "$work"' RETURN
+  # Keep the temp dir in a global and tolerate it being unset: a RETURN trap stays
+  # installed after this function returns and fires again when the caller returns,
+  # when the local $work is out of scope (unbound under set -u).
+  DOWNLOAD_WORK="$work"
+  trap 'rm -rf "${DOWNLOAD_WORK:-}"' RETURN
 
   ui_step "Resolving latest CLI release (${asset_key}) from ${REPO}..."
   if [[ -n "${VERSION:-}" ]]; then
