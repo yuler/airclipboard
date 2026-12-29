@@ -410,8 +410,11 @@ WantedBy=graphical-session.target
 	}
 	if migratedLegacy {
 		// Move the enable symlink from default.target.wants to graphical-session.target.wants.
-		if _, err := runner.Run(ctx, "systemctl", "--user", "reenable", ServiceName); err != nil {
-			fmt.Fprintf(out, "Warning: systemctl --user reenable %s failed: %v\n", ServiceName, err)
+		// reenable also enables a disabled unit, so only do it when the service is enabled.
+		if _, err := runner.Run(ctx, "systemctl", "--user", "is-enabled", "--quiet", ServiceName); err == nil {
+			if _, err := runner.Run(ctx, "systemctl", "--user", "reenable", ServiceName); err != nil {
+				fmt.Fprintf(out, "Warning: systemctl --user reenable %s failed: %v\n", ServiceName, err)
+			}
 		}
 	}
 	if upgrade {

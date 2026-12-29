@@ -330,6 +330,66 @@ WantedBy=default.target
 	}
 }
 
+func TestUpgradeMigrationKeepsDisabledServiceDisabled(t *testing.T) {
+	if !Supported {
+		t.Skip("omarchy upgrade tests require linux build")
+	}
+
+	paths := tempPaths(t)
+	runner := &fakeRunner{
+		bins: map[string]bool{
+			"omarchy-shell":         true,
+			"omarchy-plugin-enable": true,
+			"systemctl":             true,
+		},
+		errs: map[string]error{
+			"systemctl --user is-enabled --quiet airclipboard.service": errors.New("disabled"),
+		},
+	}
+
+	if err := Install(context.Background(), paths, runner, InstallOptions{Version: "1.0.0"}); err != nil {
+		t.Fatalf("initial install failed: %v", err)
+	}
+
+	legacyUnit := `[Unit]
+Description=AirClipboard encrypted clipboard sync daemon
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/airclipboard daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+`
+	if err := os.WriteFile(paths.SystemdUnitPath(), []byte(legacyUnit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runner.calls = nil
+	if err := Install(context.Background(), paths, runner, InstallOptions{Upgrade: true, Version: "1.1.0"}); err != nil {
+		t.Fatalf("upgrade install failed: %v", err)
+	}
+
+	gotBytes, err := os.ReadFile(paths.SystemdUnitPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	if !strings.Contains(got, "WantedBy=graphical-session.target") || strings.Contains(got, "WantedBy=default.target") {
+		t.Fatalf("expected graphical-session.target migration, got:\n%s", got)
+	}
+
+	for _, c := range runner.calls {
+		if strings.Join(c, " ") == "systemctl --user reenable airclipboard.service" {
+			t.Fatalf("reenable would enable a disabled service, calls: %v", runner.calls)
+		}
+	}
+}
+
 func TestEmbeddedAssetsInSync(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("embedded assets are only compiled on linux")
