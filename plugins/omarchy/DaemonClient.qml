@@ -393,7 +393,7 @@ Item {
       if (meta.width && Number(meta.width) > 0) payload.width = Number(meta.width)
       if (meta.height && Number(meta.height) > 0) payload.height = Number(meta.height)
       if (meta.duration && Number(meta.duration) > 0) payload.duration = Number(meta.duration)
-      if (meta.thumbnail) payload.thumbnail = String(meta.thumbnail)
+      if (meta.thumbnail) payload.thumbnail_base64 = String(meta.thumbnail)
     }
     rpc("POST", "/push", payload, function(r) {
       if (!r.ok) {

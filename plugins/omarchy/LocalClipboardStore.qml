@@ -93,16 +93,35 @@ Item {
     root._recentFilePaths = next
   }
 
-  function _isRecentFilePathText(text) {
-    var trimmed = String(text || "").trim()
+  function _isRecentFilePathToken(token) {
+    var trimmed = String(token || "").trim()
     if (!trimmed) return false
+    var now = Date.now()
     var ts = root._recentFilePaths[trimmed]
-    if (ts && (Date.now() - ts) < 2500) return true
+    if (ts && (now - ts) < 2500) return true
     var decoded = UnifiedHistory.decodeFileUri(trimmed)
-    if (decoded && root._recentFilePaths[decoded] && (Date.now() - root._recentFilePaths[decoded]) < 2500) {
+    if (decoded && root._recentFilePaths[decoded] && (now - root._recentFilePaths[decoded]) < 2500) {
       return true
     }
     return false
+  }
+
+  // True when the text is one recently captured file path, or a newline-separated
+  // list of them (file managers expose every copied path as plain text).
+  function _isRecentFilePathText(text) {
+    var trimmed = String(text || "").trim()
+    if (!trimmed) return false
+    if (root._isRecentFilePathToken(trimmed)) return true
+    var lines = trimmed.split(/\r?\n/)
+    if (lines.length < 2) return false
+    var saw = false
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i] || "").trim()
+      if (!line) continue
+      saw = true
+      if (!root._isRecentFilePathToken(line)) return false
+    }
+    return saw
   }
 
   function addCapturedJson(line) {
@@ -124,7 +143,7 @@ Item {
           var e = root.localHistory[i]
           if (i < 3 && e && e.type === "text") {
             var et = String(e.text || "").trim()
-            if (et === normalized.path || UnifiedHistory.decodeFileUri(et) === normalized.path) {
+            if (root._isRecentFilePathText(et)) {
               continue
             }
           }
