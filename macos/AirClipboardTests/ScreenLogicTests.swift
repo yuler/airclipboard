@@ -251,4 +251,31 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: "direct+relay"), String(localized: "LAN + Relay"))
         XCTAssertEqual(ConnectedPeersStrip.routeLabel(for: ""), "")
     }
+
+    func testBlindRelayToggleLogic() {
+        // Default OFF when relay_url is nil, empty, or whitespace.
+        XCTAssertFalse(SettingsView.isRelayEnabled(for: nil))
+        XCTAssertFalse(SettingsView.isRelayEnabled(for: ""))
+        XCTAssertFalse(SettingsView.isRelayEnabled(for: "   "))
+        XCTAssertTrue(SettingsView.isRelayEnabled(for: "https://relay.example.com"))
+
+        // Only clear daemon config on disable when a relay_url is currently configured.
+        XCTAssertFalse(SettingsView.shouldClearRelayOnDisable(currentStatusRelayURL: nil))
+        XCTAssertFalse(SettingsView.shouldClearRelayOnDisable(currentStatusRelayURL: ""))
+        XCTAssertTrue(SettingsView.shouldClearRelayOnDisable(currentStatusRelayURL: "https://relay.example.com"))
+
+        // Saving with relay disabled always resolves to empty string; enabled trims whitespace.
+        XCTAssertEqual(
+            SettingsView.resolvedRelayURLForSave(relayEnabled: false, input: "https://relay.example.com"),
+            ""
+        )
+        XCTAssertEqual(
+            SettingsView.resolvedRelayURLForSave(relayEnabled: true, input: "  https://relay.example.com  "),
+            "https://relay.example.com"
+        )
+        XCTAssertEqual(
+            SettingsView.resolvedRelayURLForSave(relayEnabled: true, input: "   "),
+            ""
+        )
+    }
 }

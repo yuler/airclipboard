@@ -10,6 +10,7 @@ struct SettingsView: View {
 
     @State private var deviceName = ""
     @State private var directPort = "47890"
+    @State private var relayEnabled = false
     @State private var relayURL = ""
     @State private var relayToken = ""
     @State private var loadedFromStatus = false
@@ -37,9 +38,9 @@ struct SettingsView: View {
                 syncFieldsFromStatus(force: false)
             }
         }
-        .onChange(of: model.status) { _, _ in
-            if !loadedFromStatus {
-                syncFieldsFromStatus(force: true)
+        .onChange(of: model.status) { oldValue, newValue in
+            if !loadedFromStatus || oldValue?.activeGroupId != newValue?.activeGroupId {
+                syncFieldsFromStatus(force: true, resetRelayInput: true)
             }
         }
     }
@@ -253,18 +254,33 @@ struct SettingsView: View {
                     }
 
                     Section("Blind Relay") {
-                        TextField("Relay URL", text: $relayURL, prompt: Text("http://192.168.1.10:47891"))
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(.body, design: .monospaced))
+                        Toggle(
+                            String(localized: "Enable cross-network relay"),
+                            isOn: Binding(
+                                get: { relayEnabled },
+                                set: { setRelayEnabled($0) }
+                            )
+                        )
+                        .disabled(model.isBusy)
 
-                        SecureField("Relay Token (optional)", text: $relayToken, prompt: Text(st.relayTokenSet == true ? "Configured (leave blank to keep)" : "None"))
-                            .textFieldStyle(.roundedBorder)
+                        if relayEnabled {
+                            TextField("Relay URL", text: $relayURL, prompt: Text("http://192.168.1.10:47891"))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(.body, design: .monospaced))
 
-                        HStack {
-                            Circle()
-                                .fill(st.connected ? Color.green : Color.secondary.opacity(0.5))
-                                .frame(width: 8, height: 8)
-                            Text(st.connected ? "Relay connected" : "Relay disconnected (LAN Direct still works)")
+                            SecureField("Relay Token (optional)", text: $relayToken, prompt: Text(st.relayTokenSet == true ? "Configured (leave blank to keep)" : "None"))
+                                .textFieldStyle(.roundedBorder)
+
+                            HStack {
+                                Circle()
+                                    .fill(st.connected ? Color.green : Color.secondary.opacity(0.5))
+                                    .frame(width: 8, height: 8)
+                                Text(st.connected ? "Relay connected" : "Relay disconnected (LAN Direct still works)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text("LAN-only mode (Blind Relay disabled)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -327,28 +343,63 @@ struct SettingsView: View {
         }
     }
 
-    private func syncFieldsFromStatus(force: Bool) {
+    private func syncFieldsFromStatus(force: Bool, resetRelayInput: Bool = false) {
         guard let st = model.status else { return }
         if !force && loadedFromStatus { return }
         deviceName = st.deviceName
         directPort = extractPortDisplay(from: st.listenAddr ?? st.directAddr ?? ":47890")
-        relayURL = st.relayUrl ?? ""
+        let statusRelayURL = (st.relayUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        relayEnabled = Self.isRelayEnabled(for: statusRelayURL)
+        if resetRelayInput || !loadedFromStatus || !statusRelayURL.isEmpty {
+            relayURL = statusRelayURL
+        }
         relayToken = ""
         loadedFromStatus = true
     }
 
+    private func setRelayEnabled(_ enabled: Bool) {
+        guard enabled != relayEnabled else { return }
+        relayEnabled = enabled
+        if !enabled, Self.shouldClearRelayOnDisable(currentStatusRelayURL: model.status?.relayUrl) {
+            Task {
+                let ok = await model.updateConfig(
+                    deviceName: nil,
+                    listenAddr: nil,
+                    relayUrl: "",
+                    relayToken: nil
+                )
+                if !ok {
+                    relayEnabled = Self.isRelayEnabled(for: model.status?.relayUrl)
+                }
+            }
+        }
+    }
+
     private func saveNetworkSettings() async {
         let listenAddr = normalizeListenAddr(directPort)
-        let tokenToSend: String? = relayToken.isEmpty ? nil : relayToken
+        let resolvedRelayURL = Self.resolvedRelayURLForSave(relayEnabled: relayEnabled, input: relayURL)
+        let tokenToSend: String? = (relayEnabled && !relayToken.isEmpty) ? relayToken : nil
         let ok = await model.updateConfig(
             deviceName: nil,
             listenAddr: listenAddr,
-            relayUrl: relayURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            relayUrl: resolvedRelayURL,
             relayToken: tokenToSend
         )
         if ok {
             syncFieldsFromStatus(force: true)
         }
+    }
+
+    static func isRelayEnabled(for relayUrl: String?) -> Bool {
+        !(relayUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func shouldClearRelayOnDisable(currentStatusRelayURL: String?) -> Bool {
+        isRelayEnabled(for: currentStatusRelayURL)
+    }
+
+    static func resolvedRelayURLForSave(relayEnabled: Bool, input: String) -> String {
+        relayEnabled ? input.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
     private func extractPortDisplay(from addr: String) -> String {
