@@ -74,6 +74,9 @@ func TestLANBlobPushServeAndDownloadRoundTrip(t *testing.T) {
 	// Start sender's Direct HTTP server.
 	senderDirect := httptest.NewServer(sender.directMux())
 	defer senderDirect.Close()
+	sender.mu.Lock()
+	sender.directAddr = senderDirect.Listener.Addr().String()
+	sender.mu.Unlock()
 
 	// Create a 4 MiB + 64 KiB file (> 4 MiB inline limit, <= 100 MiB LAN blob cap).
 	const fileSize = crypto.MaxMediaBytes + 64*1024
@@ -187,6 +190,9 @@ func TestLANBlobPushServeAndDownloadRoundTrip(t *testing.T) {
 	}
 
 	// RebroadcastRecent on receiver should work from SavedPath.
+	receiver.mu.Lock()
+	receiver.directAddr = "127.0.0.1:41920"
+	receiver.mu.Unlock()
 	if _, err := receiver.RebroadcastRecent(context.Background(), envWithURL.ID); err != nil {
 		t.Fatalf("RebroadcastRecent LAN blob: %v", err)
 	}
@@ -344,5 +350,30 @@ func TestPushClipboardSupportsFileURLsAndWriteRecentAutoDownloadsLANBlob(t *test
 	receiver.mu.Unlock()
 	if _, err := os.Stat(gotPaths[0]); !os.IsNotExist(err) {
 		t.Fatalf("expected inbox file %s to be cleaned up on delete, err=%v", gotPaths[0], err)
+	}
+}
+
+func TestPushFileRejectsLargeFileWithoutDirectListener(t *testing.T) {
+	sender, _, _, _ := newPairedDaemonPair(t, "http://127.0.0.1:1")
+	largePath := filepath.Join(t.TempDir(), "clip.mp4")
+	f, err := os.Create(largePath)
+	if err != nil {
+		t.Fatalf("create sparse file: %v", err)
+	}
+	if err := f.Truncate(crypto.MaxMediaBytes + 1024); err != nil {
+		_ = f.Close()
+		t.Fatalf("truncate: %v", err)
+	}
+	_ = f.Close()
+
+	_, err = sender.PushFileWithMeta(context.Background(), largePath, FilePushMeta{
+		Filename: "clip.mp4",
+		Mime:     "video/mp4",
+	})
+	if err == nil {
+		t.Fatalf("expected error when pushing >4 MiB file without direct listener")
+	}
+	if !strings.Contains(err.Error(), "LAN direct listener") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

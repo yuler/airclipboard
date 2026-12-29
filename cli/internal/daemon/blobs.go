@@ -466,6 +466,9 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		return transport.PushResult{}, err
 	}
 	blobID := crypto.EncodeB64URL(blobIDBytes)
+	if d.DirectAddr() == "" {
+		return transport.PushResult{}, fmt.Errorf("%w: LAN direct listener is unavailable for files over 4 MB", ErrInvalidConfig)
+	}
 	directURLs := d.localDirectURLs()
 	nowUnix := time.Now().UTC().Unix()
 

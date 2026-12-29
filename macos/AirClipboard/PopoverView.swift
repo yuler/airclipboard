@@ -9,12 +9,16 @@ struct PopoverView: View {
     @ObservedObject var hotKey: HotKeyManager
     let onOpenSettings: () -> Void
     let onOpenHistory: () -> Void
-    let onPreviewImage: (RecentPayload) -> Void
+    let onPreviewItem: (HistoryItem) -> Void
 
     @State private var showingNewGroup = false
     @State private var newGroupName = ""
-    @State private var copiedItemId: String?
+    @State private var copiedItemId: UUID?
     @State private var copiedResetTask: Task<Void, Never>?
+    @State private var broadcastingItemId: UUID?
+    @State private var recentFeedbackMessage: String?
+    @State private var recentFeedbackIsError = false
+    @State private var feedbackResetTask: Task<Void, Never>?
 
     @State private var hoveringPause = false
     @State private var hoveringSettings = false
@@ -86,6 +90,8 @@ struct PopoverView: View {
         .onDisappear {
             copiedResetTask?.cancel()
             copiedItemId = nil
+            feedbackResetTask?.cancel()
+            recentFeedbackMessage = nil
         }
         .alert("New Device Group", isPresented: $showingNewGroup) {
             TextField("Group Name (e.g. Work)", text: $newGroupName)
@@ -239,7 +245,7 @@ struct PopoverView: View {
         return String(localized: "Show Shared History")
     }
 
-    private func flashCopied(_ id: String) {
+    private func flashCopied(_ id: UUID) {
         copiedResetTask?.cancel()
         copiedItemId = id
         copiedResetTask = Task {
@@ -248,6 +254,43 @@ struct PopoverView: View {
             if copiedItemId == id {
                 copiedItemId = nil
             }
+        }
+    }
+
+    private func showRecentFeedback(_ message: String, isError: Bool) {
+        feedbackResetTask?.cancel()
+        recentFeedbackMessage = message
+        recentFeedbackIsError = isError
+        feedbackResetTask = Task {
+            try? await Task.sleep(nanoseconds: isError ? 4_000_000_000 : 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            if recentFeedbackMessage == message {
+                recentFeedbackMessage = nil
+            }
+        }
+    }
+
+    private func broadcastRecentItem(_ item: HistoryItem) {
+        guard broadcastingItemId == nil else { return }
+        broadcastingItemId = item.id
+        Task {
+            let result = await model.broadcastHistoryItem(item, store: history)
+            broadcastingItemId = nil
+            switch result {
+            case .success(let message):
+                showRecentFeedback(message, isError: false)
+            case .failure(let error):
+                showRecentFeedback(error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    private func deleteRecentItem(_ item: HistoryItem) {
+        if let remoteID = item.remoteID {
+            history.removeMatchingLocalCopy(for: item)
+            model.deleteRecent(id: remoteID)
+        } else {
+            history.delete(id: item.id)
         }
     }
 
@@ -289,6 +332,47 @@ struct PopoverView: View {
         }
 
         broadcastRow
+
+        if let errorText = model.broadcastError ?? (recentFeedbackIsError ? recentFeedbackMessage : nil) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                Text(errorText)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button {
+                    model.broadcastError = nil
+                    if recentFeedbackIsError { recentFeedbackMessage = nil }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.red.opacity(0.28), lineWidth: 1))
+        } else if let okText = recentFeedbackMessage, !recentFeedbackIsError {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+                Text(okText)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.green)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
 
         TimelineView(.periodic(from: .now, by: 1)) { context in
             VStack(alignment: .leading, spacing: 10) {
@@ -337,7 +421,9 @@ struct PopoverView: View {
     }
 
     private func recentSection(now: Date) -> some View {
-        let topItems = Array(model.recent.prefix(3))
+        let topItems = Array(history.items.prefix(3))
+        let isPaired = model.attachment == .attached && (model.status?.paired ?? false)
+        let groupName = model.status?.activeGroupName ?? String(localized: "Group")
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text("RECENT")
@@ -345,13 +431,13 @@ struct PopoverView: View {
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(model.recent.count) items")
+                Text("\(history.items.count) items")
                     .font(.caption2)
                     .foregroundStyle(Color.accentColor)
             }
 
             if topItems.isEmpty {
-                Text("No shared items yet")
+                Text("No clipboard items yet")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
@@ -362,10 +448,15 @@ struct PopoverView: View {
                             item: item,
                             now: now,
                             isCopied: copiedItemId == item.id,
+                            isBroadcasting: broadcastingItemId == item.id,
+                            isPaired: isPaired,
+                            activeGroupName: groupName,
                             model: model,
                             history: history,
-                            onPreviewImage: onPreviewImage,
-                            onCopied: flashCopied
+                            onPreview: onPreviewItem,
+                            onBroadcast: broadcastRecentItem,
+                            onCopied: flashCopied,
+                            onDelete: deleteRecentItem
                         )
                     }
                 }

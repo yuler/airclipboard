@@ -7,7 +7,10 @@ struct HistoryPanelView: View {
     let onSelect: (HistoryItem) -> Void
     let onBroadcast: (HistoryItem) -> Void
     let onCopyOnly: (HistoryItem) -> Void
+    let onPasteAndKeepOpen: (HistoryItem) -> Void
+    let onDownloadLAN: (HistoryItem) -> Void
     let onPreview: (HistoryItem) -> Void
+    let onRevealInFinder: (HistoryItem) -> Void
     let onSave: (HistoryItem) -> Void
     let onSaveAs: (HistoryItem) -> Void
     let onDelete: (HistoryItem) -> Void
@@ -19,6 +22,10 @@ struct HistoryPanelView: View {
 
     private var filtered: [HistoryItem] {
         store.filteredItems(matching: state.query, filter: state.filter)
+    }
+
+    private var sections: [HistoryDateSection] {
+        HistoryDateSection.group(filtered)
     }
 
     private var selectedItem: HistoryItem? {
@@ -38,40 +45,101 @@ struct HistoryPanelView: View {
         model.status?.allGroups ?? []
     }
 
+    private var currentActions: [HistoryActionItem] {
+        guard let selectedItem else { return [] }
+        return HistoryActionCatalog.actions(
+            for: selectedItem,
+            targetAppName: state.previousAppName,
+            autoPasteEnabled: store.autoPasteEnabled,
+            isPaired: isPaired,
+            activeGroupName: activeGroupName
+        )
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            searchBar
-            Divider()
-            filterBar
-            Divider()
-            HStack(spacing: 0) {
-                itemList
-                    .frame(width: 310)
+        ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 0) {
+                searchBar
                 Divider()
-                HistoryPreviewPane(
-                    store: store,
-                    model: model,
-                    item: selectedItem,
-                    activeGroupName: activeGroupName,
-                    isPaired: isPaired,
-                    isBroadcasting: selectedItem != nil && state.broadcastingItemID == selectedItem?.id,
-                    onPaste: onSelect,
-                    onBroadcast: onBroadcast,
-                    onPreview: onPreview,
-                    onDelete: onDelete
+                filterBar
+                Divider()
+                HStack(spacing: 0) {
+                    itemList
+                        .frame(width: 300)
+                    Divider()
+                    HistoryPreviewPane(
+                        store: store,
+                        model: model,
+                        item: selectedItem,
+                        activeGroupName: activeGroupName,
+                        isBroadcasting: selectedItem != nil && state.broadcastingItemID == selectedItem?.id,
+                        onPreview: onPreview
+                    )
+                }
+                Divider()
+                // Footer capsule & toast bar live in HistoryPanelFooterBar.swift.
+                HistoryPanelFooterBar(
+                    state: state,
+                    selectedItem: selectedItem,
+                    autoPasteEnabled: store.autoPasteEnabled,
+                    onPrimaryAction: { item in
+                        if item.needsLANDownload {
+                            onDownloadLAN(item)
+                        } else {
+                            onSelect(item)
+                        }
+                    },
+                    onToggleActionsMenu: {
+                        if state.isActionsMenuOpen {
+                            closeActionsMenu()
+                        } else {
+                            state.actionsQuery = ""
+                            state.selectedActionIndex = 0
+                            state.isActionsMenuOpen = true
+                        }
+                    }
                 )
             }
-            Divider()
-            footerBar
+
+            if state.isActionsMenuOpen, let selectedItem {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        closeActionsMenu()
+                    }
+
+                HistoryActionsMenuView(
+                    itemTitle: selectedItem.summaryTitle,
+                    actions: currentActions,
+                    query: $state.actionsQuery,
+                    selectedIndex: $state.selectedActionIndex,
+                    onExecute: { action in
+                        closeActionsMenu()
+                        execute(action, for: selectedItem)
+                    },
+                    onDismiss: {
+                        closeActionsMenu()
+                    }
+                )
+                .padding(.trailing, 12)
+                .padding(.bottom, 48)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
+            }
         }
-        .frame(width: 740, height: 480)
+        .animation(.easeOut(duration: 0.12), value: state.isActionsMenuOpen)
+        .frame(width: 780, height: 520)
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
         )
         .onChange(of: state.focusToken) { _, _ in
             DispatchQueue.main.async { searchFocused = true }
+        }
+        .onChange(of: state.isActionsMenuOpen) { _, isOpen in
+            if !isOpen {
+                DispatchQueue.main.async { searchFocused = true }
+            }
         }
         .onChange(of: state.query) { _, _ in
             state.selectedIndex = 0
@@ -82,12 +150,34 @@ struct HistoryPanelView: View {
         .onChange(of: filtered.count) { _, newCount in
             if newCount == 0 {
                 state.selectedIndex = 0
+                state.isActionsMenuOpen = false
             } else if state.selectedIndex >= newCount {
                 state.selectedIndex = newCount - 1
             }
         }
         .onAppear {
             DispatchQueue.main.async { searchFocused = true }
+        }
+    }
+
+    private func closeActionsMenu() {
+        state.isActionsMenuOpen = false
+        state.actionsQuery = ""
+        state.selectedActionIndex = 0
+    }
+
+    private func execute(_ action: HistoryActionItem, for item: HistoryItem) {
+        switch action.id {
+        case .paste: onSelect(item)
+        case .copy: onCopyOnly(item)
+        case .pasteAndKeepOpen: onPasteAndKeepOpen(item)
+        case .downloadLAN: onDownloadLAN(item)
+        case .broadcast: onBroadcast(item)
+        case .openPreview: onPreview(item)
+        case .revealInFinder: onRevealInFinder(item)
+        case .saveToDownloads: onSave(item)
+        case .saveAs: onSaveAs(item)
+        case .delete: onDelete(item)
         }
     }
 
@@ -174,6 +264,11 @@ struct HistoryPanelView: View {
             filterChip(.local, title: String(localized: "Local"), shortcut: "⌘2")
             filterChip(.group, title: String(localized: "Group"), shortcut: "⌘3")
             Spacer()
+            if !store.items.isEmpty {
+                Text("\(filtered.count)/\(store.items.count)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -204,7 +299,7 @@ struct HistoryPanelView: View {
         .help("\(title) (\(shortcut))")
     }
 
-    // MARK: List
+    // MARK: Date-Grouped Compact List
 
     @ViewBuilder
     private var itemList: some View {
@@ -223,45 +318,40 @@ struct HistoryPanelView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
-                            row(for: item, index: index, isSelected: index == state.selectedIndex)
-                                .id(item.id)
-                                .onHover { hovering in
-                                    hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
-                                }
-                                .onTapGesture(count: 2) {
-                                    state.selectedIndex = index
-                                    onSelect(item)
-                                }
-                                .onTapGesture {
-                                    state.selectedIndex = index
-                                }
-                                .contextMenu {
-                                    Button(store.autoPasteEnabled ? "Paste" : "Copy") { onSelect(item) }
-                                    Button("Copy (⌘C)") { onCopyOnly(item) }
-                                    if item.isImage {
-                                        Button("Open in Preview (⌘O)") { onPreview(item) }
-                                    } else if item.isFile && !item.sourceFileMissing && !item.needsLANDownload {
-                                        Button("Open (⌘O)") { onPreview(item) }
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(sections) { section in
+                            Text(section.bucket.title)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, section.bucket == sections.first?.bucket ? 4 : 10)
+                                .padding(.bottom, 3)
+
+                            ForEach(section.entries) { entry in
+                                row(for: entry.item, index: entry.index, isSelected: entry.index == state.selectedIndex)
+                                    .id(entry.item.id)
+                                    .onHover { hovering in
+                                        hoveredID = hovering ? entry.item.id : (hoveredID == entry.item.id ? nil : hoveredID)
                                     }
-                                    if item.isImage || (item.isFile && !item.sourceFileMissing && !item.needsLANDownload) {
-                                        Button("Save to Downloads (⌘S)") { onSave(item) }
-                                        Button("Save As… (⇧⌘S)") { onSaveAs(item) }
-                                    }
-                                    if isPaired && item.canBroadcast {
-                                        Button(item.isSynced ? "Re-broadcast to \(activeGroupName)" : "Broadcast to \(activeGroupName)") {
-                                            onBroadcast(item)
+                                    .onTapGesture(count: 2) {
+                                        state.selectedIndex = entry.index
+                                        if entry.item.needsLANDownload {
+                                            onDownloadLAN(entry.item)
+                                        } else {
+                                            onSelect(entry.item)
                                         }
                                     }
-                                    Divider()
-                                    Button(item.isSynced ? "Delete from Group" : "Delete", role: .destructive) {
-                                        onDelete(item)
+                                    .onTapGesture {
+                                        state.selectedIndex = entry.index
                                     }
-                                }
+                                    .contextMenu {
+                                        contextMenuContent(for: entry.item)
+                                    }
+                            }
                         }
                     }
-                    .padding(6)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
                 }
                 .onChange(of: state.selectedIndex) { _, newIndex in
                     if filtered.indices.contains(newIndex) {
@@ -271,6 +361,28 @@ struct HistoryPanelView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenuContent(for item: HistoryItem) -> some View {
+        let actions = HistoryActionCatalog.actions(
+            for: item,
+            targetAppName: state.previousAppName,
+            autoPasteEnabled: store.autoPasteEnabled,
+            isPaired: isPaired,
+            activeGroupName: activeGroupName
+        )
+        ForEach(Array(actions.enumerated()), id: \.element.id) { idx, action in
+            if idx > 0 && actions[idx - 1].section != action.section {
+                Divider()
+            }
+            Button(role: action.isDestructive ? .destructive : nil) {
+                execute(action, for: item)
+            } label: {
+                Text(action.title)
+            }
+            .disabled(action.isDisabled)
         }
     }
 
@@ -288,113 +400,41 @@ struct HistoryPanelView: View {
     private func row(for item: HistoryItem, index: Int, isSelected: Bool) -> some View {
         let isHovered = hoveredID == item.id
         let isDimmed = item.sourceFileMissing
-        return HStack(alignment: .center, spacing: 8) {
-            // Row visuals & badges live in HistoryFilePreviewView.swift.
+        return HStack(spacing: 9) {
             HistoryRowLeadingVisual(store: store, model: model, item: item, isSelected: isSelected)
                 .opacity(isDimmed ? 0.5 : 1)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.summaryTitle)
-                    .font(.system(size: 12.5))
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .foregroundStyle(isSelected ? .white : (isDimmed ? .secondary : .primary))
+            Text(item.summaryTitle)
+                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .lineLimit(1)
+                .truncationMode(item.isFile ? .middle : .tail)
+                .foregroundStyle(isDimmed ? .secondary : .primary)
 
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(isSelected ? Color.white.opacity(0.9) : (item.isSynced ? Color.green : Color.secondary.opacity(0.6)))
-                        .frame(width: 5, height: 5)
+            Spacer(minLength: 4)
 
-                    Text(item.isSynced ? item.source : String(localized: "Local"))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : (item.isSynced ? Color.accentColor : Color.secondary))
-                        .lineLimit(1)
+            HistoryRowBadge(item: item, isSelected: isSelected)
 
-                    HistoryRowBadge(item: item, isSelected: isSelected)
-
-                    Text("·")
-                        .font(.caption2)
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.6) : Color.secondary.opacity(0.6))
-
-                    Text(item.timestamp, style: .relative)
-                        .font(.caption2)
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer(minLength: 2)
-
-            if isPaired && item.canBroadcast && (isHovered || isSelected) {
-                Button {
-                    state.selectedIndex = index
-                    onBroadcast(item)
-                } label: {
-                    if state.broadcastingItemID == item.id {
-                        ProgressView()
-                            .controlSize(.mini)
-                    } else {
-                        Image(systemName: item.isSynced ? "arrow.clockwise.circle" : "arrow.up.right.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(isSelected ? Color.white : Color.accentColor)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(item.isSynced
-                    ? String(localized: "Re-broadcast to \(activeGroupName)")
-                    : String(localized: "Broadcast to \(activeGroupName) (⌘⏎)"))
+            if state.broadcastingItemID == item.id {
+                ProgressView()
+                    .controlSize(.mini)
+            } else if item.isSynced {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 6, height: 6)
+                    .help(String(localized: "Synced · \(activeGroupName)"))
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.05) : Color.clear))
+                .fill(
+                    isSelected
+                        ? Color.primary.opacity(0.13)
+                        : (isHovered ? Color.primary.opacity(0.06) : Color.clear)
+                )
         )
         .contentShape(Rectangle())
-    }
-
-    // MARK: Footer
-
-    private var footerBar: some View {
-        HStack(spacing: 8) {
-            if let toast = state.toastMessage {
-                HStack(spacing: 5) {
-                    Image(systemName: state.toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.caption2)
-                    Text(toast)
-                        .font(.caption2.weight(.medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(state.toastIsError ? Color.red : Color.green)
-                .transition(.opacity)
-            } else {
-                Text(footerHintText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            if !store.items.isEmpty {
-                Text("\(filtered.count)/\(store.items.count)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    private var footerHintText: String {
-        if let selected = selectedItem {
-            if selected.isImage {
-                return String(localized: "↑↓ · ⏎ Paste · ⌘O Preview · ⌘C Copy · ⌘S Save · Esc")
-            }
-            if selected.isFile {
-                return String(localized: "↑↓ · ⏎ Paste · ⌘O Open · ⌘C Copy · ⌘⏎ Broadcast · Esc")
-            }
-        }
-        return String(localized: "↑↓ Navigate · ⏎ Paste · ⌘⏎ Broadcast · ⌘⌫ Delete · Esc Close")
     }
 }

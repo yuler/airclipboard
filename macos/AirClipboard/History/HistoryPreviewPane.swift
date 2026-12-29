@@ -6,12 +6,8 @@ struct HistoryPreviewPane: View {
     @ObservedObject var model: AppModel
     let item: HistoryItem?
     let activeGroupName: String
-    let isPaired: Bool
     let isBroadcasting: Bool
-    let onPaste: (HistoryItem) -> Void
-    let onBroadcast: (HistoryItem) -> Void
     let onPreview: (HistoryItem) -> Void
-    let onDelete: (HistoryItem) -> Void
 
     @State private var loadingKey: String?
     @State private var failedKey: String?
@@ -23,9 +19,7 @@ struct HistoryPreviewPane: View {
             VStack(spacing: 0) {
                 contentArea(for: item)
                 Divider()
-                metadataStrip(for: item)
-                Divider()
-                actionBar(for: item)
+                informationSection(for: item)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -50,7 +44,7 @@ struct HistoryPreviewPane: View {
                     .font(.system(size: 13))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                    .padding(16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -154,7 +148,6 @@ struct HistoryPreviewPane: View {
             }
 
         case .file:
-            // File & video preview lives in HistoryFilePreviewView.swift.
             HistoryFilePreviewView(store: store, model: model, item: item, onPreview: onPreview)
         }
     }
@@ -205,110 +198,179 @@ struct HistoryPreviewPane: View {
         }
     }
 
-    private func metadataStrip(for item: HistoryItem) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    // MARK: - Raycast-style Information Table
+
+    private struct InfoRow: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+        var truncation: Text.TruncationMode = .tail
+        var accentColor: Color? = nil
+        var leadingDotColor: Color? = nil
+    }
+
+    private func informationSection(for item: HistoryItem) -> some View {
+        let rows = infoRows(for: item)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                statusBadge(for: item)
-                Text(item.source)
+                Text("Information")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text(item.timestamp, format: .dateTime.month().day().hour().minute())
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            if !item.metadataSummary.isEmpty {
-                Text(item.metadataSummary)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-    }
-
-    private func statusBadge(for item: HistoryItem) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: item.isSynced ? "checkmark.circle.fill" : "laptopcomputer")
-                .font(.caption2)
-            Text(item.isSynced
-                ? String(localized: "Synced · \(activeGroupName)")
-                : String(localized: "Local only"))
-                .font(.caption2.weight(.medium))
-        }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(
-            (item.isSynced ? Color.green : Color.secondary).opacity(0.14),
-            in: Capsule()
-        )
-        .foregroundStyle(item.isSynced ? Color.green : Color.secondary)
-    }
-
-    private func actionBar(for item: HistoryItem) -> some View {
-        let canPaste = !item.sourceFileMissing && !item.needsLANDownload
-        let canBroadcastNow = isPaired && !isBroadcasting && item.canBroadcast
-        return HStack(spacing: 8) {
-            Button {
-                onPaste(item)
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "doc.on.clipboard")
-                    Text(store.autoPasteEnabled ? String(localized: "Paste") : String(localized: "Copy"))
-                    Text("⏎")
-                        .font(.caption2.monospaced())
-                        .opacity(0.75)
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(!canPaste)
-
-            Button {
-                onBroadcast(item)
-            } label: {
-                HStack(spacing: 4) {
-                    if isBroadcasting {
+                if isBroadcasting {
+                    HStack(spacing: 4) {
                         ProgressView()
                             .controlSize(.mini)
-                    } else {
-                        Image(systemName: "arrow.up.right.circle")
+                        Text("Broadcasting…")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
-                    Text(item.isSynced
-                        ? String(localized: "Re-broadcast")
-                        : String(localized: "Broadcast"))
-                    Text("⌘⏎")
-                        .font(.caption2.monospaced())
-                        .opacity(0.75)
                 }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(!canBroadcastNow)
-            .help(broadcastHelpText(for: item))
 
-            Spacer()
-
-            Button(role: .destructive) {
-                onDelete(item)
-            } label: {
-                Image(systemName: "trash")
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                    if idx > 0 {
+                        Divider()
+                            .opacity(0.45)
+                    }
+                    HStack(spacing: 12) {
+                        Text(row.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        HStack(spacing: 5) {
+                            if let dot = row.leadingDotColor {
+                                Circle()
+                                    .fill(dot)
+                                    .frame(width: 6, height: 6)
+                            }
+                            Text(row.value)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(row.accentColor ?? .primary)
+                                .lineLimit(1)
+                                .truncationMode(row.truncation)
+                        }
+                    }
+                    .padding(.vertical, 5.5)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help(item.isSynced
-                ? String(localized: "Delete from Group (⌘⌫)")
-                : String(localized: "Delete Local Item (⌘⌫)"))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
-    private func broadcastHelpText(for item: HistoryItem) -> String {
-        if !isPaired { return String(localized: "Pair a device group first") }
-        if item.isOversizedForBroadcast { return String(localized: "Files over 1 GB stay local and cannot be broadcast") }
-        if item.sourceFileMissing { return String(localized: "Original file was moved or deleted") }
-        if item.needsLANDownload { return String(localized: "Download the file over LAN first") }
-        return String(localized: "Broadcast to \(activeGroupName) (⌘⏎)")
+    private func infoRows(for item: HistoryItem) -> [InfoRow] {
+        var rows: [InfoRow] = []
+
+        rows.append(InfoRow(
+            id: "source",
+            label: String(localized: "Source"),
+            value: item.source
+        ))
+
+        let syncValue: String
+        let syncDot: Color
+        if item.isSynced {
+            syncValue = item.isLANOnly
+                ? String(localized: "Synced (LAN) · \(activeGroupName)")
+                : String(localized: "Synced · \(activeGroupName)")
+            syncDot = .green
+        } else {
+            syncValue = String(localized: "Local only")
+            syncDot = .secondary
+        }
+        rows.append(InfoRow(
+            id: "sync",
+            label: String(localized: "Sync"),
+            value: syncValue,
+            leadingDotColor: syncDot
+        ))
+
+        rows.append(InfoRow(
+            id: "type",
+            label: String(localized: "Type"),
+            value: typeLabel(for: item)
+        ))
+
+        if let path = item.imagePath, !path.isEmpty {
+            rows.append(InfoRow(
+                id: "path",
+                label: String(localized: "Path"),
+                value: abbreviatePath(path),
+                truncation: .middle
+            ))
+        }
+
+        if let size = item.formattedByteSize {
+            rows.append(InfoRow(
+                id: "size",
+                label: String(localized: "Size"),
+                value: size
+            ))
+        } else if item.kind == .text {
+            rows.append(InfoRow(
+                id: "size",
+                label: String(localized: "Characters"),
+                value: "\(item.text.count)"
+            ))
+        }
+
+        if let dim = item.dimensionsLabel {
+            rows.append(InfoRow(
+                id: "dimensions",
+                label: String(localized: "Dimensions"),
+                value: dim
+            ))
+        }
+
+        if let dur = item.formattedDuration {
+            rows.append(InfoRow(
+                id: "duration",
+                label: String(localized: "Duration"),
+                value: dur
+            ))
+        }
+
+        rows.append(InfoRow(
+            id: "copied",
+            label: String(localized: "Copied"),
+            value: formattedCopiedDate(item.timestamp)
+        ))
+
+        return rows
+    }
+
+    private func typeLabel(for item: HistoryItem) -> String {
+        switch item.kind {
+        case .text:
+            return item.isURL ? String(localized: "Link") : String(localized: "Text")
+        case .image:
+            return String(localized: "Image")
+        case .file:
+            if item.isVideo { return String(localized: "Video") }
+            if item.isArchive { return String(localized: "Archive") }
+            return String(localized: "File")
+        }
+    }
+
+    private func abbreviatePath(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+
+    private func formattedCopiedDate(_ date: Date) -> String {
+        let cal = Calendar.current
+        let timeStr = date.formatted(date: .omitted, time: .shortened)
+        if cal.isDateInToday(date) {
+            return String(localized: "Today at \(timeStr)")
+        }
+        if cal.isDateInYesterday(date) {
+            return String(localized: "Yesterday at \(timeStr)")
+        }
+        return date.formatted(.dateTime.month().day().hour().minute())
     }
 }

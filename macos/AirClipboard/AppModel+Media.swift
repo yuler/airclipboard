@@ -32,6 +32,70 @@ enum DaemonVersionCheck {
 }
 
 extension AppModel {
+    nonisolated static func pasteboardFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        guard let types = pasteboard.types, types.contains(.fileURL) else { return [] }
+        return pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+    }
+
+    nonisolated static func executeClipboardBroadcast(
+        client: DaemonClient,
+        fileURLs: [URL]
+    ) async -> Result<Void, Error> {
+        guard !fileURLs.isEmpty else {
+            return await Task.detached {
+                Result { try client.push() }
+            }.value
+        }
+
+        if fileURLs.count == 1, let url = fileURLs.first {
+            guard let info = FileMetadataHelper.inspectSingleFile(at: url) else {
+                return .failure(NSError(
+                    domain: "AirClipboard",
+                    code: 6,
+                    userInfo: [NSLocalizedDescriptionKey: String(localized: "Folders cannot be broadcast directly.")]
+                ))
+            }
+            if info.byteSize > FileMetadataHelper.maxLANFileBytes {
+                return .failure(NSError(
+                    domain: "AirClipboard",
+                    code: 4,
+                    userInfo: [NSLocalizedDescriptionKey: String(localized: "Files over 1 GB stay local and cannot be broadcast.")]
+                ))
+            }
+            let videoMeta: FileMetadataHelper.VideoMetadata? = info.isVideo
+                ? await FileMetadataHelper.extractVideoMetadata(from: info.url)
+                : nil
+            return await Task.detached {
+                Result {
+                    try client.pushFile(
+                        path: info.url.path,
+                        mime: info.mime,
+                        filename: info.filename,
+                        duration: videoMeta?.duration,
+                        width: videoMeta?.width,
+                        height: videoMeta?.height,
+                        thumbnailBase64: videoMeta?.thumbnailBase64
+                    )
+                }
+            }.value
+        }
+
+        let inspectedPaths = fileURLs.compactMap { FileMetadataHelper.inspectSingleFile(at: $0)?.url.path }
+        guard !inspectedPaths.isEmpty else {
+            return .failure(NSError(
+                domain: "AirClipboard",
+                code: 6,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Folders cannot be broadcast directly.")]
+            ))
+        }
+        return await Task.detached {
+            Result { _ = try client.pushBatch(paths: inspectedPaths) }
+        }.value
+    }
+
     var isRunningOlderDaemon: Bool {
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         return DaemonVersionCheck.isOlder(daemon: status?.daemonVersion, than: appVersion)
