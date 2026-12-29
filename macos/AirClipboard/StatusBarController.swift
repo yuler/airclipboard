@@ -64,16 +64,12 @@ final class StatusBarController: NSObject {
                     self?.closePopover()
                     self?.onToggleHistory()
                 },
-                onPreviewImage: { [weak self] item in
+                onPreviewItem: { [weak self] item in
                     guard let self else { return }
                     self.closePopover()
                     Task { @MainActor [weak self] in
-                        await self?.model.openImageInPreview(
-                            id: item.id,
-                            filename: item.filename,
-                            mime: item.mime,
-                            savedPath: item.savedPath
-                        )
+                        guard let self else { return }
+                        await self.model.openHistoryItemInPreview(item, store: self.history)
                     }
                 }
             )
@@ -169,6 +165,7 @@ final class StatusBarController: NSObject {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            history.pollPasteboard()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }

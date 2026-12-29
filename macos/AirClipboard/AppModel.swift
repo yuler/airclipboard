@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published var configError: String?
     @Published var configSavedNotice: String?
     @Published var broadcastNotice: String?
+    @Published var broadcastError: String?
     @Published var isBusy = false
     @Published var launchAtLogin = false
     var onBroadcastFeedback: ((BroadcastFeedback) -> Void)?
@@ -234,35 +235,41 @@ final class AppModel: ObservableObject {
     func write(_ item: RecentPayload) { let id = item.id; perform { try $0.writeRecent(id: id) } }
     // Media thumbnails, write-and-wait, and image saving live in AppModel+Media.swift.
 
-    func broadcast(showHUD: Bool = false) {
+    func broadcast(showHUD: Bool = false, pasteboard: NSPasteboard = .general) {
+        broadcastError = nil
         if attachment != .attached {
+            let detail = String(localized: "Daemon is not running.")
+            broadcastError = detail
             if showHUD {
                 onBroadcastFeedback?(BroadcastFeedback(
                     succeeded: false,
                     title: String(localized: "Broadcast failed"),
-                    detail: String(localized: "Daemon is not running.")
+                    detail: detail
                 ))
             }
             return
         }
         if let st = status, !st.paired {
+            let detail = String(localized: "Not paired to a group.")
+            broadcastError = detail
             if showHUD {
                 onBroadcastFeedback?(BroadcastFeedback(
                     succeeded: false,
                     title: String(localized: "Broadcast failed"),
-                    detail: String(localized: "Not paired to a group.")
+                    detail: detail
                 ))
             }
             return
         }
+
+        let fileURLs = Self.pasteboardFileURLs(from: pasteboard)
         let c = client
         Task {
-            let result: Result<Void, Error> = await Task.detached {
-                Result { try c.push() }
-            }.value
+            let result = await Self.executeClipboardBroadcast(client: c, fileURLs: fileURLs)
             await refresh()
             switch result {
             case .success:
+                broadcastError = nil
                 let group = status?.activeGroupName ?? String(localized: "Group")
                 let message = String(localized: "Broadcast to \(group)")
                 broadcastNotice = message
@@ -275,6 +282,7 @@ final class AppModel: ObservableObject {
                 }
             case .failure(let err):
                 let detail = Self.broadcastErrorMessage(err)
+                broadcastError = detail
                 if showHUD {
                     onBroadcastFeedback?(BroadcastFeedback(
                         succeeded: false,
@@ -282,9 +290,15 @@ final class AppModel: ObservableObject {
                         detail: detail
                     ))
                 }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if broadcastError == detail {
+                    broadcastError = nil
+                }
             }
         }
     }
+
+    // Clipboard file/video broadcast helpers and media operations live in AppModel+Media.swift.
 
     // History item broadcast lives in AppModel+Media.swift.
 

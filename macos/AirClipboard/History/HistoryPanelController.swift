@@ -12,17 +12,21 @@ final class HistoryPanelState: ObservableObject {
     @Published var toastMessage: String?
     @Published var toastIsError = false
     @Published var broadcastingItemID: UUID?
+    @Published var previousAppName: String?
+    @Published var isActionsMenuOpen = false
+    @Published var actionsQuery = ""
+    @Published var selectedActionIndex = 0
 }
 
-private final class FloatingHistoryPanel: NSPanel {
+internal final class FloatingHistoryPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class HistoryPanelController: NSObject, NSWindowDelegate {
-    private let store: ClipboardHistoryStore
-    private let model: AppModel
+    internal let store: ClipboardHistoryStore
+    internal let model: AppModel
     private let onBroadcast: ((HistoryItem) async -> Result<String, Error>)?
     private let onWriteItem: ((HistoryItem) async -> Bool)?
     private let onPreviewItem: ((HistoryItem) async -> Void)?
@@ -30,12 +34,13 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private let onSaveItemAs: ((HistoryItem) async -> Void)?
     private let onDelete: ((HistoryItem) -> Void)?
     private let onFeedback: ((BroadcastFeedback) -> Void)?
-    private let onOpenSettings: (() -> Void)?
-    private let state = HistoryPanelState()
-    private var panel: FloatingHistoryPanel?
+    internal let onOpenSettings: (() -> Void)?
+    internal let state = HistoryPanelState()
+    internal var panel: FloatingHistoryPanel?
     private var previousApp: NSRunningApplication?
     private var keyMonitor: Any?
     private var toastClearTask: Task<Void, Never>?
+    private var suppressResignClose = false
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
@@ -76,11 +81,15 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         let front = NSWorkspace.shared.frontmostApplication
         if front?.bundleIdentifier != Bundle.main.bundleIdentifier {
             previousApp = front
+            state.previousAppName = front?.localizedName
         }
 
         state.query = ""
         state.selectedIndex = 0
         state.toastMessage = nil
+        state.isActionsMenuOpen = false
+        state.actionsQuery = ""
+        state.selectedActionIndex = 0
         state.focusToken += 1
 
         // Pick up any latest clipboard copy immediately when opening the panel.
@@ -93,53 +102,85 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     }
 
     func close() {
+        state.isActionsMenuOpen = false
+        state.actionsQuery = ""
+        state.selectedActionIndex = 0
         removeKeyMonitor()
         panel?.orderOut(nil)
     }
 
-    func select(_ item: HistoryItem, paste: Bool = true) {
+    func select(_ item: HistoryItem, paste: Bool = true, keepOpen: Bool = false) {
         let targetApp = previousApp
-        close()
+        if !keepOpen {
+            close()
+        } else {
+            state.isActionsMenuOpen = false
+            state.actionsQuery = ""
+            state.selectedActionIndex = 0
+        }
 
         Task { @MainActor [weak self] in
             guard let self else { return }
-            var wrote = false
-            if let onWriteItem = self.onWriteItem, item.remoteID != nil {
-                wrote = await onWriteItem(item)
-            }
+            let wrote = await self.writeItemToPasteboard(item)
             if !wrote {
-                self.store.writeToPasteboard(item)
-                switch item.kind {
-                case .text:
-                    wrote = !item.text.isEmpty
-                case .image:
-                    wrote = self.store.imageData(for: item) != nil
-                case .file:
-                    wrote = item.imagePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+                let message = String(localized: "Item data is no longer available.")
+                if keepOpen {
+                    self.showToast(message, isError: true)
+                } else {
+                    self.onFeedback?(BroadcastFeedback(
+                        succeeded: false,
+                        title: String(localized: "Copy failed"),
+                        detail: message
+                    ))
                 }
-            }
-            if !wrote {
-                self.onFeedback?(BroadcastFeedback(
-                    succeeded: false,
-                    title: String(localized: "Copy failed"),
-                    detail: String(localized: "Item data is no longer available.")
-                ))
                 return
             }
 
             if paste {
+                if keepOpen {
+                    self.suppressResignClose = true
+                }
                 targetApp?.activate(options: [])
                 if self.store.autoPasteEnabled && AXIsProcessTrusted() {
                     try? await Task.sleep(nanoseconds: 50_000_000)
                     Self.synthesizePaste()
                 }
+                if keepOpen {
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    self.panel?.makeKeyAndOrderFront(nil)
+                    self.suppressResignClose = false
+                    self.showToast(String(localized: "Pasted"), isError: false)
+                }
             } else {
-                self.onFeedback?(BroadcastFeedback(
-                    succeeded: true,
-                    title: item.isImage ? String(localized: "Image copied") : (item.isFile ? String(localized: "File copied") : String(localized: "Copied to clipboard"))
-                ))
+                let title = item.isImage
+                    ? String(localized: "Image copied")
+                    : (item.isFile ? String(localized: "File copied") : String(localized: "Copied to clipboard"))
+                if keepOpen {
+                    self.showToast(title, isError: false)
+                } else {
+                    self.onFeedback?(BroadcastFeedback(succeeded: true, title: title))
+                }
             }
         }
+    }
+
+    private func writeItemToPasteboard(_ item: HistoryItem) async -> Bool {
+        var wrote = false
+        if let onWriteItem, item.remoteID != nil {
+            wrote = await onWriteItem(item)
+        }
+        if !wrote {
+            store.writeToPasteboard(item)
+            switch item.kind {
+            case .text:
+                wrote = !item.text.isEmpty
+            case .image:
+                wrote = store.imageData(for: item) != nil
+            case .file:
+                wrote = item.imagePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+            }
+        }
+        return wrote
     }
 
     func preview(_ item: HistoryItem) {
@@ -157,6 +198,31 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         close()
         Task { @MainActor [weak self] in
             await self?.onPreviewItem?(item)
+        }
+    }
+
+    func revealInFinder(_ item: HistoryItem) {
+        guard item.isFile, let path = item.imagePath, !path.isEmpty,
+              FileManager.default.fileExists(atPath: path) else {
+            showToast(String(localized: "File is not available locally."), isError: true)
+            return
+        }
+        close()
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    func downloadLAN(_ item: HistoryItem) {
+        guard item.needsLANDownload, let remoteID = item.remoteID else { return }
+        showToast(String(localized: "Downloading over LAN…"), isError: false)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let res = await self.model.downloadRecentFile(id: remoteID)
+            switch res {
+            case .success:
+                self.showToast(String(localized: "Downloaded"), isError: false)
+            case .failure(let err):
+                self.showToast(AppModel.errorMessage(err), isError: true)
+            }
         }
     }
 
@@ -202,7 +268,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func deleteItem(_ item: HistoryItem) {
+    internal func deleteItem(_ item: HistoryItem) {
         let remaining = max(
             0,
             store.filteredItems(matching: state.query, filter: state.filter).count - 1
@@ -231,6 +297,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
+        guard !suppressResignClose else { return }
         close()
     }
 
@@ -239,7 +306,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
     private func ensurePanel() -> FloatingHistoryPanel {
         if let panel { return panel }
 
-        let size = NSSize(width: 740, height: 480)
+        let size = NSSize(width: 780, height: 520)
         let panel = FloatingHistoryPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
@@ -263,7 +330,10 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             onSelect: { [weak self] item in self?.select(item, paste: true) },
             onBroadcast: { [weak self] item in self?.broadcast(item) },
             onCopyOnly: { [weak self] item in self?.select(item, paste: false) },
+            onPasteAndKeepOpen: { [weak self] item in self?.select(item, paste: true, keepOpen: true) },
+            onDownloadLAN: { [weak self] item in self?.downloadLAN(item) },
             onPreview: { [weak self] item in self?.preview(item) },
+            onRevealInFinder: { [weak self] item in self?.revealInFinder(item) },
             onSave: { [weak self] item in self?.save(item, saveAs: false) },
             onSaveAs: { [weak self] item in self?.save(item, saveAs: true) },
             onDelete: { [weak self] item in self?.deleteItem(item) },
@@ -308,95 +378,5 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func handleKeyDown(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let filtered = store.filteredItems(matching: state.query, filter: state.filter)
-
-        if flags == .command {
-            switch Int(event.keyCode) {
-            case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_B:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                broadcast(filtered[state.selectedIndex])
-                return true
-            case kVK_ANSI_C:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                select(filtered[state.selectedIndex], paste: false)
-                return true
-            case kVK_ANSI_O:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isImage || item.isFile else { return false }
-                preview(item)
-                return true
-            case kVK_ANSI_S:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isImage || item.isFile else { return false }
-                save(item, saveAs: false)
-                return true
-            case kVK_ANSI_1:
-                state.filter = .all
-                return true
-            case kVK_ANSI_2:
-                state.filter = .local
-                return true
-            case kVK_ANSI_3:
-                state.filter = .group
-                return true
-            case kVK_Delete, kVK_ForwardDelete:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                deleteItem(filtered[state.selectedIndex])
-                return true
-            case kVK_ANSI_Comma:
-                if let onOpenSettings {
-                    close()
-                    onOpenSettings()
-                    return true
-                }
-                return false
-            default:
-                break
-            }
-        }
-
-        if flags == [.command, .shift], Int(event.keyCode) == kVK_ANSI_S {
-            guard filtered.indices.contains(state.selectedIndex) else { return false }
-            let item = filtered[state.selectedIndex]
-            guard item.isImage || item.isFile else { return false }
-            save(item, saveAs: true)
-            return true
-        }
-
-        switch Int(event.keyCode) {
-        case kVK_Escape:
-            close()
-            return true
-        case kVK_DownArrow:
-            guard !filtered.isEmpty else { return true }
-            state.selectedIndex = min(state.selectedIndex + 1, filtered.count - 1)
-            return true
-        case kVK_UpArrow:
-            guard !filtered.isEmpty else { return true }
-            state.selectedIndex = max(state.selectedIndex - 1, 0)
-            return true
-        case kVK_Return, kVK_ANSI_KeypadEnter:
-            guard filtered.indices.contains(state.selectedIndex) else { return true }
-            select(filtered[state.selectedIndex], paste: true)
-            return true
-        default:
-            return false
-        }
-    }
-
-    private static func synthesizePaste() {
-        guard let source = CGEventSource(stateID: .hidSystemState),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false) else {
-            return
-        }
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
-    }
+    // Keyboard handling & action dispatch live in HistoryPanelController+Keys.swift.
 }

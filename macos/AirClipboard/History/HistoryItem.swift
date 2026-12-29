@@ -138,6 +138,13 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     var isFile: Bool { kind == .file }
     var isVideo: Bool { isFile && FileMetadataHelper.isVideo(mime: mime, filename: filename) }
     var isArchive: Bool { isFile && FileMetadataHelper.isArchive(mime: mime, filename: filename) }
+    var isURL: Bool {
+        guard kind == .text else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+        let lower = trimmed.lowercased()
+        return lower.hasPrefix("http://") || lower.hasPrefix("https://")
+    }
     var isOversizedForBroadcast: Bool { (byteSize ?? 0) > FileMetadataHelper.maxLANFileBytes }
     var isLANOnly: Bool { lanOnly || (byteSize ?? 0) > FileMetadataHelper.maxInlineMediaBytes }
 
