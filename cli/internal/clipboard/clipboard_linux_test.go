@@ -8,6 +8,9 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"net"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -57,5 +60,35 @@ func TestNormalizeImageToPNGPreservesPNG(t *testing.T) {
 	out, mime := NormalizeImageToPNG(raw, "image/png")
 	if mime != "image/png" || !bytes.Equal(out, raw) {
 		t.Fatalf("expected PNG bytes preserved unchanged")
+	}
+}
+
+func TestResolveWaylandDisplay(t *testing.T) {
+	if got := resolveWaylandDisplay("wayland-9", ""); got != "wayland-9" {
+		t.Fatalf("expected explicit WAYLAND_DISPLAY, got %q", got)
+	}
+
+	dir := t.TempDir()
+	// Plain regular files and .lock files must be ignored (X11-safe).
+	if err := os.WriteFile(filepath.Join(dir, "wayland-0.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wayland-0"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveWaylandDisplay("", dir); got != "" {
+		t.Fatalf("expected empty display when no unix socket exists, got %q", got)
+	}
+
+	// Real Unix socket named wayland-1 should be detected.
+	sockPath := filepath.Join(dir, "wayland-1")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix socket: %v", err)
+	}
+	defer ln.Close()
+
+	if got := resolveWaylandDisplay("", dir); got != "wayland-1" {
+		t.Fatalf("expected detected socket wayland-1, got %q", got)
 	}
 }

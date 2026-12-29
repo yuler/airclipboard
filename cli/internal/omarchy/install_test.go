@@ -114,6 +114,9 @@ func TestInstallAndUninstallManaged(t *testing.T) {
 	if !strings.Contains(string(unitBytes), "ExecStart=/home/test/.local/bin/airclipboard daemon") {
 		t.Fatalf("unexpected systemd unit:\n%s", string(unitBytes))
 	}
+	if !strings.Contains(string(unitBytes), "PartOf=graphical-session.target") || !strings.Contains(string(unitBytes), "WantedBy=graphical-session.target") {
+		t.Fatalf("systemd unit should bind to graphical-session.target:\n%s", string(unitBytes))
+	}
 
 	// Verify Status report
 	if err := os.MkdirAll(filepath.Dir(paths.ShellConfigPath()), 0o755); err != nil {
@@ -256,6 +259,134 @@ func TestUpgradeKeepsDesktopAndSystemdOptOut(t *testing.T) {
 	managed, ver := IsManagedInstall(paths)
 	if !managed || ver != "1.1.0" {
 		t.Fatalf("after upgrade IsManagedInstall = (%v, %q), want (true, 1.1.0)", managed, ver)
+	}
+}
+
+func TestUpgradeMigratesLegacyDefaultTarget(t *testing.T) {
+	if !Supported {
+		t.Skip("omarchy upgrade tests require linux build")
+	}
+
+	paths := tempPaths(t)
+	runner := &fakeRunner{bins: map[string]bool{
+		"omarchy-shell":         true,
+		"omarchy-plugin-enable": true,
+		"systemctl":             true,
+	}}
+
+	if err := Install(context.Background(), paths, runner, InstallOptions{Version: "1.0.0"}); err != nil {
+		t.Fatalf("initial install failed: %v", err)
+	}
+
+	legacyUnit := `[Unit]
+Description=AirClipboard encrypted clipboard sync daemon
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/custom/dev/airclipboard daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+`
+	if err := os.WriteFile(paths.SystemdUnitPath(), []byte(legacyUnit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runner.calls = nil
+	if err := Install(context.Background(), paths, runner, InstallOptions{Upgrade: true, Version: "1.1.0"}); err != nil {
+		t.Fatalf("upgrade install failed: %v", err)
+	}
+
+	gotBytes, err := os.ReadFile(paths.SystemdUnitPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	if !strings.Contains(got, "ExecStart=/custom/dev/airclipboard daemon") {
+		t.Fatalf("expected custom ExecStart to be preserved, got:\n%s", got)
+	}
+	if !strings.Contains(got, "PartOf=graphical-session.target") || !strings.Contains(got, "WantedBy=graphical-session.target") {
+		t.Fatalf("expected graphical-session.target migration, got:\n%s", got)
+	}
+	if strings.Contains(got, "WantedBy=default.target") {
+		t.Fatalf("legacy WantedBy=default.target still present:\n%s", got)
+	}
+
+	var sawReenable, sawTryRestart bool
+	for _, c := range runner.calls {
+		switch strings.Join(c, " ") {
+		case "systemctl --user reenable airclipboard.service":
+			sawReenable = true
+		case "systemctl --user try-restart airclipboard.service":
+			sawTryRestart = true
+		}
+	}
+	if !sawReenable || !sawTryRestart {
+		t.Fatalf("expected reenable + try-restart after legacy migration, calls: %v", runner.calls)
+	}
+}
+
+func TestUpgradeMigrationKeepsDisabledServiceDisabled(t *testing.T) {
+	if !Supported {
+		t.Skip("omarchy upgrade tests require linux build")
+	}
+
+	paths := tempPaths(t)
+	runner := &fakeRunner{
+		bins: map[string]bool{
+			"omarchy-shell":         true,
+			"omarchy-plugin-enable": true,
+			"systemctl":             true,
+		},
+		errs: map[string]error{
+			"systemctl --user is-enabled --quiet airclipboard.service": errors.New("disabled"),
+		},
+	}
+
+	if err := Install(context.Background(), paths, runner, InstallOptions{Version: "1.0.0"}); err != nil {
+		t.Fatalf("initial install failed: %v", err)
+	}
+
+	legacyUnit := `[Unit]
+Description=AirClipboard encrypted clipboard sync daemon
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/airclipboard daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+`
+	if err := os.WriteFile(paths.SystemdUnitPath(), []byte(legacyUnit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runner.calls = nil
+	if err := Install(context.Background(), paths, runner, InstallOptions{Upgrade: true, Version: "1.1.0"}); err != nil {
+		t.Fatalf("upgrade install failed: %v", err)
+	}
+
+	gotBytes, err := os.ReadFile(paths.SystemdUnitPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	if !strings.Contains(got, "WantedBy=graphical-session.target") || strings.Contains(got, "WantedBy=default.target") {
+		t.Fatalf("expected graphical-session.target migration, got:\n%s", got)
+	}
+
+	for _, c := range runner.calls {
+		if strings.Join(c, " ") == "systemctl --user reenable airclipboard.service" {
+			t.Fatalf("reenable would enable a disabled service, calls: %v", runner.calls)
+		}
 	}
 }
 
