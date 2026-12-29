@@ -46,7 +46,7 @@ type BatchSaveResult struct {
 	Failed     []BatchSkippedItem `json:"failed,omitempty"`
 }
 
-// PreflightBatchPaths filters directories, empty/missing files, >100 MiB files,
+// PreflightBatchPaths filters directories, empty/missing files, >1 GiB files,
 // >4 MiB files when LAN direct is unavailable, and caps the batch at crypto.MaxBatchItems.
 func PreflightBatchPaths(paths []string, allowLANBlob bool) (valid []string, skipped []BatchSkippedItem) {
 	for _, raw := range paths {
@@ -75,7 +75,7 @@ func PreflightBatchPaths(paths []string, allowLANBlob bool) (valid []string, ski
 			continue
 		}
 		if info.Size() > crypto.MaxLANBlobBytes {
-			skipped = append(skipped, BatchSkippedItem{Path: p, Reason: "exceeds 100 MiB limit"})
+			skipped = append(skipped, BatchSkippedItem{Path: p, Reason: "exceeds 1 GiB limit"})
 			continue
 		}
 		if info.Size() > crypto.MaxMediaBytes && !allowLANBlob {
@@ -285,8 +285,14 @@ func (d *Daemon) SaveBatch(ctx context.Context, batchID, targetDir string) (Batc
 }
 
 // WriteBatchToClipboard writes local/downloaded file paths for batchID to the
-// system clipboard (text/uri-list on Linux) without triggering an echo push.
+// system clipboard (fileURL / text/uri-list) without triggering an echo push.
 func (d *Daemon) WriteBatchToClipboard(batchID string) ([]string, error) {
+	return d.WriteBatchToClipboardContext(context.Background(), batchID)
+}
+
+// WriteBatchToClipboardContext auto-downloads any undownloaded LAN blobs in
+// batchID and writes the local file paths to the system clipboard.
+func (d *Daemon) WriteBatchToClipboardContext(ctx context.Context, batchID string) ([]string, error) {
 	if strings.TrimSpace(batchID) == "" {
 		return nil, fmt.Errorf("%w: empty batch_id", ErrInvalidConfig)
 	}
@@ -298,10 +304,19 @@ func (d *Daemon) WriteBatchToClipboard(batchID string) ([]string, error) {
 	}
 	var paths []string
 	for _, it := range items {
-		if it.SavedPath != "" {
-			if _, err := os.Stat(it.SavedPath); err == nil {
-				paths = append(paths, it.SavedPath)
+		p := it.SavedPath
+		if p != "" {
+			if info, err := os.Stat(p); err != nil || info.IsDir() {
+				p = ""
 			}
+		}
+		if p == "" && it.LANOnly && it.BlobID != "" {
+			if downloaded, _, err := d.DownloadRecentBlob(ctx, it.ID); err == nil && downloaded != "" {
+				p = downloaded
+			}
+		}
+		if p != "" {
+			paths = append(paths, p)
 		}
 	}
 	if len(paths) == 0 {

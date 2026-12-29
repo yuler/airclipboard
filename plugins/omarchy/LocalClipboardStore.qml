@@ -10,11 +10,13 @@ Item {
 
   readonly property string homeDir: Quickshell.env("HOME")
   readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy"
+  readonly property string pluginDir: Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
   readonly property string historyPath: homeDir + "/.local/state/omarchy/clipboard-history.json"
   readonly property string stateDir: homeDir + "/.local/state/airclipboard"
   readonly property string pinsPath: stateDir + "/pinned-history.json"
   readonly property string takeoverPath: stateDir + "/omarchy-takeover.json"
   readonly property string captureScript: omarchyPath + "/shell/plugins/clipboard/capture.sh"
+  readonly property string fileCaptureScript: pluginDir + "/file_capture.py"
 
   property bool activeWatcher: false
   property bool takeoverEnabled: true
@@ -22,12 +24,14 @@ Item {
   property int historyLimit: 500
   property var localHistory: []
   property var pinnedList: []
+  property var _recentFilePaths: ({})
 
   function startWatchers() {
     if (!root.watchersActive) return
     watcherRestart.stop()
     textWatcher.running = false
     imageWatcher.running = false
+    fileWatcher.running = false
     currentCaptureProc.running = false
     initWatchersProc.running = false
     initWatchersProc.running = true
@@ -39,6 +43,7 @@ Item {
     currentCaptureProc.running = false
     textWatcher.running = false
     imageWatcher.running = false
+    fileWatcher.running = false
   }
 
   Component.onCompleted: {
@@ -77,6 +82,48 @@ Item {
     // uninstall restores omarchy.clipboard.
   }
 
+  function _rememberFilePath(path) {
+    var now = Date.now()
+    var next = {}
+    for (var k in root._recentFilePaths) {
+      if (now - root._recentFilePaths[k] < 2500) next[k] = root._recentFilePaths[k]
+    }
+    next[path] = now
+    next["file://" + path] = now
+    root._recentFilePaths = next
+  }
+
+  function _isRecentFilePathToken(token) {
+    var trimmed = String(token || "").trim()
+    if (!trimmed) return false
+    var now = Date.now()
+    var ts = root._recentFilePaths[trimmed]
+    if (ts && (now - ts) < 2500) return true
+    var decoded = UnifiedHistory.decodeFileUri(trimmed)
+    if (decoded && root._recentFilePaths[decoded] && (now - root._recentFilePaths[decoded]) < 2500) {
+      return true
+    }
+    return false
+  }
+
+  // True when the text is one recently captured file path, or a newline-separated
+  // list of them (file managers expose every copied path as plain text).
+  function _isRecentFilePathText(text) {
+    var trimmed = String(text || "").trim()
+    if (!trimmed) return false
+    if (root._isRecentFilePathToken(trimmed)) return true
+    var lines = trimmed.split(/\r?\n/)
+    if (lines.length < 2) return false
+    var saw = false
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i] || "").trim()
+      if (!line) continue
+      saw = true
+      if (!root._isRecentFilePathToken(line)) return false
+    }
+    return saw
+  }
+
   function addCapturedJson(line) {
     var raw = String(line || "").trim()
     if (!raw) return
@@ -84,6 +131,28 @@ Item {
       var parsed = JSON.parse(raw)
       var normalized = UnifiedHistory.normalizeLocalEntry(parsed)
       if (!normalized) return
+      if (normalized.type === "text" && root._isRecentFilePathText(normalized.text)) {
+        return
+      }
+      if (normalized.type === "file") {
+        root._rememberFilePath(normalized.path)
+        // If textWatcher fired milliseconds before fileWatcher with the raw file path,
+        // drop that duplicate text entry from the top of localHistory.
+        var pruned = []
+        for (var i = 0; i < root.localHistory.length; i++) {
+          var e = root.localHistory[i]
+          if (i < 3 && e && e.type === "text") {
+            var et = String(e.text || "").trim()
+            if (root._isRecentFilePathText(et)) {
+              continue
+            }
+          }
+          pruned.push(e)
+        }
+        root.localHistory = UnifiedHistory.addLocalEntry(pruned, normalized, root.historyLimit)
+        root._saveLocalHistory()
+        return
+      }
       root.localHistory = UnifiedHistory.addLocalEntry(root.localHistory, normalized, root.historyLimit)
       root._saveLocalHistory()
     } catch (e) {}
@@ -179,15 +248,26 @@ Item {
     }
 
     if (kind === "file" || (item.batch_id && Array.isArray(item._items))) {
-      if (daemon) {
-        if (item.batch_id && Array.isArray(item._items)) {
-          daemon.writeBatchToClipboard(item.batch_id)
-        } else if (item.id) {
-          daemon.writeRecent(item.id)
+      var injectPaste = function() {
+        if (!copyOnly) {
+          Quickshell.execDetached(["sh", "-c", "sleep 0.15 && wtype -M shift -k Insert -m shift 2>/dev/null || true"])
         }
       }
-      if (!copyOnly) {
-        Quickshell.execDetached(["sh", "-c", "sleep 0.15 && wtype -M shift -k Insert -m shift 2>/dev/null || true"])
+      if (daemon && item.batch_id && Array.isArray(item._items)) {
+        daemon.writeBatchToClipboard(item.batch_id, function(ok) {
+          if (ok) injectPaste()
+        })
+        return
+      }
+      if (daemon && item.id) {
+        daemon.writeRecent(item.id, function(ok) {
+          if (ok) injectPaste()
+        })
+        return
+      }
+      var localFilePath = String(item.local_path || item.saved_path || "")
+      if (localFilePath) {
+        writeLocalFileUris([localFilePath], injectPaste)
       }
       return
     }
@@ -289,18 +369,76 @@ Item {
     onLoadFailed: root.takeoverEnabled = true
   }
 
+  function writeLocalFileUris(paths, onDone) {
+    if (!Array.isArray(paths) || paths.length === 0) return
+    writeFileUriProc._pendingCallback = onDone || null
+    writeFileUriProc._pendingPayload = JSON.stringify({ paths: paths })
+    writeFileUriProc.running = false
+    writeFileUriProc.stdinEnabled = true
+    writeFileUriProc.running = true
+    writeFileUriProc.write(writeFileUriProc._pendingPayload + "\n")
+    writeFileUriProc.stdinEnabled = false
+  }
+
+  function saveFileToDownloads(srcPath, filename, onDone) {
+    var p = String(srcPath || "").trim()
+    if (!p) {
+      if (typeof onDone === "function") onDone(false, "", "missing file path")
+      return
+    }
+    saveDownloadsProc._pendingCallback = onDone || null
+    saveDownloadsProc.command = ["python3", "-u", root.fileCaptureScript, "save-downloads", p, String(filename || "")]
+    saveDownloadsProc.running = false
+    saveDownloadsProc.running = true
+  }
+
+  Process {
+    id: writeFileUriProc
+    property var _pendingCallback: null
+    property string _pendingPayload: ""
+    command: ["python3", "-u", root.fileCaptureScript, "write-uri-list"]
+    stdinEnabled: true
+    running: false
+    onExited: function(exitCode) {
+      var cb = _pendingCallback
+      _pendingCallback = null
+      if (exitCode === 0 && typeof cb === "function") cb()
+    }
+  }
+
+  Process {
+    id: saveDownloadsProc
+    property var _pendingCallback: null
+    command: ["python3", "-u", root.fileCaptureScript, "save-downloads"]
+    running: false
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var cb = saveDownloadsProc._pendingCallback
+        saveDownloadsProc._pendingCallback = null
+        if (typeof cb !== "function") return
+        try {
+          var parsed = JSON.parse(String(text || "{}"))
+          cb(parsed.ok === true, String(parsed.path || ""), String(parsed.error || ""))
+        } catch (e) {
+          cb(false, "", "save failed")
+        }
+      }
+    }
+  }
+
   // Reap watchers left behind by a previous shell instance, snapshot the
-  // current clipboard once, then run separate text + image/png watchers
-  // (matching Omarchy's native Clipboard.qml so pure image/png selections
-  // such as screenshots are captured reliably).
+  // current clipboard once, then run separate text, image/png, and text/uri-list
+  // watchers so screenshots and file manager copies are captured reliably.
   Process {
     id: initWatchersProc
-    command: ["pkill", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+    command: ["sh", "-c", "pkill -f 'wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh' 2>/dev/null || true; pkill -f 'wl-paste .*--watch .*file_capture\\.py' 2>/dev/null || true"]
     onExited: {
       if (!root.watchersActive) return
       currentCaptureProc.running = true
       textWatcher.running = true
       imageWatcher.running = true
+      fileWatcher.running = true
     }
   }
 
@@ -335,6 +473,17 @@ Item {
     }
   }
 
+  Process {
+    id: fileWatcher
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text/uri-list", "--watch", "python3", "-u", root.fileCaptureScript, "capture-uri-list"]
+    stdout: SplitParser {
+      onRead: function(line) { root.addCapturedJson(line) }
+    }
+    onExited: {
+      if (root.watchersActive) watcherRestart.restart()
+    }
+  }
+
   Timer {
     id: watcherRestart
     interval: 1500
@@ -343,6 +492,7 @@ Item {
       if (!root.watchersActive) return
       if (!textWatcher.running) textWatcher.running = true
       if (!imageWatcher.running) imageWatcher.running = true
+      if (!fileWatcher.running) fileWatcher.running = true
     }
   }
 }

@@ -164,7 +164,7 @@ func TestBlobStreamOversizedRejected(t *testing.T) {
 	chID, encKey := testBlobKeys(t)
 	_, err := EncryptBlobStream(encKey, chID, "blob_oversized_1", &zeroReader{remaining: MaxLANBlobBytes + 1}, io.Discard)
 	if err == nil {
-		t.Fatal("expected error for > 100 MiB blob")
+		t.Fatal("expected error for > 1 GiB blob")
 	}
 }
 

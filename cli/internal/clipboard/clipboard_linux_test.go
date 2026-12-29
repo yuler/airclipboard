@@ -28,6 +28,15 @@ func TestMatchPreferredMime(t *testing.T) {
 	if got := matchPreferredMime("image/jpeg\n", preferredImageMimes); got != "image/jpeg" {
 		t.Fatalf("expected image/jpeg, got %q", got)
 	}
+	if !hasFileURLMime("text/uri-list\ntext/plain;charset=utf-8\n") {
+		t.Fatalf("expected text/uri-list to be detected as file URL mime")
+	}
+	if !hasFileURLMime("x-special/gnome-copied-files\ntext/plain\n") {
+		t.Fatalf("expected x-special/gnome-copied-files to be detected as file URL mime")
+	}
+	if hasFileURLMime("text/plain;charset=utf-8\ntext/html\n") {
+		t.Fatalf("did not expect plain text clipboard to match file URL mime")
+	}
 }
 
 func TestNormalizeImageToPNGConvertsJPEG(t *testing.T) {

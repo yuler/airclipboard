@@ -64,8 +64,8 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
-def unix_request(socket_path: str, method: str, path: str, body_bytes: bytes = b""):
-    conn = UnixHTTPConnection(socket_path, timeout=REQUEST_TIMEOUT_SEC)
+def unix_request(socket_path: str, method: str, path: str, body_bytes: bytes = b"", timeout=REQUEST_TIMEOUT_SEC):
+    conn = UnixHTTPConnection(socket_path, timeout=timeout)
     try:
         headers = {"Accept": "application/json"}
         if body_bytes:
@@ -214,8 +214,14 @@ def cmd_call(args):
         body_bytes = sys.stdin.buffer.readline(MAX_RESPONSE_BYTES).strip()
 
     socket_path = resolve_socket_path()
+    # Large LAN blob downloads / writes / batch pushes can exceed the default 10s RPC timeout.
+    long_op = any(
+        path.endswith(suffix)
+        for suffix in ("/download", "/write", "/save", "/push-batch")
+    )
+    timeout = None if long_op else REQUEST_TIMEOUT_SEC
     try:
-        code, body, err = unix_request(socket_path, method, path, body_bytes)
+        code, body, err = unix_request(socket_path, method, path, body_bytes, timeout=timeout)
         if 200 <= code < 300:
             emit({"ok": True, "status": code, "body": body})
             return 0

@@ -67,11 +67,15 @@ function utf8ByteLength(text) {
   return bytes
 }
 
+var MAX_INLINE_MEDIA_BYTES = 4 * 1024 * 1024
+var MAX_LAN_FILE_BYTES = 1024 * 1024 * 1024
+
 function formatByteCount(b) {
   var n = Math.max(0, Number(b || 0))
   if (n < 1024) return n + " B"
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB"
-  return (n / (1024 * 1024)).toFixed(1) + " MB"
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB"
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB"
 }
 
 function formatBytes(text) {
@@ -84,6 +88,49 @@ function isImageItem(item) {
 
 function isFileItem(item) {
   return !!item && String(item.kind || "") === "file"
+}
+
+function isVideoItem(item) {
+  if (!isFileItem(item)) return false
+  var mime = String(item.mime || "").toLowerCase()
+  if (mime.indexOf("video/") === 0) return true
+  var name = String(item.filename || "").toLowerCase()
+  return /\.(mp4|mov|m4v|mkv|webm|avi|wmv|flv|mpeg|mpg|3gp)$/.test(name)
+}
+
+function formatDuration(seconds) {
+  var s = Number(seconds || 0)
+  if (!isFinite(s) || s <= 0) return ""
+  var total = Math.max(1, Math.round(s))
+  var hours = Math.floor(total / 3600)
+  var minutes = Math.floor((total % 3600) / 60)
+  var secs = total % 60
+  var ss = secs < 10 ? "0" + secs : String(secs)
+  if (hours > 0) {
+    var mm = minutes < 10 ? "0" + minutes : String(minutes)
+    return hours + ":" + mm + ":" + ss
+  }
+  return minutes + ":" + ss
+}
+
+function itemThumbnailUrl(item) {
+  if (!item) return ""
+  var b64 = String(item.thumbnail || "").trim()
+  if (!b64) return ""
+  return "data:image/jpeg;base64," + b64
+}
+
+function needsLANDownload(item) {
+  if (!isFileItem(item)) return false
+  if (item.lan_only !== true) return false
+  if (!item.id) return false
+  var sp = String(item.saved_path || item.local_path || "").trim()
+  return sp.length === 0
+}
+
+function isOversizedForBroadcast(item) {
+  if (!isFileItem(item)) return false
+  return Number(item.byte_size || 0) > MAX_LAN_FILE_BYTES
 }
 
 function isBatchEntry(item) {

@@ -105,6 +105,13 @@
 
   "media.image": "图片",
   "media.file": "文件",
+  "media.video": "视频",
+  "media.lanOnly": "仅局域网",
+  "media.downloadLan": "下载（局域网）",
+  "media.downloading": "正在下载…",
+  "media.saveToDownloads": "保存到下载",
+  "media.savedToDownloads": "已保存",
+  "media.oversized": "超过 1 GB 的文件仅保留在本机，无法广播。",
   "media.previewUnavailable": "图片预览不可用",
 
   "hint.nextPanel": "切面板",

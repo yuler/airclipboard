@@ -28,6 +28,9 @@ OverlayWindow {
   property var guestSession: null
   property string guestError: ""
   property bool guestUrlCopied: false
+  property bool fileDownloading: false
+  property string fileDownloadError: ""
+  property string fileSavedNotice: ""
 
   readonly property color foreground: Commons.Color.menu.text
   readonly property color surface: Commons.Color.menu.background
@@ -54,6 +57,8 @@ OverlayWindow {
     root.guestSession = null
     root.guestError = ""
     root.guestUrlCopied = false
+    root.fileDownloadError = ""
+    root.fileSavedNotice = ""
   }
 
   function open() {
@@ -162,6 +167,13 @@ OverlayWindow {
     onTriggered: root.guestUrlCopied = false
   }
 
+  Timer {
+    id: fileSavedTimer
+    interval: 1800
+    repeat: false
+    onTriggered: root.fileSavedNotice = ""
+  }
+
   function cycleFilter() {
     if (filterMode === "all") filterMode = "local"
     else if (filterMode === "local") filterMode = "received"
@@ -211,8 +223,25 @@ OverlayWindow {
     }
     // Synced item with daemon ID -> rebroadcast directly
     if (currentItem.id) {
+      if (Helpers.needsLANDownload(currentItem)) return
       daemon.rebroadcastRecent(currentItem.id, onDone)
       return
+    }
+    // Local file / video -> silent file push with metadata
+    if (Helpers.isFileItem(currentItem)) {
+      if (Helpers.isOversizedForBroadcast(currentItem)) return
+      var fPath = String(currentItem.local_path || currentItem.saved_path || "")
+      if (fPath) {
+        daemon.broadcastFile(fPath, {
+          mime: currentItem.mime || "",
+          filename: currentItem.filename || "",
+          width: currentItem.width || 0,
+          height: currentItem.height || 0,
+          duration: currentItem.duration || 0,
+          thumbnail: currentItem.thumbnail || ""
+        }, onDone)
+        return
+      }
     }
     // Local image -> silent image push (does not touch clipboard)
     if (Helpers.isImageItem(currentItem)) {
@@ -234,9 +263,39 @@ OverlayWindow {
 
   function openSelected() {
     if (!currentItem || !localStore) return
+    if (Helpers.needsLANDownload(currentItem)) {
+      downloadSelected()
+      return
+    }
     var item = currentItem
     root.close()
     localStore.openItem(item)
+  }
+
+  function downloadSelected() {
+    if (!currentItem || !currentItem.id || !daemon || root.fileDownloading) return
+    root.fileDownloading = true
+    root.fileDownloadError = ""
+    daemon.downloadRecent(currentItem.id, function(ok, savedPath, err) {
+      root.fileDownloading = false
+      if (!ok) {
+        root.fileDownloadError = err || "Download failed"
+      }
+    })
+  }
+
+  function saveSelectedToDownloads() {
+    if (!currentItem || !localStore) return
+    var srcPath = String(currentItem.saved_path || currentItem.local_path || "")
+    if (!srcPath) return
+    localStore.saveFileToDownloads(srcPath, currentItem.filename || "", function(ok, destPath, err) {
+      if (ok) {
+        root.fileSavedNotice = destPath || "Saved"
+        fileSavedTimer.restart()
+      } else {
+        root.fileDownloadError = err || "Save failed"
+      }
+    })
   }
 
   function guestShareSelected() {
@@ -673,6 +732,9 @@ OverlayWindow {
             guestSession: root.guestSession
             guestError: root.guestError
             guestUrlCopied: root.guestUrlCopied
+            fileDownloading: root.fileDownloading
+            fileDownloadError: root.fileDownloadError
+            fileSavedNotice: root.fileSavedNotice
             focusPane: root.focusPane
             focusedActionIndex: root.focusedActionIndex
             searchFocused: searchInput.activeFocus
@@ -687,6 +749,8 @@ OverlayWindow {
             onCopyRequested: root.copySelectedAndClose()
             onPushRequested: root.pushSelected()
             onOpenRequested: root.openSelected()
+            onDownloadRequested: root.downloadSelected()
+            onSaveRequested: root.saveSelectedToDownloads()
             onGuestRequested: root.guestShareSelected()
             onGuestCopyRequested: root.copyGuestUrl()
             onGuestCloseRequested: root.resetGuestSheet()

@@ -74,7 +74,12 @@ Item {
       readonly property bool isSent: dir === "sent"
       readonly property bool isReceived: dir === "received"
       readonly property bool isImage: Helpers.isImageItem(modelData)
+      readonly property bool isFile: Helpers.isFileItem(modelData)
+      readonly property bool isVideo: Helpers.isVideoItem(modelData)
+      readonly property bool isLANOnly: isFile && modelData.lan_only === true
+      readonly property bool isOversized: Helpers.isOversizedForBroadcast(modelData)
       readonly property string imageUrl: Helpers.itemImageUrl(modelData)
+      readonly property string videoThumbUrl: isVideo ? Helpers.itemThumbnailUrl(modelData) : ""
       readonly property string senderTag: (!isLocal && modelData.sender) ? String(modelData.sender) : ""
 
       width: listView.width
@@ -111,7 +116,7 @@ Item {
         }
 
         Rectangle {
-          visible: rowItem.isImage
+          visible: rowItem.isImage || rowItem.isFile
           Layout.preferredWidth: Style.space(26)
           Layout.preferredHeight: Style.space(26)
           radius: Math.min(2, Style.cornerRadius)
@@ -123,22 +128,22 @@ Item {
           Image {
             id: listThumb
             anchors.fill: parent
-            source: rowItem.imageUrl
+            source: rowItem.isImage ? rowItem.imageUrl : rowItem.videoThumbUrl
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: false
             smooth: true
             sourceSize.width: 48
             sourceSize.height: 48
-            visible: status === Image.Ready
+            visible: source !== "" && status === Image.Ready
           }
 
           SvgIcon {
             anchors.centerIn: parent
-            visible: listThumb.status !== Image.Ready
-            name: "image"
-            size: Style.space(11)
-            color: root.dim
+            visible: !listThumb.visible
+            name: rowItem.isImage ? "image" : (rowItem.isVideo ? "film" : "file")
+            size: Style.space(12)
+            color: rowItem.isFile ? root.accent : root.dim
           }
         }
 
@@ -151,6 +156,25 @@ Item {
           font.pixelSize: Style.font.body
           font.bold: rowItem.isSel
           elide: Text.ElideRight
+        }
+
+        Rectangle {
+          visible: rowItem.isOversized || rowItem.isLANOnly
+          implicitWidth: lanBadgeTxt.implicitWidth + Style.space(8)
+          implicitHeight: lanBadgeTxt.implicitHeight + Style.space(4)
+          radius: Math.min(2, Style.cornerRadius)
+          color: root.alpha(rowItem.isOversized ? root.warningColor : root.accent, 0.16)
+
+          Text {
+            id: lanBadgeTxt
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: rowItem.isOversized ? ">1 GB" : "LAN"
+            color: rowItem.isOversized ? root.warningColor : root.accent
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(9, Style.font.caption - 2)
+            font.bold: true
+          }
         }
 
         Rectangle {

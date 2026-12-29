@@ -32,7 +32,15 @@ var (
 		"image/webp",
 		"image/gif",
 	}
+	fileURLMimes = []string{
+		"text/uri-list",
+		"x-special/gnome-copied-files",
+	}
 )
+
+func hasFileURLMime(typesOutput string) bool {
+	return matchPreferredMime(typesOutput, fileURLMimes) != ""
+}
 
 func matchPreferredMime(typesOutput string, preferred []string) string {
 	avail := make(map[string]struct{})
@@ -118,6 +126,11 @@ func (s *systemProvider) Read() (string, error) {
 			// Empty clipboard or no selection owner.
 			return "", nil
 		}
+		if hasFileURLMime(typesOut) {
+			// File manager copies offer both text/uri-list and text/plain (raw path).
+			// Skip plain-text read so file paths are not auto-broadcast as text.
+			return "", nil
+		}
 		textMime := matchPreferredMime(typesOut, preferredTextMimes)
 		if textMime == "" {
 			// Clipboard holds non-text data (e.g. an image); do not dump raw binary as text.
@@ -131,6 +144,9 @@ func (s *systemProvider) Read() (string, error) {
 	}
 	if path, err := exec.LookPath("xclip"); err == nil {
 		if targets, err := exec.Command(path, "-selection", "clipboard", "-t", "TARGETS", "-o").Output(); err == nil {
+			if hasFileURLMime(string(targets)) {
+				return "", nil
+			}
 			textMime := matchPreferredMime(string(targets), preferredTextMimes)
 			if textMime == "" {
 				// Clipboard holds non-text data (e.g. an image); do not dump raw binary as text.

@@ -4,7 +4,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 enum FileMetadataHelper {
-    static let maxLANFileBytes = 100 * 1024 * 1024 // 104,857,600 (100 MiB)
+    static let maxLANFileBytes = 1024 * 1024 * 1024 // 1,073,741,824 (1 GiB)
     static let maxInlineMediaBytes = 4 * 1024 * 1024 // 4,194,304 (4 MiB)
     static let maxThumbnailBytes = 32 * 1024 // 32,768 (32 KiB)
 

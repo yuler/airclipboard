@@ -7,7 +7,7 @@ public enum BlobCrypto {
     public static let version: UInt8 = 0x01
     public static let headerSize = 8
     public static let defaultChunkSize = 1_048_576 // 1 MiB
-    public static let maxPlainSize = 104_857_600   // 100 MiB
+    public static let maxPlainSize = 1_073_741_824 // 1 GiB
     public static let nonceSize = 12
     public static let tagSize = 16
     public static let flagIntermediate: UInt8 = 0x00

@@ -376,15 +376,26 @@ Item {
     })
   }
 
-  function broadcastFile(filePath, onDone) {
+  function broadcastFile(filePath, metaOrDone, maybeDone) {
     var path = String(filePath || "").trim()
+    var meta = (metaOrDone && typeof metaOrDone === "object") ? metaOrDone : null
+    var onDone = (typeof metaOrDone === "function") ? metaOrDone : maybeDone
     if (!path) {
       if (typeof onDone === "function") onDone(false)
       return
     }
     root.actionError = ""
     root.broadcastNotice = ""
-    rpc("POST", "/push", { file_path: path }, function(r) {
+    var payload = { file_path: path }
+    if (meta) {
+      if (meta.mime) payload.mime = String(meta.mime)
+      if (meta.filename) payload.filename = String(meta.filename)
+      if (meta.width && Number(meta.width) > 0) payload.width = Number(meta.width)
+      if (meta.height && Number(meta.height) > 0) payload.height = Number(meta.height)
+      if (meta.duration && Number(meta.duration) > 0) payload.duration = Number(meta.duration)
+      if (meta.thumbnail) payload.thumbnail_base64 = String(meta.thumbnail)
+    }
+    rpc("POST", "/push", payload, function(r) {
       if (!r.ok) {
         root.actionError = String(r.error || "broadcast file failed")
         if (typeof onDone === "function") onDone(false)
@@ -395,6 +406,24 @@ Item {
         broadcastNoticeTimer.restart()
         root.refresh()
         if (typeof onDone === "function") onDone(true)
+      }
+    })
+  }
+
+  function downloadRecent(id, onDone) {
+    if (!id) {
+      if (typeof onDone === "function") onDone(false, "", "missing item id")
+      return
+    }
+    root.actionError = ""
+    rpc("POST", "/recent/" + encodeURIComponent(String(id)) + "/download", null, function(r) {
+      if (r.ok && r.body) {
+        root.refresh()
+        if (typeof onDone === "function") onDone(true, String(r.body.saved_path || ""), "")
+      } else {
+        var err = String(r.error || "download failed")
+        root.actionError = err
+        if (typeof onDone === "function") onDone(false, "", err)
       }
     })
   }
@@ -411,10 +440,16 @@ Item {
     })
   }
 
-  function writeRecent(id) {
+  function writeRecent(id, onDone) {
     root.actionError = ""
     rpc("POST", "/recent/" + encodeURIComponent(String(id)) + "/write", null, function(r) {
-      if (!r.ok) root.actionError = String(r.error || "write failed")
+      if (!r.ok) {
+        root.actionError = String(r.error || "write failed")
+        if (typeof onDone === "function") onDone(false)
+      } else {
+        root.refresh()
+        if (typeof onDone === "function") onDone(true)
+      }
     })
   }
 

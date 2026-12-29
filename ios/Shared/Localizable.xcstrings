@@ -3171,12 +3171,12 @@
         }
       }
     },
-    "File exceeds the 100 MiB LAN broadcast limit.": {
+    "File exceeds the 1 GiB LAN broadcast limit.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件超过 100 MiB 局域网传输限制。"
+            "value": "文件超过 1 GiB 局域网传输限制。"
           }
         }
       }

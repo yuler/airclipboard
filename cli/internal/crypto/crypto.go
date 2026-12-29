@@ -18,12 +18,12 @@ import (
 const (
 	ProtocolVersion   = 1
 	MaxTextBytes      = 65536
-	MaxMediaBytes     = 4 * 1024 * 1024   // 4 MiB decoded media payload
-	MaxLANBlobBytes   = 100 * 1024 * 1024 // 100 MiB LAN direct blob
-	MaxBatchItems     = 20                // max files/photos per batch push
-	MaxThumbnailBytes = 32 * 1024         // 32 KiB decoded JPEG thumbnail
-	BlobChunkSize     = 1024 * 1024       // 1 MiB plaintext chunk size
-	MaxEnvelopeBytes  = 8 * 1024 * 1024   // 8 MiB HTTP/WS wire envelope
+	MaxMediaBytes     = 4 * 1024 * 1024    // 4 MiB decoded media payload
+	MaxLANBlobBytes   = 1024 * 1024 * 1024 // 1 GiB LAN direct blob
+	MaxBatchItems     = 20                 // max files/photos per batch push
+	MaxThumbnailBytes = 32 * 1024          // 32 KiB decoded JPEG thumbnail
+	BlobChunkSize     = 1024 * 1024        // 1 MiB plaintext chunk size
+	MaxEnvelopeBytes  = 8 * 1024 * 1024    // 8 MiB HTTP/WS wire envelope
 	NonceBytes        = 12
 	KeyBytes          = 32
 

@@ -291,8 +291,9 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 
 	httpClient := &http.Client{
 		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-			ResponseHeaderTimeout: 3 * time.Second,
+			DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ResponseHeaderTimeout: 10 * time.Second,
+			IdleConnTimeout:       30 * time.Second,
 		},
 	}
 
@@ -304,10 +305,8 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 
 	var lastErr error
 	for _, ep := range endpoints {
-		reqCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, ep+"/blobs/"+target.BlobID, nil)
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, ep+"/blobs/"+target.BlobID, nil)
 		if reqErr != nil {
-			cancel()
 			lastErr = reqErr
 			continue
 		}
@@ -315,13 +314,11 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 
 		resp, doErr := httpClient.Do(req)
 		if doErr != nil {
-			cancel()
 			lastErr = doErr
 			continue
 		}
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
-			cancel()
 			lastErr = fmt.Errorf("%s returned HTTP %d", ep, resp.StatusCode)
 			continue
 		}
@@ -329,14 +326,12 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 		tmpFile, tmpErr := os.CreateTemp(inboxDir, ".blob-*")
 		if tmpErr != nil {
 			_ = resp.Body.Close()
-			cancel()
 			return "", 0, tmpErr
 		}
 		tmpPath := tmpFile.Name()
 		n, decErr := crypto.DecryptBlobStream(encKey, chID, target.BlobID, resp.Body, tmpFile)
 		_ = resp.Body.Close()
 		closeErr := tmpFile.Close()
-		cancel()
 
 		if decErr != nil {
 			_ = os.Remove(tmpPath)
@@ -411,7 +406,7 @@ func sanitizeThumbnailBase64(b64 string) string {
 }
 
 // PushFileWithMeta pushes a local file. Files <= 4 MiB are sent inline (image/* as image,
-// others as file). Files > 4 MiB and <= 100 MiB are registered zero-copy in the LAN blob
+// others as file). Files > 4 MiB and <= 1 GiB are registered zero-copy in the LAN blob
 // registry and broadcast as metadata-only lan_only envelopes.
 func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePushMeta) (transport.PushResult, error) {
 	cfg, chID, encKey, client := d.currentConfig()
@@ -459,7 +454,7 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		return d.PushMediaWithBatch(ctx, crypto.KindFile, mime, filename, data, meta.Width, meta.Height, meta.Batch)
 	}
 
-	// 4 MiB < size <= 100 MiB: LAN Direct metadata-only broadcast (zero copy).
+	// 4 MiB < size <= 1 GiB: LAN Direct metadata-only broadcast (zero copy).
 	mime := strings.TrimSpace(meta.Mime)
 	if mime == "" {
 		mime = detectFileMime(path)

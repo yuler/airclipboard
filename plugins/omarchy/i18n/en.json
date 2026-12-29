@@ -105,6 +105,13 @@
 
   "media.image": "Image",
   "media.file": "File",
+  "media.video": "Video",
+  "media.lanOnly": "LAN only",
+  "media.downloadLan": "Download (LAN)",
+  "media.downloading": "Downloading…",
+  "media.saveToDownloads": "Save to Downloads",
+  "media.savedToDownloads": "Saved",
+  "media.oversized": "Files over 1 GB stay local and cannot be broadcast.",
   "media.previewUnavailable": "Image preview unavailable",
 
   "hint.nextPanel": "next panel",

@@ -20,6 +20,9 @@ Item {
   property var guestSession: null
   property string guestError: ""
   property bool guestUrlCopied: false
+  property bool fileDownloading: false
+  property string fileDownloadError: ""
+  property string fileSavedNotice: ""
   property string focusPane: "list"
   property int focusedActionIndex: 0
   property bool searchFocused: false
@@ -40,11 +43,13 @@ Item {
   signal guestCloseRequested()
   signal pinRequested()
   signal deleteRequested()
+  signal downloadRequested()
+  signal saveRequested()
   signal toggleHints()
 
   readonly property bool isLocalItem: currentItem !== null && String(currentItem.direction || "local") === "local"
   readonly property bool isPinnedItem: currentItem !== null && currentItem.pinned === true
-  readonly property bool canPush: currentItem !== null && syncReady
+  readonly property bool canPush: currentItem !== null && syncReady && !Helpers.isOversizedForBroadcast(currentItem) && !Helpers.needsLANDownload(currentItem)
   readonly property bool canGuest: currentItem !== null && syncReady && !Helpers.isImageItem(currentItem) && !Helpers.isFileItem(currentItem) && !Helpers.isBatchEntry(currentItem) && String(currentItem.text || "").length > 0
 
   function t(key, fallback) {
@@ -135,6 +140,7 @@ Item {
 
       readonly property bool showingGuest: root.guestLoading || root.guestSession !== null || root.guestError !== ""
       readonly property bool showingImage: !showingGuest && Helpers.isImageItem(root.currentItem)
+      readonly property bool showingFile: !showingGuest && !showingImage && Helpers.isFileItem(root.currentItem)
       readonly property string previewImageUrl: Helpers.itemImageUrl(root.currentItem)
 
       // Inline Read-Once Guest QR view (G)
@@ -269,9 +275,30 @@ Item {
         }
       }
 
-      // Text / file preview
+      // File / video preview card (see HistoryFilePreview.qml)
+      HistoryFilePreview {
+        visible: parent.showingFile
+        anchors.fill: parent
+        anchors.margins: Style.space(16)
+        strings: root.strings
+        currentItem: root.currentItem
+        fileDownloading: root.fileDownloading
+        fileDownloadError: root.fileDownloadError
+        fileSavedNotice: root.fileSavedNotice
+        foreground: root.foreground
+        accent: root.accent
+        urgent: root.urgent
+        warningColor: root.warningColor
+        dim: root.dim
+        fontFamily: root.fontFamily
+        onDownloadRequested: root.downloadRequested()
+        onOpenRequested: root.openRequested()
+        onSaveRequested: root.saveRequested()
+      }
+
+      // Text preview
       Flickable {
-        visible: !parent.showingGuest && !parent.showingImage
+        visible: !parent.showingGuest && !parent.showingImage && !parent.showingFile
         anchors.fill: parent
         anchors.margins: Style.space(10)
         contentWidth: width

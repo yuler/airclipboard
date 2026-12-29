@@ -27,6 +27,25 @@ function normalizeLocalEntry(value) {
     }
     return entry
   }
+  if (type === "file") {
+    var fpath = String(value.path || value.local_path || value.saved_path || "")
+    if (!fpath) return null
+    var fentry = {
+      type: "file",
+      path: fpath,
+      filename: String(value.filename || filenameFromPath(fpath)),
+      mime: String(value.mime || "application/octet-stream"),
+      byte_size: Number(value.byte_size || 0)
+    }
+    if (value.width) fentry.width = Number(value.width)
+    if (value.height) fentry.height = Number(value.height)
+    if (value.duration) fentry.duration = Number(value.duration)
+    if (value.thumbnail) fentry.thumbnail = String(value.thumbnail)
+    if (value.capturedAt !== undefined && value.capturedAt !== null) {
+      fentry.capturedAt = String(value.capturedAt)
+    }
+    return fentry
+  }
   return null
 }
 
@@ -48,6 +67,7 @@ function parseLocalHistory(raw) {
 function entryKeyFromLocal(entry) {
   if (!entry) return ""
   if (entry.type === "image") return "image:" + String(entry.path || "")
+  if (entry.type === "file") return "file:" + String(entry.path || "")
   return "text:" + String(entry.text || "")
 }
 
@@ -159,6 +179,30 @@ function buildLocalItem(entry, localIndex) {
       local_path: entry.path || "",
       saved_path: entry.path || "",
       filename: filenameFromPath(entry.path || ""),
+      capturedAt: entry.capturedAt || "",
+      text: "",
+      ts: 0,
+      pinned: false
+    }
+  }
+  if (entry.type === "file") {
+    var sz = Number(entry.byte_size || 0)
+    return {
+      _entryKey: key,
+      source: "local",
+      direction: "local",
+      localIndex: localIndex,
+      kind: "file",
+      mime: entry.mime || "application/octet-stream",
+      local_path: entry.path || "",
+      saved_path: entry.path || "",
+      filename: entry.filename || filenameFromPath(entry.path || ""),
+      byte_size: sz,
+      lan_only: sz > 4 * 1024 * 1024,
+      width: Number(entry.width || 0),
+      height: Number(entry.height || 0),
+      duration: Number(entry.duration || 0),
+      thumbnail: entry.thumbnail || "",
       capturedAt: entry.capturedAt || "",
       text: "",
       ts: 0,
