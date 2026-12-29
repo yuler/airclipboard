@@ -136,7 +136,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
             } else {
                 self.onFeedback?(BroadcastFeedback(
                     succeeded: true,
-                    title: item.isImage ? String(localized: "Image copied") : String(localized: "Copied to clipboard")
+                    title: item.isImage ? String(localized: "Image copied") : (item.isFile ? String(localized: "File copied") : String(localized: "Copied to clipboard"))
                 ))
             }
         }
@@ -176,7 +176,7 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         guard let onBroadcast, state.broadcastingItemID == nil else { return }
         if item.isFile {
             if item.isOversizedForBroadcast {
-                showToast(String(localized: "Files over 100 MB stay local and cannot be broadcast."), isError: true)
+                showToast(String(localized: "Files over 1 GB stay local and cannot be broadcast."), isError: true)
                 return
             }
             if item.sourceFileMissing {

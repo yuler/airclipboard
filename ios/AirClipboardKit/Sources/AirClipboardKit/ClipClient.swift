@@ -69,7 +69,7 @@ public struct ProbeResult: Equatable, Sendable {
 public struct ClipClient: Sendable {
     public static let maxTextBytes = 65_536
     public static let maxMediaBytes = 4 * 1024 * 1024
-    public static let maxLANBlobBytes = 100 * 1024 * 1024
+    public static let maxLANBlobBytes = 1024 * 1024 * 1024
     public static let maxBatchItems = 20
     public static let channelHeader = "X-Airclipboard-Channel"
     public static let filenameHeader = "X-Airclipboard-Filename"

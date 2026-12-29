@@ -39,7 +39,11 @@ extension AppModel {
 
     func writeRecentAndWait(id: String) async -> Bool {
         let c = client
-        return await Task.detached { (try? c.writeRecent(id: id)) != nil }.value
+        let ok = await Task.detached { (try? c.writeRecent(id: id)) != nil }.value
+        if ok {
+            await refresh()
+        }
+        return ok
     }
 
     func downloadRecentFile(id: String) async -> Result<String, Error> {
@@ -101,7 +105,7 @@ extension AppModel {
                         throw NSError(
                             domain: "AirClipboard",
                             code: 4,
-                            userInfo: [NSLocalizedDescriptionKey: String(localized: "Files over 100 MB stay local and cannot be broadcast.")]
+                            userInfo: [NSLocalizedDescriptionKey: String(localized: "Files over 1 GB stay local and cannot be broadcast.")]
                         )
                     }
                     guard let path = imagePath, !path.isEmpty, FileManager.default.fileExists(atPath: path) else {

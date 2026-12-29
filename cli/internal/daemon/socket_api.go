@@ -310,7 +310,7 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("POST /recent/{id}/write", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
-		if err := d.WriteRecent(id); err != nil {
+		if err := d.WriteRecentContext(r.Context(), id); err != nil {
 			writeErr(w, err, http.StatusInternalServerError)
 			return
 		}
@@ -334,7 +334,7 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 	})
 	mux.HandleFunc("POST /recent/batch/{batch_id}/write", func(w http.ResponseWriter, r *http.Request) {
 		batchID := r.PathValue("batch_id")
-		paths, err := d.WriteBatchToClipboard(batchID)
+		paths, err := d.WriteBatchToClipboardContext(r.Context(), batchID)
 		if err != nil {
 			writeErr(w, err, http.StatusInternalServerError)
 			return

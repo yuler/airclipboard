@@ -40,14 +40,16 @@ static int acHasConcealedMarker(NSPasteboard *pb) {
 }
 
 // Returns AC_CONCEALED without reading the text when any nspasteboard.org
-// marker type is present. Otherwise *out is a malloc'd UTF-8 copy of *outLen
-// bytes (or NULL when there is no string).
+// marker type is present. Returns empty (*out = NULL) when the pasteboard
+// carries file URLs (e.g. Finder ⌘C) so filenames are not broadcast as text.
+// Otherwise *out is a malloc'd UTF-8 copy of *outLen bytes.
 static int acRead(const char *name, char **out, size_t *outLen) {
 	@autoreleasepool {
 		*out = NULL;
 		*outLen = 0;
 		NSPasteboard *pb = acPasteboard(name);
 		if (acHasConcealedMarker(pb)) return AC_CONCEALED;
+		if ([[pb types] containsObject:NSPasteboardTypeFileURL]) return AC_OK;
 		NSString *s = [pb stringForType:NSPasteboardTypeString];
 		if (s != nil) {
 			NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
@@ -56,6 +58,58 @@ static int acRead(const char *name, char **out, size_t *outLen) {
 			if (*out != NULL) memcpy(*out, [d bytes], *outLen);
 		}
 		return AC_OK;
+	}
+}
+
+// Reads file URL paths from the pasteboard as a newline-separated UTF-8 string.
+static int acReadFileURLs(const char *name, char **out, size_t *outLen) {
+	@autoreleasepool {
+		*out = NULL;
+		*outLen = 0;
+		NSPasteboard *pb = acPasteboard(name);
+		if (acHasConcealedMarker(pb)) return AC_CONCEALED;
+		NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]]
+			options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+		if (urls == nil || [urls count] == 0) return AC_OK;
+		NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:[urls count]];
+		for (NSURL *u in urls) {
+			if ([u isFileURL] && [u path] != nil && [[u path] length] > 0) {
+				[paths addObject:[u path]];
+			}
+		}
+		if ([paths count] == 0) return AC_OK;
+		NSString *joined = [paths componentsJoinedByString:@"\n"];
+		NSData *d = [joined dataUsingEncoding:NSUTF8StringEncoding];
+		*outLen = [d length];
+		*out = malloc(*outLen + 1);
+		if (*out != NULL) memcpy(*out, [d bytes], *outLen);
+		return AC_OK;
+	}
+}
+
+// Writes one or more file URLs (passed as a newline-separated UTF-8 path list)
+// to the pasteboard, tagging with marker so AirClipboard ignores self-echoes.
+static int acWriteFileURLs(const char *name, const char *pathsJoined, size_t len, const char *marker) {
+	@autoreleasepool {
+		if (pathsJoined == NULL || len == 0) return 0;
+		NSString *joined = [[NSString alloc] initWithBytes:pathsJoined length:len encoding:NSUTF8StringEncoding];
+		if (joined == nil) return 0;
+		NSArray<NSString *> *parts = [joined componentsSeparatedByString:@"\n"];
+		NSMutableArray<NSURL *> *urls = [NSMutableArray arrayWithCapacity:[parts count]];
+		for (NSString *p in parts) {
+			if ([p length] > 0) {
+				[urls addObject:[NSURL fileURLWithPath:p]];
+			}
+		}
+		if ([urls count] == 0) return 0;
+		NSPasteboard *pb = acPasteboard(name);
+		[pb clearContents];
+		if (![pb writeObjects:urls]) return 0;
+		if (marker != NULL) {
+			NSString *m = [NSString stringWithUTF8String:marker];
+			if (![pb setData:[NSData data] forType:m]) return 0;
+		}
+		return 1;
 	}
 }
 
@@ -160,6 +214,7 @@ import "C"
 
 import (
 	"errors"
+	"strings"
 	"unsafe"
 )
 
@@ -174,7 +229,10 @@ type pasteboardProvider struct {
 	name string
 }
 
-var _ ImageProvider = (*pasteboardProvider)(nil)
+var (
+	_ ImageProvider    = (*pasteboardProvider)(nil)
+	_ FileURLsProvider = (*pasteboardProvider)(nil)
+)
 
 func NewSystemProvider() Provider {
 	return &pasteboardProvider{}
@@ -276,6 +334,55 @@ func (p *pasteboardProvider) writeImage(data []byte, mime, marker string) error 
 	}
 	if C.acWriteImage(n, unsafe.Pointer(&normData[0]), C.size_t(len(normData)), isPNG, m) == 0 {
 		return errors.New("NSPasteboard image write failed")
+	}
+	return nil
+}
+
+func (p *pasteboardProvider) ReadFileURLs() ([]string, error) {
+	n := p.cName()
+	defer C.free(unsafe.Pointer(n))
+	var out *C.char
+	var outLen C.size_t
+	if C.acReadFileURLs(n, &out, &outLen) == C.AC_CONCEALED {
+		return nil, ErrConcealed
+	}
+	if out == nil || outLen == 0 {
+		return nil, errors.New("no file URLs in clipboard")
+	}
+	defer C.free(unsafe.Pointer(out))
+	joined := C.GoStringN(out, C.int(outLen))
+	var paths []string
+	for _, line := range strings.Split(joined, "\n") {
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, errors.New("no file URLs in clipboard")
+	}
+	return paths, nil
+}
+
+func (p *pasteboardProvider) WriteFileURLs(paths []string) error {
+	return p.writeFileURLs(paths, InternalPasteboardType)
+}
+
+func (p *pasteboardProvider) writeFileURLs(paths []string, marker string) error {
+	if len(paths) == 0 {
+		return errors.New("no file paths to write")
+	}
+	joined := strings.Join(paths, "\n")
+	n := p.cName()
+	defer C.free(unsafe.Pointer(n))
+	j := C.CString(joined)
+	defer C.free(unsafe.Pointer(j))
+	var m *C.char
+	if marker != "" {
+		m = C.CString(marker)
+		defer C.free(unsafe.Pointer(m))
+	}
+	if C.acWriteFileURLs(n, j, C.size_t(len(joined)), m) == 0 {
+		return errors.New("NSPasteboard file URL write failed")
 	}
 	return nil
 }

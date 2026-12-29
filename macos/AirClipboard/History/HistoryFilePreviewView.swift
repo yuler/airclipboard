@@ -9,7 +9,7 @@ struct HistoryRowBadge: View {
         if item.sourceFileMissing {
             pillBadge(String(localized: "Missing"), color: .orange)
         } else if item.isFile && item.isOversizedForBroadcast {
-            pillBadge(">100 MB", color: .orange)
+            pillBadge(">1 GB", color: .orange)
         } else if item.isFile && item.isLANOnly {
             pillBadge("LAN", color: .blue)
         }
@@ -187,7 +187,7 @@ struct HistoryFilePreviewView: View {
 
             if item.isOversizedForBroadcast {
                 Label(
-                    String(localized: "Files over 100 MB stay local and cannot be broadcast."),
+                    String(localized: "Files over 1 GB stay local and cannot be broadcast."),
                     systemImage: "info.circle"
                 )
                 .font(.caption2)

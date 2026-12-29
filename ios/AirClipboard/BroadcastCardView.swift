@@ -338,7 +338,7 @@ struct LiveBroadcastCardView: View {
         }
         if size > ClipClient.maxLANBlobBytes {
             if isAlreadyTemp { try? FileManager.default.removeItem(at: url) }
-            skipped.append("\(filename) (>100 MiB)")
+            skipped.append("\(filename) (>1 GiB)")
             return nil
         }
         let mime = MediaEncoding.mimeType(for: url)

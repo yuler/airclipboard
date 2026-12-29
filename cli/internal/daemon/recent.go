@@ -70,12 +70,12 @@ func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope
 				replacedIDs = append(replacedIDs, existing.ID)
 			}
 			if existing.SavedPath != "" && existing.SavedPath != item.SavedPath {
-				d.removeMediaCacheFileLocked(existing.SavedPath)
+				d.removeCachedPayloadFileLocked(existing.SavedPath)
 			}
 			continue
 		}
 		if len(next) >= maxRecentPayloads {
-			d.removeMediaCacheFileLocked(existing.SavedPath)
+			d.removeCachedPayloadFileLocked(existing.SavedPath)
 			continue
 		}
 		next = append(next, existing)
@@ -126,7 +126,7 @@ func (d *Daemon) applyDeleteLocked(targetID string) bool {
 	for _, item := range d.recent {
 		if item.ID == targetID {
 			changed = true
-			d.removeMediaCacheFileLocked(item.SavedPath)
+			d.removeCachedPayloadFileLocked(item.SavedPath)
 			if item.BlobID != "" && d.blobs != nil {
 				delete(d.blobs, item.BlobID)
 			}
@@ -166,7 +166,7 @@ func (d *Daemon) applyClearLocked(beforeTS int64) bool {
 	for _, item := range d.recent {
 		if item.TS <= beforeTS {
 			changed = true
-			d.removeMediaCacheFileLocked(item.SavedPath)
+			d.removeCachedPayloadFileLocked(item.SavedPath)
 			if item.BlobID != "" && d.blobs != nil {
 				delete(d.blobs, item.BlobID)
 			}
@@ -289,6 +289,10 @@ func (d *Daemon) RecentMedia(id string) ([]byte, string, string, error) {
 }
 
 func (d *Daemon) WriteRecent(id string) error {
+	return d.WriteRecentContext(context.Background(), id)
+}
+
+func (d *Daemon) WriteRecentContext(ctx context.Context, id string) error {
 	d.mu.Lock()
 	var target RecentPayload
 	found := false
@@ -323,10 +327,34 @@ func (d *Daemon) WriteRecent(id string) error {
 		return imgClip.WriteImage(raw, mime)
 	}
 	if target.Kind == crypto.KindFile {
-		text := target.SavedPath
+		savedPath := target.SavedPath
+		needsDownload := target.LANOnly && target.BlobID != ""
+		if needsDownload && savedPath != "" {
+			if info, err := os.Stat(savedPath); err != nil || info.IsDir() || info.Size() == 0 {
+				savedPath = ""
+			}
+		}
+		d.mu.Unlock()
+
+		if needsDownload && savedPath == "" {
+			downloaded, _, err := d.DownloadRecentBlob(ctx, id)
+			if err != nil {
+				return err
+			}
+			savedPath = downloaded
+		}
+		if savedPath != "" {
+			if info, err := os.Stat(savedPath); err == nil && !info.IsDir() {
+				if fp, ok := d.clip.(clipboard.FileURLsProvider); ok {
+					return fp.WriteFileURLs([]string{savedPath})
+				}
+			}
+		}
+		text := savedPath
 		if text == "" {
 			text = target.Filename
 		}
+		d.mu.Lock()
 		d.lastClipHash = clipboard.HashText(text)
 		d.mu.Unlock()
 		return d.clip.Write(text)

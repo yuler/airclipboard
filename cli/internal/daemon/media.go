@@ -68,15 +68,23 @@ func PrepareImageForSend(data []byte, mime string) (out []byte, outMime string, 
 	return nil, "", width, height, errImageTooLarge
 }
 
-// InboxDir returns the directory where incoming file payloads are saved.
-func (d *Daemon) InboxDir() string {
-	d.mu.Lock()
-	custom := d.inboxDir
-	d.mu.Unlock()
-	if custom != "" {
-		return custom
+func (d *Daemon) inboxDirLocked() string {
+	if d.inboxDir != "" {
+		return d.inboxDir
+	}
+	if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+		return filepath.Join(cacheDir, "airclipboard", "inbox")
 	}
 	return filepath.Join(os.TempDir(), "airclipboard-inbox")
+}
+
+// InboxDir returns the disk-backed cache directory where incoming file payloads
+// and downloaded LAN blobs are saved (e.g. ~/.cache/airclipboard/inbox on Linux,
+// ~/Library/Caches/airclipboard/inbox on macOS).
+func (d *Daemon) InboxDir() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.inboxDirLocked()
 }
 
 // SetInboxDir overrides the incoming file inbox directory (primarily for tests).
@@ -158,6 +166,22 @@ func (d *Daemon) removeMediaCacheFileLocked(path string) {
 	if strings.HasPrefix(clean, cacheDir+string(filepath.Separator)) {
 		_ = os.Remove(clean)
 	}
+}
+
+func (d *Daemon) removeInboxFileLocked(path string) {
+	if path == "" {
+		return
+	}
+	inboxDir := filepath.Clean(d.inboxDirLocked())
+	clean := filepath.Clean(path)
+	if strings.HasPrefix(clean, inboxDir+string(filepath.Separator)) {
+		_ = os.Remove(clean)
+	}
+}
+
+func (d *Daemon) removeCachedPayloadFileLocked(path string) {
+	d.removeMediaCacheFileLocked(path)
+	d.removeInboxFileLocked(path)
 }
 
 func (d *Daemon) removeMediaCacheFile(path string) {
@@ -296,7 +320,7 @@ func (d *Daemon) applyIncomingMedia(payload crypto.PlaintextPayload, envID strin
 	}
 }
 
-// PushClipboard reads the current system clipboard (text first, then image)
+// PushClipboard reads the current system clipboard (text, then file URLs, then image)
 // and broadcasts it to the active group.
 func (d *Daemon) PushClipboard(ctx context.Context) (transport.PushResult, error) {
 	cfg, _, _, _ := d.currentConfig()
@@ -310,6 +334,25 @@ func (d *Daemon) PushClipboard(ctx context.Context) (transport.PushResult, error
 		}
 	} else if text != "" {
 		return d.PushText(ctx, text)
+	}
+
+	if fileClip, ok := d.clip.(clipboard.FileURLsProvider); ok {
+		if paths, fileErr := fileClip.ReadFileURLs(); fileErr == nil && len(paths) > 0 {
+			if len(paths) == 1 {
+				return d.PushFile(ctx, paths[0])
+			}
+			batchRes, batchErr := d.PushBatch(ctx, paths)
+			if batchErr != nil {
+				return transport.PushResult{}, batchErr
+			}
+			route := "direct"
+			if len(batchRes.Sent) > 0 && batchRes.Sent[0].Route != "" {
+				route = batchRes.Sent[0].Route
+			}
+			return transport.PushResult{Route: route}, nil
+		} else if errors.Is(fileErr, clipboard.ErrConcealed) {
+			return transport.PushResult{}, fileErr
+		}
 	}
 
 	if imgClip, ok := d.clip.(clipboard.ImageProvider); ok {

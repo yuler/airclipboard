@@ -13,7 +13,7 @@ All terminology follows [`GLOSSARY.md`](../GLOSSARY.md).
 | Binary encoding            | Base64url without padding (`RFC 4648 §5`)         |
 | Plaintext text cap         | 65,536 bytes (64 KiB) UTF-8                       |
 | Media decoded payload cap  | 4,194,304 bytes (4 MiB) for inline `image` / `file` |
-| LAN direct blob cap        | 104,857,600 bytes (100 MiB) for `lan_only` `file`   |
+| LAN direct blob cap        | 1,073,741,824 bytes (1 GiB) for `lan_only` `file` |
 | Metadata thumbnail cap     | 32,768 bytes (32 KiB) decoded JPEG                  |
 | Relay / Direct body cap    | 8,388,608 bytes (8 MiB) HTTP & WebSocket envelope   |
 | Relay channel history cap  | 33,554,432 bytes (32 MiB) per channel             |
@@ -72,7 +72,7 @@ Before encryption, the clipboard entry is serialized as UTF-8 JSON:
 | `duration`    | number   | no       | Video or audio duration in seconds                                                    |
 | `thumbnail`   | string   | no       | Standard base64 JPEG preview thumbnail (≤ 32 KiB decoded) for video/file cards        |
 | `blob_id`     | string   | no       | Opaque blob ID (`^[A-Za-z0-9_-]{8,64}$`) served via LAN Direct `GET /blobs/{blob_id}` |
-| `lan_only`    | boolean  | no       | `true` when binary data (4–100 MiB) is only fetched/pushed over LAN Direct HTTP       |
+| `lan_only`    | boolean  | no       | `true` when binary data (4 MiB–1 GiB) is only fetched/pushed over LAN Direct HTTP     |
 | `direct_urls` | string[] | no       | Optional Direct Endpoint base URLs where `blob_id` can be fetched                     |
 | `batch_id`    | string   | no       | Shared opaque batch identifier (`^[A-Za-z0-9_-]{8,64}$`) grouping multi-item pushes   |
 | `batch_index` | integer  | no       | 0-based position of this item within its batch (present when `batch_id` is set)       |
@@ -193,12 +193,12 @@ Desktop daemons listen on a local HTTP port and advertise `_airclipboard._tcp` v
 | `GET /healthz`        | Returns `200 OK` `{"status":"ok","v":1,"sender_id":"..."}`.                                                                                                     |
 | `POST /push`          | Accepts a Wire Envelope JSON (≤ 8 MiB), decrypts, deduplicates, writes system clipboard.                                                                        |
 | `GET /latest`         | Returns the desktop's latest encrypted Wire Envelope (`200 OK`) or `204 No Content`.                                                                            |
-| `GET /blobs/{blob_id}` | Streams an encrypted binary blob (`application/octet-stream`, ≤ 100 MiB decoded). Requires `X-Airclipboard-Channel`. Sets `X-Airclipboard-Plain-Size`.         |
-| `POST /blobs/{blob_id}`| Accepts an encrypted binary blob stream (`application/octet-stream`, ≤ 100 MiB decoded) from a LAN peer (e.g. iOS). Requires `X-Airclipboard-Channel`.         |
+| `GET /blobs/{blob_id}` | Streams an encrypted binary blob (`application/octet-stream`, ≤ 1 GiB decoded). Requires `X-Airclipboard-Channel`. Sets `X-Airclipboard-Plain-Size`.           |
+| `POST /blobs/{blob_id}`| Accepts an encrypted binary blob stream (`application/octet-stream`, ≤ 1 GiB decoded) from a LAN peer (e.g. iOS). Requires `X-Airclipboard-Channel`.           |
 
 ### 5.1 Encrypted Binary Blob Framing (`ACBL` v1)
 
-For `lan_only` files (4–100 MiB), binary payloads are streamed over Direct HTTP using chunked `AES-256-GCM` with the channel's derived `enc_key`:
+For `lan_only` files (4 MiB–1 GiB), binary payloads are streamed over Direct HTTP using chunked `AES-256-GCM` with the channel's derived `enc_key`:
 
 1. **Header (8 bytes)**: ASCII `"ACBL"` (`0x41 0x43 0x42 0x4C`) + version `0x01` + 3 reserved zero bytes (`0x00 0x00 0x00`).
 2. **Chunks** (repeated until EOF; default plaintext chunk size `1 MiB` = `1,048,576` bytes):
@@ -208,7 +208,7 @@ For `lan_only` files (4–100 MiB), binary payloads are streamed over Direct HTT
    - `cipher_len`: `uint32` big-endian (length of `ciphertext || tag`, `16 ≤ cipher_len ≤ 1,048,592`)
    - `ciphertext || tag`: `cipher_len` bytes encrypted with `AES-256-GCM(enc_key, nonce, plaintext, aad)`
 3. **Chunk AAD**: UTF-8 bytes of `v1-blob:<channel_id>:<blob_id>:<chunk_index>:<flags>`.
-4. **Validation**: Total decoded plaintext must be `1..104,857,600` bytes. The stream must end immediately after a chunk with `flags == 0x01`.
+4. **Validation**: Total decoded plaintext must be `1..1,073,741,824` bytes. The stream must end immediately after a chunk with `flags == 0x01`.
 
 ---
 
@@ -231,7 +231,7 @@ Desktop UI shells and CLI commands communicate with the running `airclipboard da
 | `GET /pairing-uri`           | Returns `{"pairing_uri":"airclipboard://pair?..."}` (`409 Conflict` if unpaired).                                                                                                                                                                                                                                      |
 | `POST /reset`                | Generates a new Master Secret (preserving relay/device settings), clears in-memory state, saves config (`0600`), restarts sync loops, returns `Status` (`409 Conflict` if unpaired).                                                                                                                              |
 | `POST /push`                          | Body `{"text":"..."}` (empty = read system clipboard) or media/file fields plus optional `batch_id`, `batch_index`, `batch_total`. Encrypts and routes (`409 Conflict` if unpaired).                                                                                                   |
-| `POST /push-batch`                    | Body `{"paths":[...]}`. Pre-flights up to 20 files (filtering directories, `>100 MiB`, and `>4 MiB` when no LAN peer is reachable), assigns a `batch_id` and `batch_total`, pushes sequentially, and returns `batch_id`, `sent`, and `skipped`.                                        |
+| `POST /push-batch`                    | Body `{"paths":[...]}`. Pre-flights up to 20 files (filtering directories, `>1 GiB`, and `>4 MiB` when no LAN peer is reachable), assigns a `batch_id` and `batch_total`, pushes sequentially, and returns `batch_id`, `sent`, and `skipped`.                                          |
 | `POST /pull`                          | Pulls latest payload (Direct → Relay), decrypts, writes clipboard, returns JSON (`409 Conflict` if unpaired).                                                                                                                                                                            |
 | `POST /pause`                         | Pauses automatic outgoing clipboard watching. Incoming sync and manual push/pull continue.                                                                                                                                                                                               |
 | `POST /resume`                        | Resumes automatic outgoing clipboard watching.                                                                                                                                                                                                                                             |

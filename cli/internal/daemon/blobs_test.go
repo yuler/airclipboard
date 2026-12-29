@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yuler/airclipboard/cli/internal/clipboard"
@@ -257,7 +258,7 @@ func TestDirectBlobPostFromPeerThenMetadata(t *testing.T) {
 	}
 }
 
-func TestPushFileRejectsOver100MiB(t *testing.T) {
+func TestPushFileRejectsOver1GiB(t *testing.T) {
 	sender, _, _, _ := newPairedDaemonPair(t, "http://127.0.0.1:1")
 	bigPath := filepath.Join(t.TempDir(), "huge.bin")
 	f, err := os.Create(bigPath)
@@ -275,6 +276,73 @@ func TestPushFileRejectsOver100MiB(t *testing.T) {
 	rec := httptest.NewRecorder()
 	sock.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/push", bytes.NewReader(body)))
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for >100 MiB file, got %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("expected 400 for >1 GiB file, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPushClipboardSupportsFileURLsAndWriteRecentAutoDownloadsLANBlob(t *testing.T) {
+	sender, receiver, _, _ := newPairedDaemonPair(t, "")
+	directSrv := httptest.NewServer(sender.directMux())
+	defer directSrv.Close()
+	sender.mu.Lock()
+	sender.directAddr = strings.TrimPrefix(directSrv.URL, "http://")
+	sender.mu.Unlock()
+	receiver.mu.Lock()
+	receiver.cfg.DirectEndpoints = []string{directSrv.URL}
+	receiver.mu.Unlock()
+
+	// Create a >4 MiB video file on sender and put it in sender's clipboard as a file URL.
+	videoPath := filepath.Join(t.TempDir(), "demo.mp4")
+	plain := bytes.Repeat([]byte("V"), crypto.MaxMediaBytes+8192)
+	if err := os.WriteFile(videoPath, plain, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	senderMem := sender.clip.(*clipboard.MemoryProvider)
+	if err := senderMem.WriteFileURLs([]string{videoPath}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Explicit PushClipboard should read the file URL and push it as a LAN blob.
+	if _, err := sender.PushClipboard(context.Background()); err != nil {
+		t.Fatalf("PushClipboard with file URL failed: %v", err)
+	}
+
+	sender.mu.Lock()
+	env := sender.latestEnvelope
+	chID := sender.channelID
+	encKey := sender.encKey
+	sender.mu.Unlock()
+	if env == nil {
+		t.Fatal("expected latestEnvelope after PushClipboard")
+	}
+
+	if err := receiver.handleIncoming(encKey, chID, *env, "direct"); err != nil {
+		t.Fatalf("receiver handleIncoming: %v", err)
+	}
+	recent := receiver.Recent()
+	if len(recent) != 1 || !recent[0].LANOnly || recent[0].SavedPath != "" {
+		t.Fatalf("expected undownloaded LAN blob on receiver, got %+v", recent)
+	}
+
+	// WriteRecentContext should auto-download the LAN blob and write its path as a file URL.
+	if err := receiver.WriteRecentContext(context.Background(), recent[0].ID); err != nil {
+		t.Fatalf("WriteRecentContext auto-download failed: %v", err)
+	}
+	recvMem := receiver.clip.(*clipboard.MemoryProvider)
+	gotPaths, err := recvMem.ReadFileURLs()
+	if err != nil || len(gotPaths) != 1 {
+		t.Fatalf("expected file URL written to receiver clipboard, got %v (err=%v)", gotPaths, err)
+	}
+	gotBytes, err := os.ReadFile(gotPaths[0])
+	if err != nil || !bytes.Equal(gotBytes, plain) {
+		t.Fatalf("downloaded blob content mismatch: err=%v len=%d", err, len(gotBytes))
+	}
+
+	// Deleting the recent item should remove the cached inbox file.
+	receiver.mu.Lock()
+	receiver.applyDeleteLocked(recent[0].ID)
+	receiver.mu.Unlock()
+	if _, err := os.Stat(gotPaths[0]); !os.IsNotExist(err) {
+		t.Fatalf("expected inbox file %s to be cleaned up on delete, err=%v", gotPaths[0], err)
 	}
 }

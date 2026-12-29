@@ -207,7 +207,7 @@ func main() {
 			return nil
 		},
 	}
-	pushCmd.Flags().StringArrayVarP(&pushFiles, "file", "f", nil, "encrypt and push an image or file (repeatable; up to 20 files, 4–100 MiB LAN-only via daemon)")
+	pushCmd.Flags().StringArrayVarP(&pushFiles, "file", "f", nil, "encrypt and push an image or file (repeatable; up to 20 files, 4 MiB–1 GiB LAN-only via daemon)")
 	pushCmd.Flags().BoolVar(&pushFilesMode, "files", false, "treat positional arguments as file paths for batch push (supports shell globs)")
 	root.AddCommand(pushCmd)
 

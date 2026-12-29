@@ -306,7 +306,7 @@ struct HistoryPreviewPane: View {
 
     private func broadcastHelpText(for item: HistoryItem) -> String {
         if !isPaired { return String(localized: "Pair a device group first") }
-        if item.isOversizedForBroadcast { return String(localized: "Files over 100 MB stay local and cannot be broadcast") }
+        if item.isOversizedForBroadcast { return String(localized: "Files over 1 GB stay local and cannot be broadcast") }
         if item.sourceFileMissing { return String(localized: "Original file was moved or deleted") }
         if item.needsLANDownload { return String(localized: "Download the file over LAN first") }
         return String(localized: "Broadcast to \(activeGroupName) (⌘⏎)")

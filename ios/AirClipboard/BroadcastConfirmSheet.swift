@@ -32,7 +32,7 @@ struct BroadcastConfirmSheet: View {
         switch draft.content {
         case .text: AppLanguage.text("Text exceeds the 64 KiB broadcast limit.")
         case .image, .file: AppLanguage.text("File exceeds the 4 MiB broadcast limit.")
-        case .largeFile: AppLanguage.text("File exceeds the 100 MiB LAN broadcast limit.")
+        case .largeFile: AppLanguage.text("File exceeds the 1 GiB LAN broadcast limit.")
         }
     }
 
