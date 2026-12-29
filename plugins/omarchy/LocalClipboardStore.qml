@@ -18,9 +18,37 @@ Item {
 
   property bool activeWatcher: false
   property bool takeoverEnabled: true
+  readonly property bool watchersActive: activeWatcher && takeoverEnabled
   property int historyLimit: 500
   property var localHistory: []
   property var pinnedList: []
+
+  function startWatchers() {
+    if (!root.watchersActive) return
+    watcherRestart.stop()
+    textWatcher.running = false
+    imageWatcher.running = false
+    currentCaptureProc.running = false
+    initWatchersProc.running = false
+    initWatchersProc.running = true
+  }
+
+  function stopWatchers() {
+    watcherRestart.stop()
+    initWatchersProc.running = false
+    currentCaptureProc.running = false
+    textWatcher.running = false
+    imageWatcher.running = false
+  }
+
+  Component.onCompleted: {
+    if (root.watchersActive) root.startWatchers()
+  }
+
+  onWatchersActiveChanged: {
+    if (root.watchersActive) root.startWatchers()
+    else root.stopWatchers()
+  }
 
   function reloadAll() {
     historyFile.reload()
@@ -230,6 +258,7 @@ Item {
     id: historyFile
     path: root.historyPath
     watchChanges: true
+    atomicWrites: true
     onLoaded: root.localHistory = UnifiedHistory.parseLocalHistory(text())
     onFileChanged: reload()
     onLoadFailed: root.localHistory = []
@@ -260,17 +289,49 @@ Item {
     onLoadFailed: root.takeoverEnabled = true
   }
 
-  // Only run wl-paste capture when this instance is the active overlay host
-  // and takeover is enabled (when takeover is off, native omarchy.clipboard owns capture).
+  // Reap watchers left behind by a previous shell instance, snapshot the
+  // current clipboard once, then run separate text + image/png watchers
+  // (matching Omarchy's native Clipboard.qml so pure image/png selections
+  // such as screenshots are captured reliably).
   Process {
-    id: clipboardWatcher
-    running: root.activeWatcher && root.takeoverEnabled
-    command: ["wl-paste", "--no-newline", "--watch", root.captureScript]
+    id: initWatchersProc
+    command: ["pkill", "-f", "wl-paste .*--watch .*/shell/plugins/clipboard/capture\\.sh"]
+    onExited: {
+      if (!root.watchersActive) return
+      currentCaptureProc.running = true
+      textWatcher.running = true
+      imageWatcher.running = true
+    }
+  }
+
+  Process {
+    id: currentCaptureProc
+    command: [root.captureScript]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.addCapturedJson(text)
+    }
+  }
+
+  Process {
+    id: textWatcher
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "text", "--watch", root.captureScript, "text"]
     stdout: SplitParser {
       onRead: function(line) { root.addCapturedJson(line) }
     }
     onExited: {
-      if (root.activeWatcher && root.takeoverEnabled) watcherRestart.restart()
+      if (root.watchersActive) watcherRestart.restart()
+    }
+  }
+
+  Process {
+    id: imageWatcher
+    command: ["setpriv", "--pdeathsig", "TERM", "wl-paste", "--type", "image/png", "--watch", root.captureScript, "image/png"]
+    stdout: SplitParser {
+      onRead: function(line) { root.addCapturedJson(line) }
+    }
+    onExited: {
+      if (root.watchersActive) watcherRestart.restart()
     }
   }
 
@@ -279,9 +340,9 @@ Item {
     interval: 1500
     repeat: false
     onTriggered: {
-      if (root.activeWatcher && root.takeoverEnabled && !clipboardWatcher.running) {
-        clipboardWatcher.running = true
-      }
+      if (!root.watchersActive) return
+      if (!textWatcher.running) textWatcher.running = true
+      if (!imageWatcher.running) imageWatcher.running = true
     }
   }
 }

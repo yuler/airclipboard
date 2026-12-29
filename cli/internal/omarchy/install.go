@@ -337,6 +337,21 @@ StartupNotify=false
 	return nil
 }
 
+func migrateLegacySystemdUnit(existing string) (string, bool) {
+	if !strings.Contains(existing, "WantedBy=default.target") {
+		return existing, false
+	}
+	updated := strings.ReplaceAll(existing, "WantedBy=default.target", "WantedBy=graphical-session.target")
+	if !strings.Contains(updated, "PartOf=graphical-session.target") {
+		if strings.Contains(updated, "After=graphical-session.target") {
+			updated = strings.Replace(updated, "After=graphical-session.target", "PartOf=graphical-session.target\nAfter=graphical-session.target", 1)
+		} else if strings.Contains(updated, "[Unit]\n") {
+			updated = strings.Replace(updated, "[Unit]\n", "[Unit]\nPartOf=graphical-session.target\n", 1)
+		}
+	}
+	return updated, true
+}
+
 func installSystemdService(ctx context.Context, paths Paths, runner Runner, binaryPath string, upgrade bool, out io.Writer) error {
 	execStart := "%h/.local/bin/airclipboard"
 	if binaryPath != "" {
@@ -345,6 +360,7 @@ func installSystemdService(ctx context.Context, paths Paths, runner Runner, bina
 
 	unit := fmt.Sprintf(`[Unit]
 Description=AirClipboard encrypted clipboard sync daemon
+PartOf=graphical-session.target
 After=graphical-session.target network-online.target
 Wants=network-online.target
 
@@ -355,13 +371,29 @@ Restart=on-failure
 RestartSec=3
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
 `, execStart)
 
 	unitPath := paths.SystemdUnitPath()
 	if err := os.MkdirAll(filepath.Dir(unitPath), 0o755); err != nil {
 		return fmt.Errorf("create systemd user dir: %w", err)
 	}
+
+	var migratedLegacy bool
+	if existingBytes, err := os.ReadFile(unitPath); err == nil {
+		existing := string(existingBytes)
+		if migrated, ok := migrateLegacySystemdUnit(existing); ok {
+			migratedLegacy = true
+			if binaryPath == "" {
+				// Preserve custom ExecStart / service tweaks while upgrading the target.
+				unit = migrated
+			}
+		} else if binaryPath == "" && upgrade {
+			// Existing unit is already on graphical-session.target; keep user customizations.
+			unit = existing
+		}
+	}
+
 	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 		return fmt.Errorf("write systemd unit: %w", err)
 	}
@@ -375,6 +407,12 @@ WantedBy=default.target
 	if _, err := runner.Run(ctx, "systemctl", "--user", "daemon-reload"); err != nil {
 		fmt.Fprintf(out, "Warning: systemctl --user daemon-reload failed: %v\n", err)
 		return nil
+	}
+	if migratedLegacy {
+		// Move the enable symlink from default.target.wants to graphical-session.target.wants.
+		if _, err := runner.Run(ctx, "systemctl", "--user", "reenable", ServiceName); err != nil {
+			fmt.Fprintf(out, "Warning: systemctl --user reenable %s failed: %v\n", ServiceName, err)
+		}
 	}
 	if upgrade {
 		if _, err := runner.Run(ctx, "systemctl", "--user", "try-restart", ServiceName); err != nil {

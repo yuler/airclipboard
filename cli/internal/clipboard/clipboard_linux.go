@@ -51,18 +51,64 @@ func matchPreferredMime(typesOutput string, preferred []string) string {
 }
 
 func wlPasteTypes(wlPastePath string) (string, error) {
-	out, err := exec.Command(wlPastePath, "--list-types").Output()
+	out, err := waylandCommand(wlPastePath, "--list-types").Output()
 	if err != nil {
 		return "", err
 	}
 	return string(out), nil
 }
 
+// resolveWaylandDisplay returns the active Wayland display name. When the
+// daemon starts before the compositor (e.g. a systemd user service started
+// ahead of graphical-session.target), WAYLAND_DISPLAY may be empty in the
+// process environment even after the compositor socket appears under
+// XDG_RUNTIME_DIR. Probing XDG_RUNTIME_DIR/wayland-* lets wl-paste/wl-copy
+// recover automatically while still returning "" on X11-only sessions.
+func resolveWaylandDisplay(envDisplay, runtimeDir string) string {
+	if d := strings.TrimSpace(envDisplay); d != "" {
+		return d
+	}
+	dir := strings.TrimSpace(runtimeDir)
+	if dir == "" {
+		return ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "wayland-") || strings.HasSuffix(name, ".lock") {
+			continue
+		}
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || info.Mode()&os.ModeSocket == 0 {
+			continue
+		}
+		return name
+	}
+	return ""
+}
+
+func waylandDisplay() string {
+	return resolveWaylandDisplay(os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"))
+}
+
 // waylandUsable reports whether wl-clipboard tools should be tried first.
 // wl-paste/wl-copy are commonly installed on X11 desktops too, where they
 // cannot connect to a compositor; in that case fall back to X11 tools.
 func waylandUsable() bool {
-	return os.Getenv("WAYLAND_DISPLAY") != ""
+	return waylandDisplay() != ""
+}
+
+func waylandCommand(path string, args ...string) *exec.Cmd {
+	cmd := exec.Command(path, args...)
+	if strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) == "" {
+		if disp := waylandDisplay(); disp != "" {
+			cmd.Env = append(os.Environ(), "WAYLAND_DISPLAY="+disp)
+		}
+	}
+	return cmd
 }
 
 func (s *systemProvider) Read() (string, error) {
@@ -77,7 +123,7 @@ func (s *systemProvider) Read() (string, error) {
 			// Clipboard holds non-text data (e.g. an image); do not dump raw binary as text.
 			return "", nil
 		}
-		out, err := exec.Command(path, "--no-newline", "--type", textMime).Output()
+		out, err := waylandCommand(path, "--no-newline", "--type", textMime).Output()
 		if err == nil {
 			return string(out), nil
 		}
@@ -112,7 +158,7 @@ func (s *systemProvider) Read() (string, error) {
 
 func (s *systemProvider) Write(text string) error {
 	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
-		cmd := exec.Command(path)
+		cmd := waylandCommand(path)
 		cmd.Stdin = bytes.NewBufferString(text)
 		return cmd.Run()
 	}
@@ -135,7 +181,7 @@ func (s *systemProvider) ReadImage() ([]byte, string, error) {
 		if err == nil {
 			imgMime := matchPreferredMime(typesOut, preferredImageMimes)
 			if imgMime != "" {
-				out, err := exec.Command(path, "--type", imgMime).Output()
+				out, err := waylandCommand(path, "--type", imgMime).Output()
 				if err == nil && len(out) > 0 {
 					return out, imgMime, nil
 				}
@@ -174,7 +220,7 @@ func (s *systemProvider) WriteImage(data []byte, mime string) error {
 		normMime = "image/png"
 	}
 	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
-		cmd := exec.Command(path, "--type", normMime)
+		cmd := waylandCommand(path, "--type", normMime)
 		cmd.Stdin = bytes.NewReader(normData)
 		return cmd.Run()
 	}
@@ -222,7 +268,7 @@ func (s *systemProvider) ReadFileURLs() ([]string, error) {
 	if path, err := exec.LookPath("wl-paste"); err == nil && waylandUsable() {
 		typesOut, err := wlPasteTypes(path)
 		if err == nil && matchPreferredMime(typesOut, []string{"text/uri-list"}) != "" {
-			out, err := exec.Command(path, "--type", "text/uri-list").Output()
+			out, err := waylandCommand(path, "--type", "text/uri-list").Output()
 			if err == nil {
 				if paths := parseURIList(string(out)); len(paths) > 0 {
 					return paths, nil
@@ -252,7 +298,7 @@ func (s *systemProvider) WriteFileURLs(paths []string) error {
 	}
 	payload := formatURIList(paths)
 	if path, err := exec.LookPath("wl-copy"); err == nil && waylandUsable() {
-		cmd := exec.Command(path, "--type", "text/uri-list")
+		cmd := waylandCommand(path, "--type", "text/uri-list")
 		cmd.Stdin = strings.NewReader(payload)
 		return cmd.Run()
 	}
