@@ -478,5 +478,21 @@ struct ClipboardHistoryTests {
 
         #expect(shareURL.lastPathComponent == "Q4 Report.pdf")
         #expect(try Data(contentsOf: shareURL) == bytes)
+
+        // Repeated lookups (e.g. SwiftUI re-renders) keep the same shareable file instead of replacing it.
+        let firstID = try shareURL.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject
+        let again = try #require(store.shareableURL(for: savedName, originalFilename: "Q4 Report.pdf"))
+        let secondID = try again.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject
+        #expect(again == shareURL)
+        #expect(firstID != nil && firstID == secondID)
+        #expect(try Data(contentsOf: again) == bytes)
+
+        let audioMp4 = ClipboardHistoryItem(kind: .file, text: "", mime: "audio/mp4", filename: "song.mp4", source: .pulled)
+        #expect(audioMp4.isVideo == false)
+        #expect(audioMp4.isAudio == true)
+
+        let videoOgg = ClipboardHistoryItem(kind: .file, text: "", mime: "video/ogg", filename: "clip.ogg", source: .pulled)
+        #expect(videoOgg.isVideo == true)
+        #expect(videoOgg.isAudio == false)
     }
 }

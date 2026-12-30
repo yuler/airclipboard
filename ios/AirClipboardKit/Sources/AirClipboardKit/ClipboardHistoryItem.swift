@@ -35,8 +35,13 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     public var isArchived: Bool
 
     public var isVideo: Bool {
-        if mime?.lowercased().hasPrefix("video/") == true {
+        let lowerMime = mime?.lowercased() ?? ""
+        if lowerMime.hasPrefix("video/") {
             return true
+        }
+        // An explicit audio MIME wins over a video-looking extension (e.g. audio/mp4 named ".mp4").
+        if lowerMime.hasPrefix("audio/") {
+            return false
         }
         if let filename {
             let ext = (filename as NSString).pathExtension.lowercased()
@@ -46,8 +51,13 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var isAudio: Bool {
-        if mime?.lowercased().hasPrefix("audio/") == true {
+        let lowerMime = mime?.lowercased() ?? ""
+        if lowerMime.hasPrefix("audio/") {
             return true
+        }
+        // An explicit video MIME wins over an audio-looking extension (e.g. video/ogg named ".ogg").
+        if lowerMime.hasPrefix("video/") {
+            return false
         }
         if let filename {
             let ext = (filename as NSString).pathExtension.lowercased()

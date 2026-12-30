@@ -101,7 +101,13 @@ public struct ClipboardMediaStore: Sendable {
 
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            // This is called from SwiftUI view bodies, so reuse an existing link/copy instead of
+            // deleting and recreating it on every render (which could race an open Quick Look,
+            // Open-In menu, or Share sheet that is reading the same path).
             if fm.fileExists(atPath: dest.path) {
+                if Self.isSameFile(source, dest) {
+                    return dest
+                }
                 try fm.removeItem(at: dest)
             }
             do {
@@ -113,6 +119,23 @@ public struct ClipboardMediaStore: Sendable {
         } catch {
             return source
         }
+    }
+
+    /// True when `dest` is a hard link to `source`, or a copy with the same size and modification date.
+    private static func isSameFile(_ source: URL, _ dest: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey]
+        guard let src = try? source.resourceValues(forKeys: keys),
+              let dst = try? dest.resourceValues(forKeys: keys)
+        else { return false }
+        if let srcID = src.fileResourceIdentifier as? NSObject,
+           let dstID = dst.fileResourceIdentifier as? NSObject,
+           srcID.isEqual(dstID) {
+            return true
+        }
+        guard let srcSize = src.fileSize, let dstSize = dst.fileSize, srcSize == dstSize,
+              let srcDate = src.contentModificationDate, let dstDate = dst.contentModificationDate
+        else { return false }
+        return abs(srcDate.timeIntervalSince(dstDate)) < 1
     }
 
     static func sanitizedFilename(_ filename: String?, fallbackExtension: String) -> String? {
