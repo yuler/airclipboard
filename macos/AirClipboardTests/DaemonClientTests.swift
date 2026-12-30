@@ -4,10 +4,10 @@ import XCTest
 final class DaemonClientTests: XCTestCase {
     func testStatusDecodes() throws {
         let s = try FakeSocketServer { _, fd in
-            FakeSocketServer.reply(fd, body: #"{"api_version":2,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"direct","channel_prefix":"ab","relay_url":"","direct_addr":"","device_name":"Mac"}"#)
+            FakeSocketServer.reply(fd, body: #"{"api_version":3,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"direct","channel_prefix":"ab","relay_url":"","direct_addr":"","device_name":"Mac"}"#)
         }
         let st = try DaemonClient(socketPath: s.path).status()
-        XCTAssertEqual(st.apiVersion, 2)
+        XCTAssertEqual(st.apiVersion, 3)
         XCTAssertEqual(st.route, "direct")
         XCTAssertTrue(st.paired)
         XCTAssertEqual(s.requests.first?.path, "/status")
@@ -106,7 +106,7 @@ final class DaemonClientTests: XCTestCase {
     }
 
     func testPairingEndpoints() throws {
-        let statusJSON = #"{"api_version":2,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"relay","device_name":"Mac"}"#
+        let statusJSON = #"{"api_version":3,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"relay","device_name":"Mac"}"#
         let s = try FakeSocketServer { req, fd in
             switch (req.method, req.path) {
             case ("GET", "/pairing-uri"):

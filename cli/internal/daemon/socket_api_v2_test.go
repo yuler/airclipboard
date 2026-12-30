@@ -83,8 +83,8 @@ func TestStatusV2AndUnpairedToPairedToResetLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status failed: %v", err)
 	}
-	if st.APIVersion != 2 {
-		t.Fatalf("expected api_version=2, got %d", st.APIVersion)
+	if st.APIVersion != 3 {
+		t.Fatalf("expected api_version=3, got %d", st.APIVersion)
 	}
 	if st.DaemonVersion == "" {
 		t.Fatal("expected non-empty daemon_version")

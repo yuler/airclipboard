@@ -163,7 +163,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.historyPanelController?.toggle()
         }
         hotKey.onBroadcastTrigger = { [weak self] in
-            self?.model.broadcast(showHUD: true)
+            guard let self else { return }
+            if let panel = self.historyPanelController, panel.isVisible {
+                panel.broadcastSelectedItem()
+            } else {
+                self.model.broadcast(showHUD: true)
+            }
         }
 
         statusBarController = StatusBarController(

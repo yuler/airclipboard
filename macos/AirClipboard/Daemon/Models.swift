@@ -1,7 +1,7 @@
 import Foundation
 
 /// Socket API version this shell speaks (spec/PROTOCOL.md §6).
-let supportedAPIVersion = 2
+let supportedAPIVersion = 3
 
 struct PeerInfo: Codable, Equatable, Identifiable, Sendable {
     var senderId: String

@@ -238,6 +238,17 @@ final class HistoryPanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    func broadcastSelectedItem() {
+        if state.isActionsMenuOpen {
+            state.isActionsMenuOpen = false
+            state.actionsQuery = ""
+            state.selectedActionIndex = 0
+        }
+        let filtered = store.filteredItems(matching: state.query, filter: state.filter)
+        guard filtered.indices.contains(state.selectedIndex) else { return }
+        broadcast(filtered[state.selectedIndex])
+    }
+
     func broadcast(_ item: HistoryItem) {
         guard let onBroadcast, state.broadcastingItemID == nil else { return }
         if item.isFile {

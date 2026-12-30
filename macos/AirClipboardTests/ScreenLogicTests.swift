@@ -68,7 +68,7 @@ final class ScreenLogicTests: XCTestCase {
     @MainActor
     func testAppModelInitPairResetAndGuestFlows() async throws {
         var uriCounter = 0
-        let statusJSON = #"{"api_version":2,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"relay","device_name":"Mac"}"#
+        let statusJSON = #"{"api_version":3,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"relay","device_name":"Mac"}"#
         let guestJSON = #"{"channel_id":"g42","mode":"read-once","guest_url":"https://relay.example/guest#c=g42&k=abc&m=r","expires_at":1900000000}"#
         let s = try FakeSocketServer { req, fd in
             switch (req.method, req.path) {

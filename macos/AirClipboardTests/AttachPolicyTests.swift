@@ -7,7 +7,8 @@ final class AttachPolicyTests: XCTestCase {
     }
 
     func testAttachPolicy() {
-        XCTAssertEqual(decideAttach(.success(status(2))), .use)
+        XCTAssertEqual(decideAttach(.success(status(3))), .use)
+        XCTAssertEqual(decideAttach(.success(status(2))), .incompatible)
         XCTAssertEqual(decideAttach(.success(status(1))), .incompatible)
         XCTAssertEqual(decideAttach(.failure(.unreachable)), .startBundled)
     }

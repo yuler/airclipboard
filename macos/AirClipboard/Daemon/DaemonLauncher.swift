@@ -91,10 +91,30 @@ final class DaemonLauncher: DaemonLaunching {
         }
     }
 
+    /// Stops any running `airclipboard daemon` (including one owned by another app bundle's
+    /// LaunchAgent or started from the CLI) so the bundled daemon can bind the socket cleanly.
+    static func terminateExternalDaemons() {
+        let uid = getuid()
+        runBestEffort("/bin/launchctl", arguments: ["bootout", "gui/\(uid)/dev.yuler.airclipboard.daemon"])
+        runBestEffort("/usr/bin/pkill", arguments: ["-TERM", "-f", "airclipboard daemon"])
+    }
+
+    private static func runBestEffort(_ path: String, arguments: [String]) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = arguments
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
     /// Restart so a bundled daemon takes over the socket from an incompatible one.
     func replaceLaunchAgent() throws {
         terminateFallbackProcess()
         try? service.unregister()
+        Self.terminateExternalDaemons()
         try service.register()
     }
 
