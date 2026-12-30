@@ -41,9 +41,12 @@ func NewClient(relayURL, relayToken string, directEndpoints []string) *Client {
 }
 
 type PushResult struct {
-	DirectOK int
-	RelayOK  bool
-	Route    string
+	DirectOK         int    `json:"direct_ok"`
+	RelayOK          bool   `json:"relay_ok"`
+	RelaySubscribers *int   `json:"relay_subscribers,omitempty"`
+	Route            string `json:"route"`
+	DeliveredCount   int    `json:"delivered_count"`
+	Queued           bool   `json:"queued,omitempty"`
 }
 
 func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnvelope) (PushResult, error) {
@@ -53,11 +56,12 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 	}
 
 	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		directOK int
-		relayOK  bool
-		relayErr error
+		wg               sync.WaitGroup
+		mu               sync.Mutex
+		directOK         int
+		relayOK          bool
+		relaySubscribers *int
+		relayErr         error
 	)
 
 	// Push to all Direct Endpoints in parallel (150ms timeout for text, 3s for media).
@@ -125,8 +129,13 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				var pushResp struct {
+					Subscribers *int `json:"subscribers"`
+				}
+				_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&pushResp)
 				mu.Lock()
 				relayOK = true
+				relaySubscribers = pushResp.Subscribers
 				mu.Unlock()
 			} else {
 				msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -139,7 +148,11 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 
 	wg.Wait()
 
-	res := PushResult{DirectOK: directOK, RelayOK: relayOK}
+	res := PushResult{
+		DirectOK:         directOK,
+		RelayOK:          relayOK,
+		RelaySubscribers: relaySubscribers,
+	}
 	switch {
 	case directOK > 0 && relayOK:
 		res.Route = "direct+relay"

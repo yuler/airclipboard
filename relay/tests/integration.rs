@@ -336,9 +336,10 @@ async fn websocket_receives_cached_and_live_pushes() {
 
     let ch = "RXK3xlaEIWshQW3FmqWCin3hQGTFdVPGL_sGxeb9VeI";
     let env1 = sample_envelope("cached-1");
-    state
+    let subs1 = state
         .push(ch, env1.id.clone(), serde_json::to_string(&env1).unwrap())
         .unwrap();
+    assert_eq!(subs1, 0);
 
     let url = format!("ws://{addr}/v1/channels/{ch}/ws");
     let (mut ws_stream, _) = connect_async(&url).await.unwrap();
@@ -348,11 +349,23 @@ async fn websocket_receives_cached_and_live_pushes() {
     let got1: WireEnvelope = serde_json::from_str(first.to_text().unwrap()).unwrap();
     assert_eq!(got1.id, "cached-1");
 
-    // Push a live envelope and confirm WS receives it immediately
+    // Push a live envelope via HTTP and confirm subscribers count is 1 and WS receives it immediately
     let env2 = sample_envelope("live-2");
-    state
-        .push(ch, env2.id.clone(), serde_json::to_string(&env2).unwrap())
+    let resp = build_router(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/channels/{ch}"))
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_string(&env2).unwrap()))
+                .unwrap(),
+        )
+        .await
         .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    let parsed: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(parsed["subscribers"], 1);
 
     let second = ws_stream.next().await.unwrap().unwrap();
     let got2: WireEnvelope = serde_json::from_str(second.to_text().unwrap()).unwrap();

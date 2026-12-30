@@ -78,6 +78,7 @@ Item {
       readonly property bool isVideo: Helpers.isVideoItem(modelData)
       readonly property bool isLANOnly: isFile && modelData.lan_only === true
       readonly property bool isOversized: Helpers.isOversizedForBroadcast(modelData)
+      readonly property bool isQueued: !isLocal && !isReceived && !!modelData.queued
       readonly property string imageUrl: Helpers.itemImageUrl(modelData)
       readonly property string videoThumbUrl: isVideo ? Helpers.itemThumbnailUrl(modelData) : ""
       readonly property string senderTag: (!isLocal && modelData.sender) ? String(modelData.sender) : ""
@@ -156,6 +157,25 @@ Item {
           font.pixelSize: Style.font.body
           font.bold: rowItem.isSel
           elide: Text.ElideRight
+        }
+
+        Rectangle {
+          visible: rowItem.isQueued
+          implicitWidth: queuedBadgeTxt.implicitWidth + Style.space(8)
+          implicitHeight: queuedBadgeTxt.implicitHeight + Style.space(4)
+          radius: Math.min(2, Style.cornerRadius)
+          color: root.alpha(root.warningColor, 0.16)
+
+          Text {
+            id: queuedBadgeTxt
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: root.t("overlay.queued", "Queued")
+            color: root.warningColor
+            font.family: root.fontFamily
+            font.pixelSize: Math.max(9, Style.font.caption - 2)
+            font.bold: true
+          }
         }
 
         Rectangle {

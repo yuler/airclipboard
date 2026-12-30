@@ -23,8 +23,12 @@ enum AirClipboardService {
         try client().liveSubscriber()
     }
 
-    /// Broadcasts `text` to the active group and returns e.g. "Pushed · LAN 14ms".
-    static func push(_ text: String, source: ClipboardHistorySource = .pushed) async throws -> String {
+    /// Broadcasts `text` to the active group and returns e.g. "Pushed · LAN 14ms" or "Queued · No devices online".
+    static func push(
+        _ text: String,
+        source: ClipboardHistorySource = .pushed,
+        selfOnRelayWS: Bool = false
+    ) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
         let outcome = try await client.push(text)
@@ -35,7 +39,7 @@ enum AirClipboardService {
             remoteID: outcome.envelopeID,
             groupID: pairing.id
         )
-        return Feedback.pushed(outcome)
+        return Feedback.pushed(outcome, selfOnRelayWS: selfOnRelayWS)
     }
 
     /// Broadcasts an image to the active group and stores its blob in the App Group media store.
@@ -338,12 +342,20 @@ enum AppLanguage: String, CaseIterable {
 }
 
 enum Feedback {
-    static func pushed(_ o: PushOutcome) -> String {
-        guard let hit = o.fastestDirect else { return AppLanguage.text("Pushed · Relay") }
-        return switch hit.kind {
-        case .lan: AppLanguage.text("Pushed · LAN \(hit.millis)ms")
-        case .tailscale: AppLanguage.text("Pushed · Tailscale \(hit.millis)ms")
+    static func pushed(_ o: PushOutcome, selfOnRelayWS: Bool = false) -> String {
+        if o.isQueued(selfOnRelayWS: selfOnRelayWS) {
+            return AppLanguage.text("Queued · No devices online")
         }
+        if let hit = o.fastestDirect {
+            return switch hit.kind {
+            case .lan: AppLanguage.text("Pushed · LAN \(hit.millis)ms")
+            case .tailscale: AppLanguage.text("Pushed · Tailscale \(hit.millis)ms")
+            }
+        }
+        if let count = o.deliveredCount(selfOnRelayWS: selfOnRelayWS), count > 0 {
+            return AppLanguage.text("Sent to \(count) online")
+        }
+        return AppLanguage.text("Pushed · Relay")
     }
 
     static func pulled(_ o: PullOutcome, now: Date = .now) -> String {

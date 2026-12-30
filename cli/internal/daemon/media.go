@@ -349,7 +349,11 @@ func (d *Daemon) PushClipboard(ctx context.Context) (transport.PushResult, error
 			if len(batchRes.Sent) > 0 && batchRes.Sent[0].Route != "" {
 				route = batchRes.Sent[0].Route
 			}
-			return transport.PushResult{Route: route}, nil
+			return transport.PushResult{
+				Route:          route,
+				DeliveredCount: batchRes.DeliveredCount,
+				Queued:         batchRes.Queued,
+			}, nil
 		} else if errors.Is(fileErr, clipboard.ErrConcealed) {
 			return transport.PushResult{}, fileErr
 		}
@@ -425,6 +429,7 @@ func (d *Daemon) PushMediaWithBatch(ctx context.Context, kind, mime, filename st
 			return res, err
 		}
 	}
+	res = d.finalizePushDelivery(res)
 	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
 	d.lastSyncUnix = nowUnix
@@ -446,17 +451,20 @@ func (d *Daemon) PushMediaWithBatch(ctx context.Context, kind, mime, filename st
 		Sender:     cfg.DeviceName,
 		Direction:  "sent",
 		Route:      res.Route,
+		Queued:     res.Queued,
 		TS:         nowUnix,
 	}, &envForHist)
 	d.mu.Unlock()
 	d.wsHub.BroadcastEnvelope(env)
 	d.emit(Event{
-		Type:       "clipboard_sent",
-		Sender:     cfg.DeviceName,
-		Route:      res.Route,
-		BatchID:    batch.ID,
-		BatchIndex: batch.Index,
-		BatchTotal: batch.Total,
+		Type:           "clipboard_sent",
+		Sender:         cfg.DeviceName,
+		Route:          res.Route,
+		DeliveredCount: res.DeliveredCount,
+		Queued:         res.Queued,
+		BatchID:        batch.ID,
+		BatchIndex:     batch.Index,
+		BatchTotal:     batch.Total,
 	})
 	return res, nil
 }

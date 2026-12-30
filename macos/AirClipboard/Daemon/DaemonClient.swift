@@ -54,22 +54,26 @@ struct DaemonClient: Sendable {
     func pause() throws { _ = try call("POST", "/pause") }
     func resume() throws { _ = try call("POST", "/resume") }
     /// Empty text pushes the system clipboard.
-    func push(text: String = "") throws {
+    @discardableResult
+    func push(text: String = "") throws -> PushResponse {
         try postPush(["text": text])
     }
-    func pushImage(path: String, mime: String = "image/png", filename: String = "") throws {
+    @discardableResult
+    func pushImage(path: String, mime: String = "image/png", filename: String = "") throws -> PushResponse {
         var payload: [String: Any] = ["image_path": path, "mime": mime]
         if !filename.isEmpty { payload["filename"] = filename }
-        try postPush(payload)
+        return try postPush(payload)
     }
-    func pushImage(data: Data, mime: String = "image/png", filename: String = "") throws {
+    @discardableResult
+    func pushImage(data: Data, mime: String = "image/png", filename: String = "") throws -> PushResponse {
         var payload: [String: Any] = [
             "image_base64": data.base64EncodedString(),
             "mime": mime,
         ]
         if !filename.isEmpty { payload["filename"] = filename }
-        try postPush(payload)
+        return try postPush(payload)
     }
+    @discardableResult
     func pushFile(
         path: String,
         mime: String,
@@ -78,7 +82,7 @@ struct DaemonClient: Sendable {
         width: Int? = nil,
         height: Int? = nil,
         thumbnailBase64: String? = nil
-    ) throws {
+    ) throws -> PushResponse {
         var payload: [String: Any] = [
             "file_path": path,
             "mime": mime,
@@ -88,9 +92,9 @@ struct DaemonClient: Sendable {
         if let width, width > 0 { payload["width"] = width }
         if let height, height > 0 { payload["height"] = height }
         if let thumbnailBase64, !thumbnailBase64.isEmpty { payload["thumbnail_base64"] = thumbnailBase64 }
-        try postPush(payload)
+        return try postPush(payload)
     }
-    private func postPush(_ payload: [String: Any]) throws {
+    private func postPush(_ payload: [String: Any]) throws -> PushResponse {
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/push", body: body)
         guard (200..<300).contains(res.status) else {
@@ -100,13 +104,15 @@ struct DaemonClient: Sendable {
             }
             throw DaemonError.http(res.status)
         }
+        return (try? JSONDecoder().decode(PushResponse.self, from: res.body)) ?? PushResponse()
     }
     func pull() throws { _ = try call("POST", "/pull") }
     func writeRecent(id: String) throws {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try call("POST", "/recent/\(esc)/write")
     }
-    func rebroadcastRecent(id: String) throws {
+    @discardableResult
+    func rebroadcastRecent(id: String) throws -> PushResponse {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/rebroadcast", body: nil)
         guard (200..<300).contains(res.status) else {
@@ -116,6 +122,7 @@ struct DaemonClient: Sendable {
             }
             throw DaemonError.http(res.status)
         }
+        return (try? JSONDecoder().decode(PushResponse.self, from: res.body)) ?? PushResponse()
     }
     func downloadRecent(id: String) throws -> String {
         let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id

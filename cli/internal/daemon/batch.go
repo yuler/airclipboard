@@ -32,10 +32,12 @@ type BatchSentItem struct {
 
 // BatchPushResult is returned by PushBatch / POST /push-batch.
 type BatchPushResult struct {
-	BatchID string             `json:"batch_id"`
-	Total   int                `json:"total"`
-	Sent    []BatchSentItem    `json:"sent"`
-	Skipped []BatchSkippedItem `json:"skipped,omitempty"`
+	BatchID        string             `json:"batch_id"`
+	Total          int                `json:"total"`
+	Sent           []BatchSentItem    `json:"sent"`
+	Skipped        []BatchSkippedItem `json:"skipped,omitempty"`
+	DeliveredCount int                `json:"delivered_count"`
+	Queued         bool               `json:"queued,omitempty"`
 }
 
 // BatchSaveResult is returned by SaveBatch / POST /recent/batch/{batch_id}/save.
@@ -143,10 +145,16 @@ func (d *Daemon) PushBatch(ctx context.Context, paths []string) (BatchPushResult
 			LANOnly:    info != nil && info.Size() > crypto.MaxMediaBytes,
 			BatchIndex: i,
 		})
+		if pushRes.DeliveredCount > res.DeliveredCount {
+			res.DeliveredCount = pushRes.DeliveredCount
+		} else if len(res.Sent) == 1 {
+			res.DeliveredCount = pushRes.DeliveredCount
+		}
 	}
 	if len(res.Sent) == 0 {
 		return res, errors.New("all batch items failed to push")
 	}
+	res.Queued = res.DeliveredCount == 0
 	return res, nil
 }
 

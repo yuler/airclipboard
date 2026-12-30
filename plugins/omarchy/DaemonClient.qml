@@ -317,6 +317,22 @@ Item {
     })
   }
 
+  function formatBroadcastNotice(body) {
+    if (body && body.queued === true) {
+      return root.strings
+        ? root.strings.t("main.broadcastQueued", "Queued · No devices online")
+        : "Queued · No devices online"
+    }
+    if (body && typeof body.delivered_count === "number" && body.delivered_count > 0) {
+      return root.strings
+        ? root.strings.t("main.broadcastDelivered", "Sent to %1 online").arg(body.delivered_count)
+        : ("Sent to " + body.delivered_count + " online")
+    }
+    return root.strings
+      ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
+      : ("Sent to " + root.activeGroupName)
+  }
+
   function broadcast() {
     root.actionError = ""
     root.broadcastNotice = ""
@@ -324,9 +340,7 @@ Item {
       if (!r.ok) {
         root.actionError = String(r.error || "broadcast failed")
       } else {
-        root.broadcastNotice = root.strings
-          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
-          : ("Sent to " + root.activeGroupName)
+        root.broadcastNotice = formatBroadcastNotice(r.body)
         broadcastNoticeTimer.restart()
         root.refresh()
       }
@@ -341,9 +355,7 @@ Item {
         root.actionError = String(r.error || "broadcast failed")
         if (typeof onDone === "function") onDone(false)
       } else {
-        root.broadcastNotice = root.strings
-          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
-          : ("Sent to " + root.activeGroupName)
+        root.broadcastNotice = formatBroadcastNotice(r.body)
         broadcastNoticeTimer.restart()
         root.refresh()
         if (typeof onDone === "function") onDone(true)
@@ -366,9 +378,7 @@ Item {
         root.actionError = String(r.error || "broadcast image failed")
         if (typeof onDone === "function") onDone(false)
       } else {
-        root.broadcastNotice = root.strings
-          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
-          : ("Sent to " + root.activeGroupName)
+        root.broadcastNotice = formatBroadcastNotice(r.body)
         broadcastNoticeTimer.restart()
         root.refresh()
         if (typeof onDone === "function") onDone(true)
@@ -400,9 +410,7 @@ Item {
         root.actionError = String(r.error || "broadcast file failed")
         if (typeof onDone === "function") onDone(false)
       } else {
-        root.broadcastNotice = root.strings
-          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
-          : ("Sent to " + root.activeGroupName)
+        root.broadcastNotice = formatBroadcastNotice(r.body)
         broadcastNoticeTimer.restart()
         root.refresh()
         if (typeof onDone === "function") onDone(true)
@@ -461,9 +469,7 @@ Item {
         root.actionError = String(r.error || "rebroadcast failed")
         if (typeof onDone === "function") onDone(false)
       } else {
-        root.broadcastNotice = root.strings
-          ? root.strings.t("main.broadcastSent", "Sent to %1").arg(root.activeGroupName)
-          : ("Sent to " + root.activeGroupName)
+        root.broadcastNotice = formatBroadcastNotice(r.body)
         broadcastNoticeTimer.restart()
         root.refresh()
         if (typeof onDone === "function") onDone(true)

@@ -16,6 +16,7 @@ import (
 const (
 	maxRecentPayloads       = 50
 	maxHistoryEnvelopeBytes = 64 * 1024 * 1024 // 64 MiB cap on cached wire envelopes
+	catchupAutoWriteWindow  = 5 * time.Minute
 )
 
 var ErrRecentNotFound = errors.New("recent payload not found")
@@ -42,6 +43,7 @@ type RecentPayload struct {
 	Sender     string   `json:"sender"`
 	Direction  string   `json:"direction"` // "sent" | "received"
 	Route      string   `json:"route"`
+	Queued     bool     `json:"queued,omitempty"`
 	TS         int64    `json:"ts"`
 }
 
@@ -464,7 +466,9 @@ func (d *Daemon) ClearRecent(ctx context.Context) error {
 }
 
 // SyncHistory fetches the encrypted history queue from Direct/Relay and merges it
-// into the active group's shared history without overwriting the local clipboard.
+// into the active group's shared history. When an unseen incoming payload arrived
+// within catchupAutoWriteWindow (5 minutes) and auto_write_clipboard is enabled,
+// it is also written to the system clipboard and announced via clipboard_received.
 func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 	cfg, chID, encKey, client := d.currentConfig()
 	if cfg == nil {
@@ -513,6 +517,14 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 		}
 	}
 
+	now := time.Now()
+	nowUnix := now.UTC().Unix()
+	var (
+		newestUnseen      *decodedItem
+		newestUnseenImage []byte
+		unseenCount       int
+	)
+
 	d.mu.Lock()
 	if maxClearTS > 0 {
 		d.applyClearLocked(maxClearTS)
@@ -520,13 +532,31 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 	for id := range deleted {
 		d.applyDeleteLocked(id)
 	}
+	existingIDs := make(map[string]struct{}, len(d.recent))
+	for _, r := range d.recent {
+		existingIDs[r.ID] = struct{}{}
+	}
 	// items arrive newest-first; apply oldest-first so newest ends up at index 0.
 	merged := 0
 	for i := len(decoded) - 1; i >= 0; i-- {
 		it := decoded[i]
+		isDeleted := false
+		if d.deletedIDs != nil {
+			_, isDeleted = d.deletedIDs[it.env.ID]
+		}
+		isCleared := d.clearBeforeTS > 0 && it.payload.TS > 0 && it.payload.TS <= d.clearBeforeTS
+		_, alreadySeen := d.seenIDs[it.env.ID]
+		_, alreadyRecent := existingIDs[it.env.ID]
+		isUnseenIncoming := it.env.SenderID != cfg.SenderID && !isDeleted && !isCleared && !alreadySeen && !alreadyRecent
+		d.seenIDs[it.env.ID] = now
+
 		dir := "received"
 		if it.env.SenderID == cfg.SenderID {
 			dir = "sent"
+		}
+		itemTS := it.payload.TS
+		if itemTS == 0 {
+			itemTS = nowUnix
 		}
 		envCopy := it.env
 		rp := RecentPayload{
@@ -543,17 +573,22 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 			BlobID:     it.payload.BlobID,
 			LANOnly:    it.payload.LANOnly,
 			DirectURLs: it.payload.DirectURLs,
+			BatchID:    it.payload.BatchID,
+			BatchIndex: it.payload.BatchIndex,
+			BatchTotal: it.payload.BatchTotal,
 			Sender:     it.payload.Sender,
 			Direction:  dir,
 			Route:      route,
-			TS:         it.payload.TS,
+			TS:         itemTS,
 		}
+		var rawMedia []byte
 		if it.payload.IsLANBlob() {
 			if d.blobs != nil {
 				rp.SavedPath = d.blobs[it.payload.BlobID]
 			}
 		} else if it.payload.Data != "" {
 			if raw, err := it.payload.DecodeMediaData(); err == nil {
+				rawMedia = raw
 				rp.ByteSize = len(raw)
 				if it.payload.EffectiveKind() == crypto.KindImage {
 					if rp.Width == 0 || rp.Height == 0 {
@@ -570,9 +605,70 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 		}
 		d.recordRecentLocked(rp, &envCopy)
 		merged++
+
+		if isUnseenIncoming {
+			unseenCount++
+			itCopy := it
+			itCopy.payload.TS = itemTS
+			newestUnseen = &itCopy
+			newestUnseenImage = rawMedia
+			d.lastSyncUnix = nowUnix
+			d.lastSyncSender = it.payload.Sender
+			d.lastRoute = route
+			d.recordPeerLocked(it.env.SenderID, it.payload.Sender, route, nowUnix)
+		}
+	}
+
+	autoWrote := false
+	var writeText string
+	var writeImageBytes []byte
+	var writeImageMime string
+	if newestUnseen != nil {
+		age := now.Sub(time.Unix(newestUnseen.payload.TS, 0))
+		fresh := age <= catchupAutoWriteWindow
+		if fresh && cfg.ShouldAutoWriteClipboard() && newestUnseen.payload.BatchID == "" {
+			kind := newestUnseen.payload.EffectiveKind()
+			switch kind {
+			case crypto.KindText:
+				if newestUnseen.payload.Text != "" {
+					d.lastClipHash = clipboard.HashText(newestUnseen.payload.Text)
+					writeText = newestUnseen.payload.Text
+					autoWrote = true
+				}
+			case crypto.KindImage:
+				if !newestUnseen.payload.IsLANBlob() && len(newestUnseenImage) > 0 {
+					mime := newestUnseen.payload.Mime
+					if mime == "" {
+						mime = "image/png"
+					}
+					d.recordLastImageHashLocked(newestUnseenImage, mime)
+					writeImageBytes = newestUnseenImage
+					writeImageMime = mime
+					autoWrote = true
+				}
+			}
+		}
 	}
 	d.mu.Unlock()
 
-	d.emit(Event{Type: "history_changed", Route: route})
+	if writeText != "" {
+		_ = d.clip.Write(writeText)
+	} else if len(writeImageBytes) > 0 {
+		if imgClip, ok := d.clip.(clipboard.ImageProvider); ok {
+			_ = imgClip.WriteImage(writeImageBytes, writeImageMime)
+		}
+	}
+
+	if autoWrote && newestUnseen != nil {
+		d.emit(Event{
+			Type:       "clipboard_received",
+			Sender:     newestUnseen.payload.Sender,
+			Route:      route,
+			BatchID:    newestUnseen.payload.BatchID,
+			BatchIndex: newestUnseen.payload.BatchIndex,
+			BatchTotal: newestUnseen.payload.BatchTotal,
+		})
+	}
+	d.emit(Event{Type: "history_changed", Route: route, Size: unseenCount})
 	return merged, nil
 }

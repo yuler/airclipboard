@@ -268,10 +268,10 @@ final class AppModel: ObservableObject {
             let result = await Self.executeClipboardBroadcast(client: c, fileURLs: fileURLs)
             await refresh()
             switch result {
-            case .success:
+            case .success(let pushRes):
                 broadcastError = nil
                 let group = status?.activeGroupName ?? String(localized: "Group")
-                let message = String(localized: "Broadcast to \(group)")
+                let message = Self.formatBroadcastMessage(pushRes, group: group)
                 broadcastNotice = message
                 if showHUD {
                     onBroadcastFeedback?(BroadcastFeedback(succeeded: true, title: message))

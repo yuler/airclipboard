@@ -72,6 +72,8 @@
   "main.broadcastTitle": "广播剪贴板",
   "main.broadcastSubtitle": "将当前剪贴板发送到 %1",
   "main.broadcastSent": "已发送到 %1",
+  "main.broadcastDelivered": "已发送到 %1 台在线设备",
+  "main.broadcastQueued": "已暂存 · 当前无在线设备",
   "main.modeAuto": "自动",
   "main.modeManual": "手动",
   "main.devicesCount": "· %1 台设备",
@@ -102,6 +104,7 @@
   "overlay.noSelection": "未选中条目",
   "overlay.rebroadcast": "重新广播",
   "overlay.broadcasted": "已广播",
+  "overlay.queued": "已暂存",
 
   "media.image": "图片",
   "media.file": "文件",
