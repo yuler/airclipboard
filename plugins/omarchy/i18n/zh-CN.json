@@ -223,6 +223,8 @@
   "action.paste": "粘贴",
   "action.broadcast": "广播",
   "action.open": "打开",
+  "action.pin": "置顶",
+  "action.unpin": "取消置顶",
   "overlay.unifiedSearchPlaceholder": "搜索剪贴板历史…",
   "overlay.filterLocal": "本机",
   "overlay.clearAll": "清空全部",

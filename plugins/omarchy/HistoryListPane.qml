@@ -80,7 +80,7 @@ Item {
       readonly property bool isOversized: Helpers.isOversizedForBroadcast(modelData)
       readonly property string imageUrl: Helpers.itemImageUrl(modelData)
       readonly property string videoThumbUrl: isVideo ? Helpers.itemThumbnailUrl(modelData) : ""
-      readonly property string senderTag: (!isLocal && modelData.sender) ? String(modelData.sender) : ""
+      readonly property string senderTag: (isReceived && modelData.sender) ? String(modelData.sender) : ""
 
       width: listView.width
       height: Style.space(42)
@@ -177,12 +177,20 @@ Item {
           }
         }
 
+        SvgIcon {
+          visible: rowItem.isSent
+          name: "arrow-up"
+          size: Style.space(11)
+          color: root.dim
+          opacity: 0.72
+        }
+
         Rectangle {
           visible: rowItem.senderTag.length > 0
           implicitWidth: Math.min(Style.space(76), senderBadgeTxt.implicitWidth + Style.space(10))
           implicitHeight: senderBadgeTxt.implicitHeight + Style.space(4)
           radius: Math.min(2, Style.cornerRadius)
-          color: root.alpha(rowItem.isReceived ? root.accent : root.foreground, 0.12)
+          color: root.alpha(root.accent, 0.12)
 
           Text {
             id: senderBadgeTxt
@@ -190,7 +198,7 @@ Item {
             width: Math.min(implicitWidth, Style.space(66))
             textFormat: Text.PlainText
             text: rowItem.senderTag
-            color: rowItem.isReceived ? root.accent : root.dim
+            color: root.accent
             font.family: root.fontFamily
             font.pixelSize: Math.max(10, Style.font.caption - 1)
             elide: Text.ElideRight

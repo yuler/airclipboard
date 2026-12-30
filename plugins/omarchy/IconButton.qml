@@ -10,6 +10,7 @@ BorderSurface {
 
   property string iconName: ""
   property string text: ""
+  property string tooltip: ""
   property string shortcutKey: ""
   property bool shortcutDimmed: false
   property bool bordered: false
@@ -100,6 +101,32 @@ BorderSurface {
         font.family: root.fontFamily
         font.pixelSize: root.fontSize
       }
+    }
+  }
+
+  Rectangle {
+    visible: root.tooltip !== "" && (root.hot || root.focused)
+    z: 20
+    anchors.bottom: parent.top
+    anchors.bottomMargin: Style.space(6)
+    anchors.horizontalCenter: parent.horizontalCenter
+    implicitWidth: tooltipText.implicitWidth + Style.space(12)
+    implicitHeight: tooltipText.implicitHeight + Style.space(6)
+    width: implicitWidth
+    height: implicitHeight
+    radius: Math.min(2, Style.cornerRadius)
+    color: Qt.darker(Commons.Color.menu.background, 1.25)
+    border.width: 1
+    border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.22)
+
+    Text {
+      id: tooltipText
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: root.tooltip
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Math.max(10, Style.font.caption - 1)
     }
   }
 

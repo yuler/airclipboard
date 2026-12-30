@@ -223,6 +223,8 @@
   "action.paste": "Paste",
   "action.broadcast": "Broadcast",
   "action.open": "Open",
+  "action.pin": "Pin",
+  "action.unpin": "Unpin",
   "overlay.unifiedSearchPlaceholder": "Filter clipboard history…",
   "overlay.filterLocal": "Local",
   "overlay.clearAll": "Clear all",

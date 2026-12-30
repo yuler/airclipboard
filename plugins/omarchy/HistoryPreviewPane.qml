@@ -72,40 +72,39 @@ Item {
       Layout.fillWidth: true
       spacing: Style.space(8)
 
-      Row {
-        spacing: Style.space(6)
-
-        SvgIcon {
-          visible: root.currentItem !== null
-          anchors.verticalCenter: parent.verticalCenter
-          name: root.isLocalItem ? "clipboard" : "smartphone"
-          size: Style.space(14)
-          color: root.isLocalItem ? root.dim : root.accent
-        }
-
-        Text {
-          anchors.verticalCenter: parent.verticalCenter
-          textFormat: Text.PlainText
-          text: {
-            if (!root.currentItem) return root.t("overlay.noSelection", "No item selected")
-            if (root.isLocalItem) return root.t("overlay.localSource", "Local clipboard")
-            var sender = String(root.currentItem.sender || "") || root.t("main.deviceFallback", "Device")
-            var route = root.currentItem.route
-              ? Helpers.routeLabel(root.currentItem.route, strings || { t: function(k) { return k } })
-              : ""
-            return route ? (sender + " · " + route) : sender
-          }
-          color: !root.currentItem ? root.dim : (root.isLocalItem ? root.foreground : root.accent)
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.body
-          font.bold: root.currentItem !== null
-        }
+      SvgIcon {
+        visible: root.currentItem !== null
+        Layout.alignment: Qt.AlignVCenter
+        name: root.isLocalItem ? "clipboard" : "smartphone"
+        size: Style.space(14)
+        color: root.isLocalItem ? root.dim : root.accent
       }
 
-      Item { Layout.fillWidth: true }
+      Text {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.alignment: Qt.AlignVCenter
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        text: {
+          if (!root.currentItem) return root.t("overlay.noSelection", "No item selected")
+          if (root.isLocalItem) return root.t("overlay.localSource", "Local clipboard")
+          var sender = String(root.currentItem.sender || "") || root.t("main.deviceFallback", "Device")
+          var route = root.currentItem.route
+            ? Helpers.routeLabel(root.currentItem.route, strings || { t: function(k) { return k } })
+            : ""
+          return route ? (sender + " · " + route) : sender
+        }
+        color: !root.currentItem ? root.dim : (root.isLocalItem ? root.foreground : root.accent)
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: root.currentItem !== null
+      }
 
       Text {
         visible: root.currentItem !== null
+        Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+        Layout.fillWidth: false
         textFormat: Text.PlainText
         text: {
           if (!root.currentItem) return ""
@@ -329,15 +328,16 @@ Item {
       }
     }
 
-    // Compact single-row action bar
+    // Compact single-row icon+KBD action bar (content actions left, management + help right)
     RowLayout {
       Layout.fillWidth: true
-      spacing: Style.space(6)
+      spacing: Style.space(4)
 
       IconButton {
         iconName: "clipboard"
         iconSize: Style.space(12)
-        text: root.t("action.paste", "Paste")
+        text: ""
+        tooltip: root.t("action.paste", "Paste")
         shortcutKey: "↵"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -347,7 +347,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.pasteRequested()
@@ -356,7 +356,8 @@ Item {
       IconButton {
         iconName: "copy"
         iconSize: Style.space(12)
-        text: root.t("action.copy", "Copy")
+        text: ""
+        tooltip: root.t("action.copy", "Copy")
         shortcutKey: "C"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -365,7 +366,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.copyRequested()
@@ -374,8 +375,9 @@ Item {
       IconButton {
         iconName: root.pushSent ? "check" : "send"
         iconSize: Style.space(12)
-        text: root.pushSent ? root.t("overlay.pushed", "Sent") : root.t("action.broadcast", "Broadcast")
-        shortcutKey: root.pushSent ? "" : "B"
+        text: ""
+        tooltip: root.pushSent ? root.t("overlay.pushed", "Sent") : root.t("action.broadcast", "Broadcast")
+        shortcutKey: "B"
         shortcutDimmed: root.searchFocused
         bordered: true
         active: root.pushSent
@@ -384,7 +386,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.canPush ? 1.0 : 0.35
         onClicked: if (root.canPush) root.pushRequested()
@@ -393,7 +395,8 @@ Item {
       IconButton {
         iconName: "arrow-up-right"
         iconSize: Style.space(12)
-        text: root.t("action.open", "Open")
+        text: ""
+        tooltip: root.t("action.open", "Open")
         shortcutKey: "O"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -402,7 +405,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.openRequested()
@@ -412,6 +415,7 @@ Item {
         iconName: "qr-code"
         iconSize: Style.space(12)
         text: ""
+        tooltip: root.t("action.guest", "Guest")
         shortcutKey: "G"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -421,16 +425,19 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.canGuest ? 1.0 : 0.35
         onClicked: if (root.canGuest) root.guestRequested()
       }
 
+      Item { Layout.fillWidth: true }
+
       IconButton {
         iconName: "pin"
         iconSize: Style.space(12)
         text: ""
+        tooltip: root.isPinnedItem ? root.t("action.unpin", "Unpin") : root.t("action.pin", "Pin")
         shortcutKey: "P"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -440,7 +447,7 @@ Item {
         accent: root.warningColor
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.pinRequested()
@@ -450,6 +457,7 @@ Item {
         iconName: "trash"
         iconSize: Style.space(12)
         text: ""
+        tooltip: root.t("action.delete", "Delete")
         shortcutKey: "D"
         shortcutDimmed: root.searchFocused
         bordered: true
@@ -458,13 +466,11 @@ Item {
         accent: root.urgent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.deleteRequested()
       }
-
-      Item { Layout.fillWidth: true }
 
       HelpTrigger {
         active: root.showHints
