@@ -156,3 +156,57 @@ func TestSyncHistoryCatchupAutoWriteWindow(t *testing.T) {
 		t.Fatalf("already-seen item should not overwrite clipboard again, got %q", got)
 	}
 }
+
+func TestSyncHistoryKeepsQueuedFlagOnSentItems(t *testing.T) {
+	secret, err := crypto.GenerateMasterSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var historyItems []crypto.WireEnvelope
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": historyItems})
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"id":"m1","subscribers":1}`))
+	}))
+	defer relay.Close()
+
+	cfg := &config.Config{
+		MasterSecret: secret,
+		RelayURL:     relay.URL,
+		DeviceName:   "Linux-PC",
+		SenderID:     "sender-linux",
+	}
+	d, err := New(cfg, clipboard.NewMemoryProvider(""), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.connected.Store(true)
+
+	res, err := d.PushText(context.Background(), "queued while alone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Queued {
+		t.Fatalf("expected push to be queued, got %+v", res)
+	}
+	d.mu.Lock()
+	envs := append([]crypto.WireEnvelope(nil), d.historyEnvelopes...)
+	d.mu.Unlock()
+	if len(envs) != 1 {
+		t.Fatalf("expected 1 cached envelope, got %d", len(envs))
+	}
+	historyItems = envs
+
+	// Reconnect catch-up re-merges our own sent item from Relay history.
+	if _, err := d.SyncHistory(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	recent := d.Recent()
+	if len(recent) != 1 || recent[0].Direction != "sent" || !recent[0].Queued {
+		t.Fatalf("expected sent item to keep Queued=true after SyncHistory, got %+v", recent)
+	}
+}

@@ -64,6 +64,12 @@ func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope
 	next := make([]RecentPayload, 0, maxRecentPayloads)
 	next = append(next, item)
 	for _, existing := range d.recent {
+		// History sync re-records items without delivery state; keep the
+		// queued flag that was computed when this device sent the item.
+		if existing.ID == item.ID && existing.Queued && !item.Queued {
+			item.Queued = true
+			next[0].Queued = true
+		}
 		sameText := item.Text != "" && existing.Text == item.Text &&
 			(item.Kind == "" || item.Kind == crypto.KindText) &&
 			(existing.Kind == "" || existing.Kind == crypto.KindText)

@@ -52,7 +52,8 @@ enum AirClipboardService {
         batchID: String? = nil,
         batchIndex: Int? = nil,
         batchTotal: Int? = nil,
-        source: ClipboardHistorySource = .pushed
+        source: ClipboardHistorySource = .pushed,
+        selfOnRelayWS: Bool = false
     ) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
@@ -81,7 +82,7 @@ enum AirClipboardService {
             remoteID: outcome.envelopeID,
             groupID: pairing.id
         )
-        return Feedback.pushed(outcome)
+        return Feedback.pushed(outcome, selfOnRelayWS: selfOnRelayWS)
     }
 
     /// Broadcasts a file to the active group and stores its blob in the App Group media store.
@@ -92,7 +93,8 @@ enum AirClipboardService {
         batchID: String? = nil,
         batchIndex: Int? = nil,
         batchTotal: Int? = nil,
-        source: ClipboardHistorySource = .pushed
+        source: ClipboardHistorySource = .pushed,
+        selfOnRelayWS: Bool = false
     ) async throws -> String {
         let pairing = try activePairing()
         let client = try ClipClient(pairing: pairing, candidates: cache.candidates(for: pairing))
@@ -117,7 +119,7 @@ enum AirClipboardService {
             remoteID: outcome.envelopeID,
             groupID: pairing.id
         )
-        return Feedback.pushed(outcome)
+        return Feedback.pushed(outcome, selfOnRelayWS: selfOnRelayWS)
     }
 
     /// Streams a large file (4–100 MiB) over LAN Direct HTTP (`ACBL` v1) and broadcasts its metadata envelope.
@@ -133,6 +135,7 @@ enum AirClipboardService {
         batchIndex: Int? = nil,
         batchTotal: Int? = nil,
         source: ClipboardHistorySource = .pushed,
+        selfOnRelayWS: Bool = false,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> String {
         let pairing = try activePairing()
@@ -172,7 +175,7 @@ enum AirClipboardService {
                 groupID: pairing.id
             )
         }
-        return Feedback.pushed(result.outcome)
+        return Feedback.pushed(result.outcome, selfOnRelayWS: selfOnRelayWS)
     }
 
     /// Downloads and decrypts a `lan_only` blob on demand and attaches it to the local history store.

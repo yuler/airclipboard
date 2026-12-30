@@ -105,7 +105,8 @@ extension AppModel {
                     duration: duration,
                     width: width,
                     height: height,
-                    thumbnailBase64: thumbnailBase64
+                    thumbnailBase64: thumbnailBase64,
+                    selfOnRelayWS: self?.isRelayWSConnected ?? false
                 ) { [weak weakModel] fraction in
                     Task { @MainActor [weak weakModel] in
                         weakModel?.largeUpload?.progress = fraction
