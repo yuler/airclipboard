@@ -66,6 +66,7 @@ pub struct GuestCreateResponse {
 pub struct PushResponse {
     pub ok: bool,
     pub id: String,
+    pub subscribers: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

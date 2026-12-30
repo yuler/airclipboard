@@ -125,11 +125,12 @@ pub async fn push_channel(
     };
 
     match state.push(&channel_id, envelope.id.clone(), canonical) {
-        Ok(()) => (
+        Ok(subscribers) => (
             StatusCode::OK,
             Json(PushResponse {
                 ok: true,
                 id: envelope.id,
+                subscribers,
             }),
         )
             .into_response(),

@@ -219,7 +219,7 @@ impl AppState {
         channel_id: &str,
         id: String,
         envelope_json: String,
-    ) -> Result<(), StoreError> {
+    ) -> Result<usize, StoreError> {
         let now = Instant::now();
         self.ensure_capacity(channel_id);
 
@@ -266,8 +266,8 @@ impl AppState {
 
         entry.last_accessed = now;
         entry.latest = Some(envelope_json.clone());
-        let _ = entry.tx.send(envelope_json);
-        Ok(())
+        let subscribers = entry.tx.send(envelope_json).unwrap_or(0);
+        Ok(subscribers)
     }
 
     pub fn history(&self, channel_id: &str) -> Result<Vec<String>, StoreError> {

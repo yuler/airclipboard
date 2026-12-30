@@ -78,15 +78,17 @@ type Status struct {
 }
 
 type Event struct {
-	Type       string `json:"type"`
-	Sender     string `json:"sender,omitempty"`
-	Route      string `json:"route,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Size       int    `json:"size,omitempty"`
-	BatchID    string `json:"batch_id,omitempty"`
-	BatchIndex int    `json:"batch_index,omitempty"`
-	BatchTotal int    `json:"batch_total,omitempty"`
-	TS         int64  `json:"ts"`
+	Type           string `json:"type"`
+	Sender         string `json:"sender,omitempty"`
+	Route          string `json:"route,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Size           int    `json:"size,omitempty"`
+	DeliveredCount int    `json:"delivered_count,omitempty"`
+	Queued         bool   `json:"queued,omitempty"`
+	BatchID        string `json:"batch_id,omitempty"`
+	BatchIndex     int    `json:"batch_index,omitempty"`
+	BatchTotal     int    `json:"batch_total,omitempty"`
+	TS             int64  `json:"ts"`
 }
 
 type Daemon struct {
@@ -509,6 +511,34 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	return nil
 }
 
+func (d *Daemon) finalizePushDelivery(res transport.PushResult) transport.PushResult {
+	wsClients := 0
+	if d.wsHub != nil {
+		wsClients = d.wsHub.Count()
+	}
+	relayUnknown := res.RelayOK && res.RelaySubscribers == nil
+	relayOthers := 0
+	if res.RelaySubscribers != nil {
+		relayOthers = *res.RelaySubscribers
+		if d.connected.Load() && relayOthers > 0 {
+			relayOthers--
+		}
+	}
+	directPeers := res.DirectOK
+	if relayUnknown && wsClients == 0 && directPeers == 0 {
+		res.DeliveredCount = -1
+		res.Queued = false
+		return res
+	}
+	bestPeer := directPeers
+	if relayOthers > bestPeer {
+		bestPeer = relayOthers
+	}
+	res.DeliveredCount = wsClients + bestPeer
+	res.Queued = res.DeliveredCount == 0
+	return res
+}
+
 func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResult, error) {
 	cfg, chID, encKey, client := d.currentConfig()
 	if cfg == nil {
@@ -548,6 +578,7 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 			return res, err
 		}
 	}
+	res = d.finalizePushDelivery(res)
 	nowUnix := time.Now().UTC().Unix()
 	d.mu.Lock()
 	d.lastSyncUnix = nowUnix
@@ -560,11 +591,18 @@ func (d *Daemon) PushText(ctx context.Context, text string) (transport.PushResul
 		Sender:    cfg.DeviceName,
 		Direction: "sent",
 		Route:     res.Route,
+		Queued:    res.Queued,
 		TS:        nowUnix,
 	}, &envForHist)
 	d.mu.Unlock()
 	d.wsHub.BroadcastEnvelope(env)
-	d.emit(Event{Type: "clipboard_sent", Sender: cfg.DeviceName, Route: res.Route})
+	d.emit(Event{
+		Type:           "clipboard_sent",
+		Sender:         cfg.DeviceName,
+		Route:          res.Route,
+		DeliveredCount: res.DeliveredCount,
+		Queued:         res.Queued,
+	})
 	return res, nil
 }
 

@@ -30,13 +30,34 @@ public struct DirectHit: Equatable, Sendable {
 public struct PushOutcome: Equatable, Sendable {
     public var direct: [DirectHit]
     public var relayOK: Bool
+    public var relaySubscribers: Int?
     public var envelopeID: String
     public var fastestDirect: DirectHit? { direct.min { $0.millis < $1.millis } }
 
-    public init(direct: [DirectHit], relayOK: Bool, envelopeID: String = "") {
+    public init(
+        direct: [DirectHit],
+        relayOK: Bool,
+        relaySubscribers: Int? = nil,
+        envelopeID: String = ""
+    ) {
         self.direct = direct
         self.relayOK = relayOK
+        self.relaySubscribers = relaySubscribers
         self.envelopeID = envelopeID
+    }
+
+    /// Estimates how many other devices received this push in real time.
+    /// Returns `nil` when using an older Relay that does not report `subscribers` and no direct peer answered.
+    public func deliveredCount(selfOnRelayWS: Bool = false) -> Int? {
+        if direct.isEmpty && relayOK && relaySubscribers == nil {
+            return nil
+        }
+        let relayOthers = max(0, (relaySubscribers ?? 0) - (selfOnRelayWS ? 1 : 0))
+        return max(direct.count, relayOthers)
+    }
+
+    public func isQueued(selfOnRelayWS: Bool = false) -> Bool {
+        deliveredCount(selfOnRelayWS: selfOnRelayWS) == 0
     }
 }
 
@@ -163,14 +184,19 @@ public struct ClipClient: Sendable {
         return try await broadcastEnvelope(env, isMedia: true)
     }
 
+    private struct RelayPushResponse: Decodable {
+        let subscribers: Int?
+    }
+
     func broadcastEnvelope(_ env: WireEnvelope, isMedia: Bool = false) async throws -> PushOutcome {
         let body = try JSONEncoder().encode(env)
         let dTimeout = isMedia ? max(directTimeout, 3.0) : directTimeout
         let rTimeout = isMedia ? max(relayTimeout, 15.0) : relayTimeout
 
-        enum Result: Sendable { case direct(DirectHit), relay(ClipError?), none }
+        enum Result: Sendable { case direct(DirectHit), relay(ClipError?, Int?), none }
         var hits: [DirectHit] = []
         var relayError: ClipError? = .network("unreachable")
+        var relaySubscribers: Int? = nil
         await withTaskGroup(of: Result.self) { group in
             for url in candidates {
                 group.addTask {
@@ -190,22 +216,31 @@ public struct ClipClient: Sendable {
                 req.httpBody = body
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 do {
-                    let (_, code) = try await send(req, timeout: rTimeout)
-                    return .relay(Self.relayError(code))
+                    let (data, code) = try await send(req, timeout: rTimeout)
+                    let err = Self.relayError(code)
+                    let subs = err == nil ? (try? JSONDecoder().decode(RelayPushResponse.self, from: data).subscribers) : nil
+                    return .relay(err, subs)
                 } catch {
-                    return .relay(Self.mapError(error))
+                    return .relay(Self.mapError(error), nil)
                 }
             }
             for await r in group {
                 switch r {
                 case .direct(let hit): hits.append(hit)
-                case .relay(let err): relayError = err
+                case .relay(let err, let subs):
+                    relayError = err
+                    relaySubscribers = subs
                 case .none: break
                 }
             }
         }
         if hits.isEmpty, let relayError { throw relayError }
-        return PushOutcome(direct: hits, relayOK: relayError == nil, envelopeID: env.id)
+        return PushOutcome(
+            direct: hits,
+            relayOK: relayError == nil,
+            relaySubscribers: relaySubscribers,
+            envelopeID: env.id
+        )
     }
 
     // MARK: Shared Group History & Broadcast Deletion

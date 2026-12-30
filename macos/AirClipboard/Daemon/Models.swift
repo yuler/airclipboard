@@ -102,6 +102,7 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var sender: String
     var direction: String
     var route: String
+    var queued: Bool?
     var ts: Int64
 
     var effectiveKind: String {
@@ -114,7 +115,7 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
     var isFile: Bool { effectiveKind == "file" }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, text, mime, filename, width, height, duration, thumbnail, sender, direction, route, ts
+        case id, kind, text, mime, filename, width, height, duration, thumbnail, sender, direction, route, queued, ts
         case byteSize = "byte_size"
         case blobId = "blob_id"
         case lanOnly = "lan_only"
@@ -146,6 +147,7 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         sender: String,
         direction: String,
         route: String,
+        queued: Bool? = nil,
         ts: Int64
     ) {
         self.id = id
@@ -168,6 +170,7 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         self.sender = sender
         self.direction = direction
         self.route = route
+        self.queued = queued
         self.ts = ts
     }
 
@@ -193,7 +196,25 @@ struct RecentPayload: Codable, Equatable, Identifiable, Sendable {
         sender = try c.decodeIfPresent(String.self, forKey: .sender) ?? ""
         direction = try c.decodeIfPresent(String.self, forKey: .direction) ?? ""
         route = try c.decodeIfPresent(String.self, forKey: .route) ?? ""
+        queued = try c.decodeIfPresent(Bool.self, forKey: .queued)
         ts = try c.decodeIfPresent(Int64.self, forKey: .ts) ?? 0
+    }
+}
+
+struct PushResponse: Codable, Equatable, Sendable {
+    var route: String?
+    var deliveredCount: Int?
+    var queued: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case route, queued
+        case deliveredCount = "delivered_count"
+    }
+
+    init(route: String? = nil, deliveredCount: Int? = nil, queued: Bool? = nil) {
+        self.route = route
+        self.deliveredCount = deliveredCount
+        self.queued = queued
     }
 }
 
@@ -229,10 +250,13 @@ struct BatchPushResponse: Codable, Equatable, Sendable {
     var total: Int
     var sent: [BatchSentItem]
     var skipped: [BatchSkippedItem]?
+    var deliveredCount: Int?
+    var queued: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case total, sent, skipped
+        case total, sent, skipped, queued
         case batchId = "batch_id"
+        case deliveredCount = "delivered_count"
     }
 }
 

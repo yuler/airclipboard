@@ -518,6 +518,7 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		}
 	}
 
+	res = d.finalizePushDelivery(res)
 	d.mu.Lock()
 	d.lastSyncUnix = nowUnix
 	d.lastSyncSender = cfg.DeviceName
@@ -543,17 +544,20 @@ func (d *Daemon) PushFileWithMeta(ctx context.Context, path string, meta FilePus
 		Sender:     cfg.DeviceName,
 		Direction:  "sent",
 		Route:      res.Route,
+		Queued:     res.Queued,
 		TS:         nowUnix,
 	}, &envForHist)
 	d.mu.Unlock()
 	d.wsHub.BroadcastEnvelope(env)
 	d.emit(Event{
-		Type:       "clipboard_sent",
-		Sender:     cfg.DeviceName,
-		Route:      res.Route,
-		BatchID:    meta.Batch.ID,
-		BatchIndex: meta.Batch.Index,
-		BatchTotal: meta.Batch.Total,
+		Type:           "clipboard_sent",
+		Sender:         cfg.DeviceName,
+		Route:          res.Route,
+		DeliveredCount: res.DeliveredCount,
+		Queued:         res.Queued,
+		BatchID:        meta.Batch.ID,
+		BatchIndex:     meta.Batch.Index,
+		BatchTotal:     meta.Batch.Total,
 	})
 	return res, nil
 }

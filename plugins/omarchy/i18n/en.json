@@ -72,6 +72,8 @@
   "main.broadcastTitle": "Broadcast Clipboard",
   "main.broadcastSubtitle": "Send current clipboard to %1",
   "main.broadcastSent": "Sent to %1",
+  "main.broadcastDelivered": "Sent to %1 online",
+  "main.broadcastQueued": "Queued · No devices online",
   "main.modeAuto": "Auto",
   "main.modeManual": "Manual",
   "main.devicesCount": "· %1 devices",
@@ -102,6 +104,7 @@
   "overlay.noSelection": "No item selected",
   "overlay.rebroadcast": "Re-broadcast",
   "overlay.broadcasted": "Broadcasted",
+  "overlay.queued": "Queued",
 
   "media.image": "Image",
   "media.file": "File",

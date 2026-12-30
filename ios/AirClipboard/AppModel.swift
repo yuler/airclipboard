@@ -44,6 +44,8 @@ final class AppModel {
     @ObservationIgnored var largeUploadTask: Task<Void, Never>?
     @ObservationIgnored var batchUploadTask: Task<Void, Never>?
 
+    private static let catchupAutoCopyWindow: TimeInterval = 5 * 60
+
     var pairing: Pairing? { registry.active }
     var pairings: [Pairing] { registry.items }
 
@@ -53,6 +55,11 @@ final class AppModel {
 
     var isLiveWSConnected: Bool {
         liveRouteState.isConnected
+    }
+
+    var isRelayWSConnected: Bool {
+        if case .connected(.relay, _) = liveRouteState { return true }
+        return false
     }
 
     var bestRouteSummary: String? {
@@ -203,7 +210,7 @@ final class AppModel {
                 }
             }
         }
-        async let syncTask: Void = syncHistory(detectIncoming: false)
+        async let syncTask: Void = syncHistory(detectIncoming: true)
         async let probeTask: Void = probe()
         _ = await (syncTask, probeTask)
     }
@@ -219,9 +226,13 @@ final class AppModel {
                 guard !Task.isCancelled, let self, self.liveSyncEnabled, self.pairing != nil else { break }
                 switch event {
                 case .state(let state):
+                    let wasConnected = self.liveRouteState.isConnected
                     self.liveRouteState = state
                     if state.isConnected {
                         self.stopFallbackPolling()
+                        if !wasConnected {
+                            Task { await self.syncHistory(detectIncoming: true) }
+                        }
                     } else {
                         self.startFallbackPolling()
                     }
@@ -319,14 +330,23 @@ final class AppModel {
         guard let merged = try? await AirClipboardService.syncHistory() else { return }
         history = merged
 
-        if detectIncoming,
-           let newest = merged.first,
-           newest.source == .pulled,
-           !newest.isArchived {
-            let key = newest.remoteID ?? newest.text
-            if !previousKeys.contains(key) {
-                handleIncomingItem(newest)
-            }
+        guard detectIncoming else { return }
+        let unseenIncoming = merged.filter { item in
+            guard item.source == .pulled, !item.isArchived else { return false }
+            let key = item.remoteID ?? item.text
+            return !previousKeys.contains(key)
+        }
+        guard let newest = unseenIncoming.first else { return }
+        let age = Date().timeIntervalSince(newest.timestamp)
+        if age <= Self.catchupAutoCopyWindow {
+            handleIncomingItem(newest)
+        } else {
+            highlightedItemID = newest.id
+            let count = unseenIncoming.count
+            let msg = count == 1
+                ? AppLanguage.text("Synced 1 missed item")
+                : AppLanguage.text("Synced \(count) missed items")
+            showLiveToast(msg, isIncoming: true)
         }
     }
 
@@ -402,8 +422,9 @@ final class AppModel {
     }
 
     func push(_ text: String) async {
+        let onRelayWS = isRelayWSConnected
         await run {
-            let msg = try await AirClipboardService.push(text)
+            let msg = try await AirClipboardService.push(text, selfOnRelayWS: onRelayWS)
             history = historyStore.load(groupID: pairing?.id)
             return msg
         }

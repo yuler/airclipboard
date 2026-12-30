@@ -311,6 +311,7 @@ final class ClipboardHistoryStore: ObservableObject {
                 source: source,
                 isLocal: isLocal,
                 origin: .synced,
+                queued: payload.queued ?? false,
                 timestamp: Date(timeIntervalSince1970: TimeInterval(payload.ts))
             )
         }

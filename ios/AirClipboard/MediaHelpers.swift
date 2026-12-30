@@ -209,7 +209,7 @@ enum MediaEncoding {
 extension AppModel {
     func pushImage(_ data: Data, mime: String = "image/png", filename: String? = nil, width: Int? = nil, height: Int? = nil) async {
         await run {
-            let msg = try await AirClipboardService.pushImage(data, mime: mime, filename: filename, width: width, height: height)
+            let msg = try await AirClipboardService.pushImage(data, mime: mime, filename: filename, width: width, height: height, selfOnRelayWS: isRelayWSConnected)
             reloadHistory()
             return msg
         }
@@ -217,7 +217,7 @@ extension AppModel {
 
     func pushFile(_ data: Data, mime: String, filename: String) async {
         await run {
-            let msg = try await AirClipboardService.pushFile(data, mime: mime, filename: filename)
+            let msg = try await AirClipboardService.pushFile(data, mime: mime, filename: filename, selfOnRelayWS: isRelayWSConnected)
             reloadHistory()
             return msg
         }
@@ -243,7 +243,7 @@ extension AppModel {
             let msg: String
             switch item.kind {
             case .text:
-                msg = try await AirClipboardService.push(item.text)
+                msg = try await AirClipboardService.push(item.text, selfOnRelayWS: isRelayWSConnected)
             case .image:
                 guard let data = historyStore.mediaData(for: item) else { throw ClipError.emptyText }
                 msg = try await AirClipboardService.pushImage(
@@ -251,14 +251,16 @@ extension AppModel {
                     mime: item.mime ?? "image/png",
                     filename: item.filename,
                     width: item.width,
-                    height: item.height
+                    height: item.height,
+                    selfOnRelayWS: isRelayWSConnected
                 )
             case .file:
                 guard let data = historyStore.mediaData(for: item) else { throw ClipError.emptyText }
                 msg = try await AirClipboardService.pushFile(
                     data,
                     mime: item.mime ?? "application/octet-stream",
-                    filename: item.filename ?? "file.bin"
+                    filename: item.filename ?? "file.bin",
+                    selfOnRelayWS: isRelayWSConnected
                 )
             }
             reloadHistory()

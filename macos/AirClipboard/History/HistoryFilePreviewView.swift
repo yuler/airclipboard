@@ -12,6 +12,8 @@ struct HistoryRowBadge: View {
             pillBadge(">1 GB", color: .orange)
         } else if item.isFile && item.isLANOnly {
             pillBadge("LAN", color: .blue)
+        } else if item.queued && item.isLocal {
+            pillBadge(String(localized: "Queued"), color: .orange)
         }
     }
 

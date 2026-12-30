@@ -44,6 +44,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
     let source: String
     let isLocal: Bool
     let origin: HistoryOrigin
+    let queued: Bool
     let timestamp: Date
 
     init(
@@ -69,6 +70,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         source: String,
         isLocal: Bool,
         origin: HistoryOrigin? = nil,
+        queued: Bool = false,
         timestamp: Date = Date()
     ) {
         self.id = id
@@ -93,13 +95,14 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.source = source
         self.isLocal = isLocal
         self.origin = origin ?? (remoteID != nil ? .synced : .localOnly)
+        self.queued = queued
         self.timestamp = timestamp
     }
 
     enum CodingKeys: String, CodingKey {
         case id, remoteID, kind, text, mime, filename, byteSize, width, height
         case duration, thumbnailBase64, blobID, lanOnly, directURLs, batchID, batchIndex, batchTotal
-        case imagePath, contentHash, source, isLocal, origin, timestamp
+        case imagePath, contentHash, source, isLocal, origin, queued, timestamp
     }
 
     init(from decoder: Decoder) throws {
@@ -130,6 +133,7 @@ struct HistoryItem: Identifiable, Codable, Equatable, Sendable {
         self.isLocal = try c.decodeIfPresent(Bool.self, forKey: .isLocal) ?? true
         self.origin = try c.decodeIfPresent(HistoryOrigin.self, forKey: .origin)
             ?? (self.remoteID != nil ? .synced : .localOnly)
+        self.queued = try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false
         self.timestamp = try c.decodeIfPresent(Date.self, forKey: .timestamp) ?? Date()
     }
 

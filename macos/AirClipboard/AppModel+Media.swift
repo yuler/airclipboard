@@ -40,10 +40,20 @@ extension AppModel {
         ) as? [URL] ?? []
     }
 
+    nonisolated static func formatBroadcastMessage(_ res: PushResponse, group: String) -> String {
+        if res.queued == true {
+            return String(localized: "Queued · No devices online")
+        }
+        if let count = res.deliveredCount, count > 0 {
+            return String(localized: "Sent to \(count) online")
+        }
+        return String(localized: "Broadcast to \(group)")
+    }
+
     nonisolated static func executeClipboardBroadcast(
         client: DaemonClient,
         fileURLs: [URL]
-    ) async -> Result<Void, Error> {
+    ) async -> Result<PushResponse, Error> {
         guard !fileURLs.isEmpty else {
             return await Task.detached {
                 Result { try client.push() }
@@ -92,7 +102,14 @@ extension AppModel {
             ))
         }
         return await Task.detached {
-            Result { _ = try client.pushBatch(paths: inspectedPaths) }
+            Result {
+                let batch = try client.pushBatch(paths: inspectedPaths)
+                return PushResponse(
+                    route: batch.sent.first?.route,
+                    deliveredCount: batch.deliveredCount,
+                    queued: batch.queued
+                )
+            }
         }.value
     }
 
@@ -143,20 +160,19 @@ extension AppModel {
         let mime = item.mime ?? "image/png"
         let filename = item.filename ?? ""
 
-        let pushResult: Result<Void, Error> = await Task.detached {
+        let pushResult: Result<PushResponse, Error> = await Task.detached {
             Result {
                 if item.isSynced, let remoteID = item.remoteID {
-                    try c.rebroadcastRecent(id: remoteID)
-                    return
+                    return try c.rebroadcastRecent(id: remoteID)
                 }
                 switch item.kind {
                 case .text:
-                    try c.push(text: item.text)
+                    return try c.push(text: item.text)
                 case .image:
                     if let path = imagePath, FileManager.default.fileExists(atPath: path) {
-                        try c.pushImage(path: path, mime: mime, filename: filename)
+                        return try c.pushImage(path: path, mime: mime, filename: filename)
                     } else if let data = imageData {
-                        try c.pushImage(data: data, mime: mime, filename: filename)
+                        return try c.pushImage(data: data, mime: mime, filename: filename)
                     } else {
                         throw NSError(
                             domain: "AirClipboard",
@@ -181,7 +197,7 @@ extension AppModel {
                     }
                     let resolvedMime = item.mime ?? "application/octet-stream"
                     let resolvedName = filename.isEmpty ? URL(fileURLWithPath: path).lastPathComponent : filename
-                    try c.pushFile(
+                    return try c.pushFile(
                         path: path,
                         mime: resolvedMime,
                         filename: resolvedName,
@@ -196,9 +212,9 @@ extension AppModel {
 
         await refresh()
         switch pushResult {
-        case .success:
+        case .success(let res):
             let group = status?.activeGroupName ?? String(localized: "Group")
-            return .success(String(localized: "Broadcast to \(group)"))
+            return .success(Self.formatBroadcastMessage(res, group: group))
         case .failure(let err):
             let detail = Self.broadcastErrorMessage(err)
             return .failure(NSError(
