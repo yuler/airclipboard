@@ -38,7 +38,7 @@ struct DocumentOpenInPresenter: UIViewControllerRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIDocumentInteractionControllerDelegate {
+    final class Coordinator: NSObject, @MainActor UIDocumentInteractionControllerDelegate {
         var requestBinding: Binding<OpenInRequest?>
         var lastHandledID: UUID?
         private var interactionController: UIDocumentInteractionController?
