@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 enum HistoryDateBucket: Int, CaseIterable, Identifiable, Sendable {
@@ -80,20 +81,40 @@ enum HistoryActionID: String, Equatable, Hashable, Sendable {
     case delete
 }
 
+struct HistoryActionShortcut: Equatable, Sendable {
+    static let relevantModifierMask: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+
+    let keyCodes: [Int]
+    let modifiers: NSEvent.ModifierFlags
+    let keycaps: [String]
+
+    init(keyCodes: [Int], modifiers: NSEvent.ModifierFlags = [], keycaps: [String]) {
+        self.keyCodes = keyCodes
+        self.modifiers = modifiers.intersection(Self.relevantModifierMask)
+        self.keycaps = keycaps
+    }
+
+    func matches(keyCode: Int, modifiers: NSEvent.ModifierFlags) -> Bool {
+        keyCodes.contains(keyCode) && modifiers.intersection(Self.relevantModifierMask) == self.modifiers
+    }
+}
+
 struct HistoryActionItem: Identifiable, Equatable, Sendable {
     let id: HistoryActionID
     let title: String
     let systemImage: String
-    let shortcutKeys: [String]
+    let shortcut: HistoryActionShortcut?
     let section: Int
     let isDestructive: Bool
     let isDisabled: Bool
+
+    var shortcutKeys: [String] { shortcut?.keycaps ?? [] }
 
     init(
         id: HistoryActionID,
         title: String,
         systemImage: String,
-        shortcutKeys: [String] = [],
+        shortcut: HistoryActionShortcut? = nil,
         section: Int,
         isDestructive: Bool = false,
         isDisabled: Bool = false
@@ -101,7 +122,7 @@ struct HistoryActionItem: Identifiable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.systemImage = systemImage
-        self.shortcutKeys = shortcutKeys
+        self.shortcut = shortcut
         self.section = section
         self.isDestructive = isDestructive
         self.isDisabled = isDisabled
@@ -142,7 +163,10 @@ enum HistoryActionCatalog {
                 id: .downloadLAN,
                 title: String(localized: "Download (LAN)"),
                 systemImage: "arrow.down.circle",
-                shortcutKeys: ["↵"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_Return, kVK_ANSI_KeypadEnter],
+                    keycaps: ["↵"]
+                ),
                 section: 0
             ))
         } else {
@@ -158,7 +182,10 @@ enum HistoryActionCatalog {
                 id: .paste,
                 title: pasteTitle,
                 systemImage: autoPasteEnabled ? "doc.on.clipboard" : "doc.on.doc",
-                shortcutKeys: ["↵"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_Return, kVK_ANSI_KeypadEnter],
+                    keycaps: ["↵"]
+                ),
                 section: 0,
                 isDisabled: !canPaste
             ))
@@ -167,7 +194,11 @@ enum HistoryActionCatalog {
                 id: .copy,
                 title: String(localized: "Copy to Clipboard"),
                 systemImage: "doc.on.doc",
-                shortcutKeys: ["⌘", "↵"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_Return, kVK_ANSI_KeypadEnter],
+                    modifiers: .command,
+                    keycaps: ["⌘", "↵"]
+                ),
                 section: 0,
                 isDisabled: !canPaste
             ))
@@ -177,7 +208,11 @@ enum HistoryActionCatalog {
                     id: .pasteAndKeepOpen,
                     title: String(localized: "Paste and Keep Window Open"),
                     systemImage: "rectangle.on.rectangle",
-                    shortcutKeys: ["⌥", "↵"],
+                    shortcut: HistoryActionShortcut(
+                        keyCodes: [kVK_Return, kVK_ANSI_KeypadEnter],
+                        modifiers: .option,
+                        keycaps: ["⌥", "↵"]
+                    ),
                     section: 0,
                     isDisabled: !canPaste
                 ))
@@ -191,7 +226,11 @@ enum HistoryActionCatalog {
                     ? String(localized: "Re-broadcast to \(activeGroupName)")
                     : String(localized: "Broadcast to \(activeGroupName)"),
                 systemImage: item.isSynced ? "arrow.clockwise.circle" : "paperplane",
-                shortcutKeys: ["⌘", "B"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_B],
+                    modifiers: .command,
+                    keycaps: ["⌘", "B"]
+                ),
                 section: 1
             ))
         }
@@ -201,7 +240,11 @@ enum HistoryActionCatalog {
                 id: .openPreview,
                 title: String(localized: "Open in Preview"),
                 systemImage: "eye",
-                shortcutKeys: ["⌘", "O"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_O],
+                    modifiers: .command,
+                    keycaps: ["⌘", "O"]
+                ),
                 section: 1
             ))
         } else if item.isFile && !item.sourceFileMissing && !item.needsLANDownload {
@@ -209,7 +252,11 @@ enum HistoryActionCatalog {
                 id: .openPreview,
                 title: item.isVideo ? String(localized: "Play Video") : String(localized: "Open"),
                 systemImage: item.isVideo ? "play.circle" : "arrow.up.forward.square",
-                shortcutKeys: ["⌘", "O"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_O],
+                    modifiers: .command,
+                    keycaps: ["⌘", "O"]
+                ),
                 section: 1
             ))
         }
@@ -220,7 +267,11 @@ enum HistoryActionCatalog {
                 id: .revealInFinder,
                 title: String(localized: "Reveal in Finder"),
                 systemImage: "folder",
-                shortcutKeys: ["⇧", "⌘", "R"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_R],
+                    modifiers: [.command, .shift],
+                    keycaps: ["⇧", "⌘", "R"]
+                ),
                 section: 1
             ))
         }
@@ -230,14 +281,22 @@ enum HistoryActionCatalog {
                 id: .saveToDownloads,
                 title: String(localized: "Save to Downloads"),
                 systemImage: "arrow.down.to.line",
-                shortcutKeys: ["⌘", "S"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_S],
+                    modifiers: .command,
+                    keycaps: ["⌘", "S"]
+                ),
                 section: 1
             ))
             list.append(HistoryActionItem(
                 id: .saveAs,
                 title: String(localized: "Save As…"),
                 systemImage: "square.and.arrow.down",
-                shortcutKeys: ["⇧", "⌘", "S"],
+                shortcut: HistoryActionShortcut(
+                    keyCodes: [kVK_ANSI_S],
+                    modifiers: [.command, .shift],
+                    keycaps: ["⇧", "⌘", "S"]
+                ),
                 section: 1
             ))
         }
@@ -248,12 +307,35 @@ enum HistoryActionCatalog {
                 ? String(localized: "Delete from Group")
                 : String(localized: "Delete Entry"),
             systemImage: "trash",
-            shortcutKeys: ["⌘", "⌫"],
+            shortcut: HistoryActionShortcut(
+                keyCodes: [kVK_Delete, kVK_ForwardDelete],
+                modifiers: .command,
+                keycaps: ["⌘", "⌫"]
+            ),
             section: 2,
             isDestructive: true
         ))
 
         return list
+    }
+
+    static func normalizedModifiers(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        flags.intersection(HistoryActionShortcut.relevantModifierMask)
+    }
+
+    static func matchingAction(
+        keyCode: Int,
+        modifiers: NSEvent.ModifierFlags,
+        in actions: [HistoryActionItem],
+        requireModifiers: Bool = false
+    ) -> HistoryActionItem? {
+        let normalized = normalizedModifiers(modifiers)
+        if requireModifiers && normalized.isEmpty {
+            return nil
+        }
+        return actions.first { action in
+            action.shortcut?.matches(keyCode: keyCode, modifiers: normalized) == true
+        }
     }
 
     static func filter(_ actions: [HistoryActionItem], query: String) -> [HistoryActionItem] {
