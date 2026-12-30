@@ -429,4 +429,54 @@ struct ClipboardHistoryTests {
         #expect(remerged.first?.needsDownload == false)
         #expect(remerged.first?.mediaFileName == attached.mediaFileName)
     }
+
+    @Test func detectsAudioVideoAndCreatesShareableURLWithOriginalFilename() throws {
+        let audioByMime = ClipboardHistoryItem(
+            kind: .file,
+            text: "",
+            mime: "audio/mpeg",
+            filename: "track.bin",
+            source: .pulled
+        )
+        #expect(audioByMime.isAudio == true)
+        #expect(audioByMime.isVideo == false)
+
+        let audioByExt = ClipboardHistoryItem(
+            kind: .file,
+            text: "",
+            mime: "application/octet-stream",
+            filename: "voice-note.m4a",
+            source: .pulled
+        )
+        #expect(audioByExt.isAudio == true)
+
+        let videoByExt = ClipboardHistoryItem(
+            kind: .file,
+            text: "",
+            mime: nil,
+            filename: "clip.mp4",
+            source: .pulled
+        )
+        #expect(videoByExt.isVideo == true)
+        #expect(videoByExt.isAudio == false)
+
+        #expect(ClipboardMediaStore.fileExtension(mime: "audio/mpeg", filename: nil) == "mp3")
+        #expect(ClipboardMediaStore.fileExtension(
+            mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename: nil
+        ) == "xlsx")
+
+        let mediaDir = FileManager.default.temporaryDirectory
+            .appending(path: "airclipboardkit-share-url-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let store = ClipboardMediaStore(suite: nil, directory: mediaDir)
+        defer { try? FileManager.default.removeItem(at: mediaDir) }
+
+        let bytes = Data("hello-sheet".utf8)
+        let savedName = try #require(store.save(bytes, mime: "application/pdf", filename: "Q4 Report.pdf"))
+        let shareURL = try #require(store.shareableURL(for: savedName, originalFilename: "Q4 Report.pdf"))
+        defer { try? FileManager.default.removeItem(at: shareURL.deletingLastPathComponent()) }
+
+        #expect(shareURL.lastPathComponent == "Q4 Report.pdf")
+        #expect(try Data(contentsOf: shareURL) == bytes)
+    }
 }

@@ -80,6 +80,59 @@ public struct ClipboardMediaStore: Sendable {
         return mediaDirectory.appending(path: mediaFileName)
     }
 
+    /// Returns a file URL using the sanitized `originalFilename` (hard-linked or copied into a deterministic
+    /// temporary subfolder) so Quick Look, Open-In menus, and Share sheets display the original filename instead
+    /// of the internal `<uuid>.<ext>` cache name.
+    public func shareableURL(for mediaFileName: String, originalFilename: String?) -> URL? {
+        guard let source = url(for: mediaFileName),
+              FileManager.default.fileExists(atPath: source.path)
+        else { return nil }
+
+        guard let cleanName = Self.sanitizedFilename(originalFilename, fallbackExtension: source.pathExtension) else {
+            return source
+        }
+
+        let fm = FileManager.default
+        let stem = (mediaFileName as NSString).deletingPathExtension
+        let folder = fm.temporaryDirectory
+            .appending(path: "AirClipboardShare", directoryHint: .isDirectory)
+            .appending(path: stem.isEmpty ? UUID().uuidString : stem, directoryHint: .isDirectory)
+        let dest = folder.appending(path: cleanName)
+
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: dest.path) {
+                try fm.removeItem(at: dest)
+            }
+            do {
+                try fm.linkItem(at: source, to: dest)
+            } catch {
+                try fm.copyItem(at: source, to: dest)
+            }
+            return dest
+        } catch {
+            return source
+        }
+    }
+
+    static func sanitizedFilename(_ filename: String?, fallbackExtension: String) -> String? {
+        guard let raw = filename?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let base = (raw as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty, base != ".", base != ".." else { return nil }
+
+        let existingExt = (base as NSString).pathExtension
+        if existingExt.isEmpty && !fallbackExtension.isEmpty {
+            return "\(base).\(fallbackExtension)"
+        }
+        return base
+    }
+
     public func exists(_ mediaFileName: String) -> Bool {
         guard let fileURL = url(for: mediaFileName) else { return false }
         return FileManager.default.fileExists(atPath: fileURL.path)
@@ -162,7 +215,22 @@ public struct ClipboardMediaStore: Sendable {
         case "video/mp4": return "mp4"
         case "video/quicktime": return "mov"
         case "video/webm": return "webm"
+        case "audio/mpeg", "audio/mp3": return "mp3"
+        case "audio/mp4", "audio/x-m4a", "audio/m4a": return "m4a"
+        case "audio/wav", "audio/x-wav", "audio/wave": return "wav"
+        case "audio/flac", "audio/x-flac": return "flac"
+        case "audio/aac": return "aac"
+        case "audio/ogg": return "ogg"
         case "application/pdf": return "pdf"
+        case "application/msword": return "doc"
+        case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": return "docx"
+        case "application/vnd.ms-excel": return "xls"
+        case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": return "xlsx"
+        case "application/vnd.ms-powerpoint": return "ppt"
+        case "application/vnd.openxmlformats-officedocument.presentationml.presentation": return "pptx"
+        case "application/rtf", "text/rtf": return "rtf"
+        case "text/csv": return "csv"
+        case "text/markdown": return "md"
         case "application/zip": return "zip"
         case "application/x-tar": return "tar"
         case "application/gzip": return "gz"

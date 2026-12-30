@@ -36,6 +36,11 @@ public struct ClipboardHistoryStore: Sendable {
         return mediaStore.url(for: name)
     }
 
+    public func shareableMediaURL(for item: ClipboardHistoryItem) -> URL? {
+        guard let name = item.mediaFileName, mediaStore.exists(name) else { return nil }
+        return mediaStore.shareableURL(for: name, originalFilename: item.filename)
+    }
+
     public func mediaData(for item: ClipboardHistoryItem) -> Data? {
         guard let name = item.mediaFileName else { return nil }
         return mediaStore.load(name)

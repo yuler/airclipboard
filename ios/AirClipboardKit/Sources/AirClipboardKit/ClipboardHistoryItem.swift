@@ -35,7 +35,25 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     public var isArchived: Bool
 
     public var isVideo: Bool {
-        mime?.lowercased().hasPrefix("video/") == true
+        if mime?.lowercased().hasPrefix("video/") == true {
+            return true
+        }
+        if let filename {
+            let ext = (filename as NSString).pathExtension.lowercased()
+            return ["mp4", "mov", "m4v", "webm", "mkv", "avi"].contains(ext)
+        }
+        return false
+    }
+
+    public var isAudio: Bool {
+        if mime?.lowercased().hasPrefix("audio/") == true {
+            return true
+        }
+        if let filename {
+            let ext = (filename as NSString).pathExtension.lowercased()
+            return ["mp3", "m4a", "wav", "flac", "aac", "ogg", "opus", "aiff", "wma", "caf"].contains(ext)
+        }
+        return false
     }
 
     public var needsDownload: Bool {

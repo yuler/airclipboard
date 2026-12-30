@@ -159,34 +159,10 @@ struct ClipboardHistoryRow: View {
                 }
             }
         case .file:
-            if item.isVideo, let thumb = MediaEncoding.thumbnailImage(fromBase64: item.thumbnailBase64) {
-                ZStack {
-                    Image(uiImage: thumb)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 44, height: 38)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Image(systemName: "play.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.white)
-                        .padding(4)
-                        .background(.black.opacity(0.55), in: Circle())
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-                )
+            if item.isVideo {
+                VideoThumbnailBadgeView(item: item)
             } else {
-                let symbol = MediaEncoding.fileSymbolName(mime: item.mime, filename: item.filename)
-                let tint: Color = item.isVideo ? .purple : (item.isArchive ? .orange : .indigo)
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(tint.opacity(0.14))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: symbol)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(tint)
-                }
+                FileTypeBadgeView(mime: item.mime, filename: item.filename, size: .compact)
             }
         }
     }
@@ -220,7 +196,7 @@ extension ClipboardHistoryItem {
             return parts.joined(separator: " · ")
         case .file:
             var parts: [String] = [filename ?? AppLanguage.text("File")]
-            if isVideo, let duration, duration > 0 {
+            if (isVideo || isAudio), let duration, duration > 0 {
                 parts.append(MediaEncoding.formatDuration(duration))
             }
             if let bytes = byteSize, bytes > 0 {

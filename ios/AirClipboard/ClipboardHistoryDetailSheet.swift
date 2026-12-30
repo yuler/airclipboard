@@ -1,8 +1,9 @@
 import AirClipboardKit
-import AVKit
-import Photos
+import QuickLook
 import SwiftUI
 import UIKit
+
+// Inline media player cards (`InlineVideoPlayerCard`, `InlineAudioPlayerCard`) and `DocumentOpenInPresenter` live in `DocumentInteractionViews.swift`.
 
 struct ClipboardHistoryDetailSheet: View {
     let item: ClipboardHistoryItem
@@ -17,10 +18,8 @@ struct ClipboardHistoryDetailSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
-    @State private var videoPlayer: AVPlayer?
-    @State private var savingToPhotos = false
-    @State private var photosBanner: String?
-    @State private var photosBannerIsError = false
+    @State private var quickLookURL: URL?
+    @State private var openInRequest: OpenInRequest?
 
     private var downloadState: BlobDownloadState {
         model.blobDownloadState(for: item.id)
@@ -50,6 +49,12 @@ struct ClipboardHistoryDetailSheet: View {
                 } else {
                     AppLanguage.text("Video")
                 }
+            } else if item.isAudio {
+                if let duration = item.duration, duration > 0 {
+                    "\(AppLanguage.text("Audio")) · \(MediaEncoding.formatDuration(duration))"
+                } else {
+                    AppLanguage.text("Audio")
+                }
             } else {
                 AppLanguage.text("File")
             }
@@ -58,6 +63,10 @@ struct ClipboardHistoryDetailSheet: View {
 
     private var mediaURL: URL? {
         AirClipboardService.history.mediaURL(for: item)
+    }
+
+    private var shareURL: URL? {
+        AirClipboardService.history.shareableMediaURL(for: item) ?? mediaURL
     }
 
     private var mediaImage: UIImage? {
@@ -88,7 +97,7 @@ struct ClipboardHistoryDetailSheet: View {
             .navigationTitle("Clipboard Item")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let url = mediaURL {
+                if let url = shareURL {
                     ToolbarItem(placement: .topBarLeading) {
                         ShareLink(item: url) {
                             Image(systemName: "square.and.arrow.up")
@@ -101,30 +110,14 @@ struct ClipboardHistoryDetailSheet: View {
                         .fontWeight(.semibold)
                 }
             }
+            .quickLookPreview($quickLookURL)
+            .background(DocumentOpenInPresenter(request: $openInRequest))
             .onAppear {
                 model.reconcileMediaIfNeeded(for: item)
-                syncVideoPlayer()
-            }
-            .onChange(of: item.mediaFileName) { _, _ in
-                syncVideoPlayer()
-            }
-            .onDisappear {
-                videoPlayer?.pause()
             }
         }
         .presentationDetents([.fraction(0.88), .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private func syncVideoPlayer() {
-        guard item.isVideo, let url = mediaURL else {
-            videoPlayer?.pause()
-            videoPlayer = nil
-            return
-        }
-        if (videoPlayer?.currentItem?.asset as? AVURLAsset)?.url != url {
-            videoPlayer = AVPlayer(url: url)
-        }
     }
 
     private var metadataCard: some View {
@@ -188,11 +181,27 @@ struct ClipboardHistoryDetailSheet: View {
         case .image:
             VStack(spacing: 10) {
                 if let uiImage = mediaImage {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 360)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 360)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        if shareURL != nil {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(7)
+                                .background(.black.opacity(0.55), in: Circle())
+                                .padding(8)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if let url = shareURL {
+                            quickLookURL = url
+                        }
+                    }
                 } else {
                     ContentUnavailableView("Image Unavailable", systemImage: "photo")
                         .frame(height: 160)
@@ -211,7 +220,24 @@ struct ClipboardHistoryDetailSheet: View {
             if item.needsDownload {
                 lanDownloadCard
             } else if item.isVideo, let url = mediaURL {
-                downloadedVideoCard(url: url)
+                InlineVideoPlayerCard(
+                    url: url,
+                    filename: item.filename ?? AppLanguage.text("Video"),
+                    subtitle: "\(item.mime ?? "video/mp4") · \(byteSummary)",
+                    onSavedToast: { model.showLiveToast($0) }
+                )
+            } else if item.isAudio, let url = mediaURL {
+                InlineAudioPlayerCard(
+                    url: url,
+                    filename: item.filename ?? AppLanguage.text("Audio"),
+                    mime: item.mime,
+                    subtitle: "\(item.mime ?? "audio/mpeg") · \(byteSummary)",
+                    onPreviewQuickLook: {
+                        if let preview = shareURL {
+                            quickLookURL = preview
+                        }
+                    }
+                )
             } else {
                 downloadedFileCard
             }
@@ -235,16 +261,7 @@ struct ClipboardHistoryDetailSheet: View {
                     }
                 }
             } else {
-                let symbol = MediaEncoding.fileSymbolName(mime: item.mime, filename: item.filename)
-                let tint: Color = item.isVideo ? .purple : (item.isArchive ? .orange : .indigo)
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(tint.opacity(0.14))
-                        .frame(width: 72, height: 72)
-                    Image(systemName: symbol)
-                        .font(.largeTitle)
-                        .foregroundStyle(tint)
-                }
+                FileTypeBadgeView(mime: item.mime, filename: item.filename, size: .large)
             }
 
             VStack(spacing: 4) {
@@ -302,75 +319,53 @@ struct ClipboardHistoryDetailSheet: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
     }
 
-    private func downloadedVideoCard(url: URL) -> some View {
-        VStack(spacing: 12) {
-            if let videoPlayer {
-                VideoPlayer(player: videoPlayer)
-                    .frame(height: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.filename ?? AppLanguage.text("Video"))
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text("\(item.mime ?? "video/mp4") · \(byteSummary)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button {
-                    saveVideoToPhotos(url: url)
-                } label: {
-                    if savingToPhotos {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Save to Photos", systemImage: "square.and.arrow.down")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                }
-                .airGlassButton()
-                .controlSize(.small)
-                .disabled(savingToPhotos)
-            }
-
-            if let photosBanner {
-                Text(photosBanner)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(photosBannerIsError ? .red : .green)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
-    }
-
     private var downloadedFileCard: some View {
-        let symbol = MediaEncoding.fileSymbolName(mime: item.mime, filename: item.filename)
-        let tint: Color = item.isArchive ? .orange : .indigo
-        return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(tint.opacity(0.14))
-                    .frame(width: 52, height: 52)
-                Image(systemName: symbol)
-                    .font(.title2)
-                    .foregroundStyle(tint)
+        Button {
+            if let url = shareURL {
+                quickLookURL = url
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.filename ?? AppLanguage.text("File"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                Text("\(item.mime ?? "application/octet-stream") · \(byteSummary)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        } label: {
+            VStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    FileTypeBadgeView(mime: item.mime, filename: item.filename, size: .medium)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(item.filename ?? AppLanguage.text("File"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                        Text("\(item.mime ?? "application/octet-stream") · \(byteSummary)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if shareURL != nil {
+                    HStack(spacing: 6) {
+                        Image(systemName: "eye")
+                            .font(.caption.weight(.semibold))
+                        Text("Tap to preview")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
             }
-            Spacer(minLength: 0)
+            .padding(14)
+            .background(
+                Color(.secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous)
+            )
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: AirDesign.cardRadius, style: .continuous))
+        .buttonStyle(.plain)
+        .disabled(shareURL == nil)
     }
 
     private var actionDock: some View {
@@ -383,8 +378,12 @@ struct ClipboardHistoryDetailSheet: View {
                         Label("Download", systemImage: "arrow.down.circle")
                     }
                     .disabled(downloadState.isDownloading)
-                } else if item.kind == .file, let url = mediaURL {
-                    ShareLink(item: url) { Label("Save / Share", systemImage: "square.and.arrow.up") }
+                } else if item.kind == .file, let url = shareURL {
+                    Button {
+                        openInRequest = OpenInRequest(url: url)
+                    } label: {
+                        Label("Open in…", systemImage: "arrow.up.forward.app")
+                    }
                 } else {
                     Button(action: onCopy) { Label("Copy", systemImage: "doc.on.doc") }
                 }
@@ -420,34 +419,5 @@ struct ClipboardHistoryDetailSheet: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private func saveVideoToPhotos(url: URL) {
-        guard !savingToPhotos else { return }
-        savingToPhotos = true
-        photosBanner = nil
-        Task {
-            defer { savingToPhotos = false }
-            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-            guard status == .authorized || status == .limited else {
-                photosBannerIsError = true
-                photosBanner = AppLanguage.text("Photos access denied. Enable it in Settings.")
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-                return
-            }
-            do {
-                try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
-                }
-                photosBannerIsError = false
-                photosBanner = AppLanguage.text("Saved to Photos")
-                model.showLiveToast(AppLanguage.text("Saved to Photos"))
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch {
-                photosBannerIsError = true
-                photosBanner = error.localizedDescription
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-            }
-        }
     }
 }
