@@ -18,31 +18,53 @@ extension HistoryPanelController {
         }
     }
 
-    internal func handleActionsMenuKeyDown(_ event: NSEvent, selectedItem: HistoryItem) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    internal func actions(for item: HistoryItem) -> [HistoryActionItem] {
         let isPaired = model.attachment == .attached && (model.status?.paired ?? false)
         let groupName = model.status?.activeGroupName ?? String(localized: "Group")
-        let allActions = HistoryActionCatalog.actions(
-            for: selectedItem,
+        return HistoryActionCatalog.actions(
+            for: item,
             targetAppName: state.previousAppName,
             autoPasteEnabled: store.autoPasteEnabled,
             isPaired: isPaired,
             activeGroupName: groupName
         )
+    }
+
+    internal func closeActionsMenu() {
+        state.isActionsMenuOpen = false
+        state.actionsQuery = ""
+        state.selectedActionIndex = 0
+    }
+
+    internal func handleActionsMenuKeyDown(_ event: NSEvent, selectedItem: HistoryItem) -> Bool {
+        let flags = HistoryActionCatalog.normalizedModifiers(event.modifierFlags)
+        let keyCode = Int(event.keyCode)
+        let allActions = actions(for: selectedItem)
         let filteredActions = HistoryActionCatalog.filter(allActions, query: state.actionsQuery)
 
-        if flags == .command && Int(event.keyCode) == kVK_ANSI_K {
-            state.isActionsMenuOpen = false
-            state.actionsQuery = ""
-            state.selectedActionIndex = 0
+        if flags == .command && keyCode == kVK_ANSI_K {
+            closeActionsMenu()
             return true
         }
 
-        switch Int(event.keyCode) {
+        if let matched = HistoryActionCatalog.matchingAction(
+            keyCode: keyCode,
+            modifiers: flags,
+            in: allActions,
+            requireModifiers: true
+        ) {
+            if !matched.isDisabled {
+                closeActionsMenu()
+                executeAction(matched, for: selectedItem)
+            }
+            return true
+        }
+
+        guard flags.isEmpty else { return false }
+
+        switch keyCode {
         case kVK_Escape:
-            state.isActionsMenuOpen = false
-            state.actionsQuery = ""
-            state.selectedActionIndex = 0
+            closeActionsMenu()
             return true
         case kVK_DownArrow:
             guard !filteredActions.isEmpty else { return true }
@@ -55,10 +77,10 @@ extension HistoryPanelController {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard filteredActions.indices.contains(state.selectedActionIndex) else { return true }
             let chosen = filteredActions[state.selectedActionIndex]
-            state.isActionsMenuOpen = false
-            state.actionsQuery = ""
-            state.selectedActionIndex = 0
-            executeAction(chosen, for: selectedItem)
+            if !chosen.isDisabled {
+                closeActionsMenu()
+                executeAction(chosen, for: selectedItem)
+            }
             return true
         default:
             return false
@@ -71,49 +93,31 @@ extension HistoryPanelController {
     }
 
     internal func handleKeyDown(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let flags = HistoryActionCatalog.normalizedModifiers(event.modifierFlags)
+        let keyCode = Int(event.keyCode)
         let filtered = store.filteredItems(matching: state.query, filter: state.filter)
+        let selectedItem = filtered.indices.contains(state.selectedIndex) ? filtered[state.selectedIndex] : nil
 
         if state.isActionsMenuOpen {
-            guard filtered.indices.contains(state.selectedIndex) else {
-                state.isActionsMenuOpen = false
+            guard let selectedItem else {
+                closeActionsMenu()
                 return true
             }
-            return handleActionsMenuKeyDown(event, selectedItem: filtered[state.selectedIndex])
+            return handleActionsMenuKeyDown(event, selectedItem: selectedItem)
         }
 
         if flags == .command {
-            switch Int(event.keyCode) {
+            switch keyCode {
             case kVK_ANSI_K:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
+                guard selectedItem != nil else { return true }
                 state.actionsQuery = ""
                 state.selectedActionIndex = 0
                 state.isActionsMenuOpen = true
                 return true
-            case kVK_Return, kVK_ANSI_KeypadEnter:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                select(filtered[state.selectedIndex], paste: false)
-                return true
-            case kVK_ANSI_B:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                broadcast(filtered[state.selectedIndex])
-                return true
             case kVK_ANSI_C:
                 if hasSelectedPreviewText() { return false }
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                select(filtered[state.selectedIndex], paste: false)
-                return true
-            case kVK_ANSI_O:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isImage || item.isFile else { return false }
-                preview(item)
-                return true
-            case kVK_ANSI_S:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isImage || item.isFile else { return false }
-                save(item, saveAs: false)
+                guard let selectedItem else { return true }
+                select(selectedItem, paste: false)
                 return true
             case kVK_ANSI_1:
                 state.filter = .all
@@ -123,10 +127,6 @@ extension HistoryPanelController {
                 return true
             case kVK_ANSI_3:
                 state.filter = .group
-                return true
-            case kVK_Delete, kVK_ForwardDelete:
-                guard filtered.indices.contains(state.selectedIndex) else { return true }
-                deleteItem(filtered[state.selectedIndex])
                 return true
             case kVK_ANSI_Comma:
                 if let onOpenSettings {
@@ -140,32 +140,19 @@ extension HistoryPanelController {
             }
         }
 
-        if flags == .option, Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter {
-            guard filtered.indices.contains(state.selectedIndex) else { return true }
-            select(filtered[state.selectedIndex], paste: true, keepOpen: true)
+        if let selectedItem,
+           let matched = HistoryActionCatalog.matchingAction(
+               keyCode: keyCode,
+               modifiers: flags,
+               in: actions(for: selectedItem)
+           ) {
+            executeAction(matched, for: selectedItem)
             return true
         }
 
-        if flags == [.command, .shift] {
-            switch Int(event.keyCode) {
-            case kVK_ANSI_S:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isImage || item.isFile else { return false }
-                save(item, saveAs: true)
-                return true
-            case kVK_ANSI_R:
-                guard filtered.indices.contains(state.selectedIndex) else { return false }
-                let item = filtered[state.selectedIndex]
-                guard item.isFile else { return false }
-                revealInFinder(item)
-                return true
-            default:
-                break
-            }
-        }
+        guard flags.isEmpty else { return false }
 
-        switch Int(event.keyCode) {
+        switch keyCode {
         case kVK_Escape:
             close()
             return true
@@ -178,13 +165,6 @@ extension HistoryPanelController {
             state.selectedIndex = max(state.selectedIndex - 1, 0)
             return true
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            guard filtered.indices.contains(state.selectedIndex) else { return true }
-            let item = filtered[state.selectedIndex]
-            if item.needsLANDownload {
-                downloadLAN(item)
-            } else {
-                select(item, paste: true)
-            }
             return true
         default:
             return false
