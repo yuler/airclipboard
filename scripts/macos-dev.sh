@@ -61,6 +61,18 @@ macos_apply_dev_icon "$APP_PATH" "$ROOT_DIR" "$WORK"
 SIGNED=0
 macos_sign_app "$APP_PATH"
 
+# Stop any running airclipboard daemon (including production/CLI daemons) so the Dev build
+# launches and attaches to its own freshly bundled daemon.
+launchctl bootout "gui/$(id -u)/dev.yuler.airclipboard.daemon" >/dev/null 2>&1 || true
+if pgrep -f "airclipboard daemon" >/dev/null 2>&1; then
+  ui_step "Stopping running airclipboard daemon so Dev uses bundled binary..."
+  pkill -TERM -f "airclipboard daemon" >/dev/null 2>&1 || true
+  for _ in {1..20}; do
+    pgrep -f "airclipboard daemon" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+fi
+
 ui_step "Launching $APP_PATH"
 open "$APP_PATH"
 ui_ok "AirClipboard Dev is running from $APP_PATH."

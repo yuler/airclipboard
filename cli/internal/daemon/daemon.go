@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	APIVersion   = 2
+	APIVersion   = 3
 	maxBodyBytes = crypto.MaxEnvelopeBytes
 )
 

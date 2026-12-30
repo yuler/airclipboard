@@ -74,7 +74,7 @@ final class DaemonFallbackTests: XCTestCase {
     @MainActor
     func testAttachFallsBackToDirectLaunchWhenLaunchAgentTimesOut() async throws {
         var daemonStarted = false
-        let statusJSON = #"{"api_version":2,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"direct","device_name":"Mac"}"#
+        let statusJSON = #"{"api_version":3,"daemon_version":"1.0","paired":true,"connected":true,"paused":false,"route":"direct","device_name":"Mac"}"#
         let server = try FakeSocketServer { req, fd in
             if !daemonStarted {
                 FakeSocketServer.reply(fd, status: 503)
@@ -112,7 +112,7 @@ final class DaemonFallbackTests: XCTestCase {
     @MainActor
     func testAttachFallsBackImmediatelyWhenLaunchAgentRequiresApproval() async throws {
         var daemonStarted = false
-        let statusJSON = #"{"api_version":2,"daemon_version":"1.0","paired":false,"connected":false,"paused":false,"route":"","device_name":"Mac"}"#
+        let statusJSON = #"{"api_version":3,"daemon_version":"1.0","paired":false,"connected":false,"paused":false,"route":"","device_name":"Mac"}"#
         let server = try FakeSocketServer { req, fd in
             if !daemonStarted {
                 FakeSocketServer.reply(fd, status: 503)

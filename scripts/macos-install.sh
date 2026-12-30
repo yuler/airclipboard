@@ -89,11 +89,16 @@ rm -rf "$INSTALL_DEST"
 ditto "$APP" "$INSTALL_DEST"
 xattr -dr com.apple.quarantine "$INSTALL_DEST" 2>/dev/null || true
 
-# Restart any previously running bundled daemon from the Dev bundle.
-if pgrep -f "$INSTALL_DEST/Contents/Helpers/airclipboard" >/dev/null 2>&1; then
-  ui_step "Restarting bundled Dev daemon..."
-  pkill -f "$INSTALL_DEST/Contents/Helpers/airclipboard" >/dev/null 2>&1 || true
-  sleep 0.2
+# Stop any running airclipboard daemon (including one launched by production AirClipboard.app
+# or the standalone CLI) so the freshly installed Dev bundle launches its own bundled daemon.
+launchctl bootout "gui/$(id -u)/dev.yuler.airclipboard.daemon" >/dev/null 2>&1 || true
+if pgrep -f "airclipboard daemon" >/dev/null 2>&1; then
+  ui_step "Stopping running airclipboard daemon so Dev uses bundled binary..."
+  pkill -TERM -f "airclipboard daemon" >/dev/null 2>&1 || true
+  for _ in {1..20}; do
+    pgrep -f "airclipboard daemon" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
 fi
 
 ui_step "Launching $INSTALL_DEST..."

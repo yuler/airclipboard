@@ -120,6 +120,51 @@ final class HistoryRaycastUXTests: XCTestCase {
         XCTAssertFalse(plain.isURL)
     }
 
+    @MainActor
+    func testBroadcastSelectedItemUsesCurrentSelectionAndIgnoresEmptyFilter() async {
+        let suite = "HistoryRaycastUXTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ac-history-\(UUID().uuidString).json")
+        let store = ClipboardHistoryStore(storageURL: tempURL, userDefaults: defaults, startMonitoring: false)
+        store.memoryOnly = true
+        store.record(text: "first", source: "Mac", isLocal: true)
+        store.record(text: "second", source: "Mac", isLocal: true)
+        let model = AppModel(client: DaemonClient(socketPath: "/tmp/ac-unused.sock"))
+
+        var broadcasted: [String] = []
+        let controller = HistoryPanelController(
+            store: store,
+            model: model,
+            onBroadcast: { item in
+                broadcasted.append(item.text)
+                return .success("Broadcast")
+            }
+        )
+
+        // Select the second item ("first", since store prepends newest) while Actions Menu is open.
+        controller.state.selectedIndex = 1
+        controller.state.isActionsMenuOpen = true
+        controller.state.actionsQuery = "bro"
+        controller.broadcastSelectedItem()
+        await Task.yield()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertFalse(controller.state.isActionsMenuOpen)
+        XCTAssertEqual(controller.state.actionsQuery, "")
+        XCTAssertEqual(broadcasted, ["first"])
+
+        // When search yields no items, broadcastSelectedItem is a no-op.
+        controller.state.query = "no-match-xyz"
+        controller.state.selectedIndex = 0
+        controller.broadcastSelectedItem()
+        await Task.yield()
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertEqual(broadcasted, ["first"])
+    }
+
     func testPasteboardFileURLExtraction() throws {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("airclipboard-pb-\(UUID().uuidString).mp4")
