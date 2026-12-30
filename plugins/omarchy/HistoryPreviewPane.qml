@@ -331,7 +331,7 @@ Item {
     // Compact single-row icon+KBD action bar (content actions left, management + help right)
     RowLayout {
       Layout.fillWidth: true
-      spacing: Style.space(6)
+      spacing: Style.space(4)
 
       IconButton {
         iconName: "clipboard"
@@ -347,7 +347,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.pasteRequested()
@@ -366,7 +366,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.copyRequested()
@@ -386,7 +386,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.canPush ? 1.0 : 0.35
         onClicked: if (root.canPush) root.pushRequested()
@@ -405,7 +405,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.openRequested()
@@ -425,7 +425,7 @@ Item {
         accent: root.accent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.canGuest ? 1.0 : 0.35
         onClicked: if (root.canGuest) root.guestRequested()
@@ -447,7 +447,7 @@ Item {
         accent: root.warningColor
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.pinRequested()
@@ -466,7 +466,7 @@ Item {
         accent: root.urgent
         fontFamily: root.fontFamily
         fontSize: Style.font.caption
-        horizontalPadding: Style.space(6)
+        horizontalPadding: Style.space(3)
         verticalPadding: Style.space(5)
         opacity: root.currentItem ? 1.0 : 0.4
         onClicked: root.deleteRequested()
