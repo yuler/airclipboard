@@ -118,14 +118,15 @@ struct BatchHistoryRow: View {
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(.white)
                         }
+                } else if idx < previewItems.count {
+                    FileTypeBadgeView(
+                        mime: previewItems[idx].mime,
+                        filename: previewItems[idx].filename,
+                        size: .mini
+                    )
                 } else {
                     Color(.tertiarySystemFill)
                         .frame(width: 21, height: 21)
-                        .overlay {
-                            Image(systemName: "doc")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.secondary)
-                        }
                 }
             }
         }
@@ -172,9 +173,7 @@ struct BatchHistoryDetailSheet: View {
                         onSelectItem(item.id)
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: item.kind == .image ? "photo" : (item.isVideo ? "video" : "doc"))
-                                .foregroundStyle(.tint)
-                                .frame(width: 28)
+                            batchItemBadge(for: item)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.filename ?? "Item")
                                     .font(.subheadline.weight(.medium))
@@ -219,6 +218,31 @@ struct BatchHistoryDetailSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func batchItemBadge(for item: ClipboardHistoryItem) -> some View {
+        switch item.kind {
+        case .image:
+            if let data = AirClipboardService.history.mediaData(for: item),
+               let uiImage = UIImage(data: data) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            } else {
+                FileTypeBadgeView(mime: item.mime ?? "image/png", filename: item.filename, size: .compact)
+            }
+        case .file:
+            if item.isVideo {
+                VideoThumbnailBadgeView(item: item, width: 40, height: 40)
+            } else {
+                FileTypeBadgeView(mime: item.mime, filename: item.filename, size: .compact)
+            }
+        case .text:
+            FileTypeBadgeView(mime: "text/plain", filename: item.filename, size: .compact)
         }
     }
 }

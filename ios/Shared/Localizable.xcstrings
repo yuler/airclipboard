@@ -351,6 +351,16 @@
         }
       }
     },
+    "Audio": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频"
+          }
+        }
+      }
+    },
     "Auto-copy Incoming": {
       "localizations": {
         "zh-Hans": {
@@ -651,6 +661,16 @@
         }
       }
     },
+    "Content exceeds the broadcast size limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容超过发送大小限制。"
+          }
+        }
+      }
+    },
     "Control Center": {
       "localizations": {
         "zh-Hans": {
@@ -727,6 +747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷贝"
+          }
+        }
+      }
+    },
+    "Copy Image": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制图片"
           }
         }
       }
@@ -981,6 +1011,36 @@
         }
       }
     },
+    "Download": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载"
+          }
+        }
+      }
+    },
+    "Download over LAN": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "局域网下载"
+          }
+        }
+      }
+    },
+    "Downloaded": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已下载"
+          }
+        }
+      }
+    },
     "E2EE Encrypted": {
       "localizations": {
         "zh-Hans": {
@@ -1057,6 +1117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件不可用"
+          }
+        }
+      }
+    },
+    "File exceeds the 1 GiB LAN broadcast limit.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件超过 1 GiB 局域网传输限制。"
           }
         }
       }
@@ -1241,6 +1311,16 @@
         }
       }
     },
+    "LAN only": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅局域网"
+          }
+        }
+      }
+    },
     "Language": {
       "localizations": {
         "zh-Hans": {
@@ -1317,6 +1397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在加载更多 · %1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "Media": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体"
           }
         }
       }
@@ -1621,6 +1711,16 @@
         }
       }
     },
+    "Open in…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用其他 App 打开"
+          }
+        }
+      }
+    },
     "Other devices show this name next to what you push.": {
       "localizations": {
         "zh-Hans": {
@@ -1721,6 +1821,16 @@
         }
       }
     },
+    "Pause": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂停"
+          }
+        }
+      }
+    },
     "Permission Status": {
       "localizations": {
         "zh-Hans": {
@@ -1737,6 +1847,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "照片"
+          }
+        }
+      }
+    },
+    "Photos access denied. Enable it in Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无相册写入权限，请在系统设置中开启。"
+          }
+        }
+      }
+    },
+    "Play": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放"
+          }
+        }
+      }
+    },
+    "Preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览"
           }
         }
       }
@@ -2131,6 +2271,16 @@
         }
       }
     },
+    "Requires same LAN as sender.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需与发送设备处于同一局域网"
+          }
+        }
+      }
+    },
     "Return and test again": {
       "localizations": {
         "zh-Hans": {
@@ -2171,6 +2321,16 @@
         }
       }
     },
+    "Save / Share": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存 / 分享"
+          }
+        }
+      }
+    },
     "Save a shortcut in Shortcuts, then assign it to Back Tap or the Action Button.": {
       "localizations": {
         "zh-Hans": {
@@ -2187,6 +2347,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "命名为「发到电脑」，保存后复制一段文字并运行。在电脑上粘贴核对。"
+          }
+        }
+      }
+    },
+    "Save to Photos": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存到相册"
+          }
+        }
+      }
+    },
+    "Saved to Photos": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存到相册"
           }
         }
       }
@@ -2661,6 +2841,16 @@
         }
       }
     },
+    "Tap to preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点击预览"
+          }
+        }
+      }
+    },
     "Target": {
       "localizations": {
         "zh-Hans": {
@@ -2797,6 +2987,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "这个 Pairing URI 需要更新版本的 AirClipboard。"
+          }
+        }
+      }
+    },
+    "This audio format can't be played inline. Tap Open in… to play in another app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此音频格式暂不支持直接播放，请点击「用其他 App 打开」。"
           }
         }
       }
@@ -3001,6 +3201,16 @@
         }
       }
     },
+    "Uploading over LAN…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在通过局域网上传…"
+          }
+        }
+      }
+    },
     "Verified by silent paste test": {
       "localizations": {
         "zh-Hans": {
@@ -3017,6 +3227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "验证"
+          }
+        }
+      }
+    },
+    "Video": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频"
           }
         }
       }
@@ -3117,156 +3337,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "刚刚"
-          }
-        }
-      }
-    },
-    "Content exceeds the broadcast size limit.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "内容超过发送大小限制。"
-          }
-        }
-      }
-    },
-    "Copy Image": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制图片"
-          }
-        }
-      }
-    },
-    "Download": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载"
-          }
-        }
-      }
-    },
-    "Download over LAN": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "局域网下载"
-          }
-        }
-      }
-    },
-    "Downloaded": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已下载"
-          }
-        }
-      }
-    },
-    "File exceeds the 1 GiB LAN broadcast limit.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文件超过 1 GiB 局域网传输限制。"
-          }
-        }
-      }
-    },
-    "LAN only": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仅局域网"
-          }
-        }
-      }
-    },
-    "Media": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "媒体"
-          }
-        }
-      }
-    },
-    "Photos access denied. Enable it in Settings.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无相册写入权限，请在系统设置中开启。"
-          }
-        }
-      }
-    },
-    "Requires same LAN as sender.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需与发送设备处于同一局域网"
-          }
-        }
-      }
-    },
-    "Save / Share": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存 / 分享"
-          }
-        }
-      }
-    },
-    "Save to Photos": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存到相册"
-          }
-        }
-      }
-    },
-    "Saved to Photos": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保存到相册"
-          }
-        }
-      }
-    },
-    "Uploading over LAN…": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在通过局域网上传…"
-          }
-        }
-      }
-    },
-    "Video": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "视频"
           }
         }
       }
