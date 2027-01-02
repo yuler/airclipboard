@@ -154,8 +154,10 @@ final class AppModel {
         next.remove(id: id)
         do {
             try store.saveRegistry(next)
+            historyStore.clear(groupID: id)
             registry = next
             if wasActive {
+                history = []
                 cache.clear()
                 probes = []
                 highlightedItemID = nil

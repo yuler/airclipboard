@@ -176,8 +176,11 @@ struct PairConfirmView: View {
                         .textInputAutocapitalization(.words)
                     LabeledContent("Relay", value: uri.relayURL.absoluteString)
                     LabeledContent("Direct Endpoints", value: "\(uri.directEndpoints.count)")
-                    if let firstDirect = uri.directEndpoints.first {
-                        LabeledContent("LAN", value: firstDirect.absoluteString)
+                    ForEach(Array(uri.directEndpoints.enumerated()), id: \.offset) { idx, endpoint in
+                        LabeledContent(
+                            uri.directEndpoints.count == 1 ? "Direct" : "Direct \(idx + 1)",
+                            value: endpoint.absoluteString
+                        )
                     }
                     if uri.relayToken != nil {
                         LabeledContent("Relay Token", value: AppLanguage.text("Included"))

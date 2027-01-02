@@ -33,15 +33,34 @@ public struct ClipboardMediaStore: Sendable {
             .appending(path: fallbackName, directoryHint: .isDirectory)
     }
 
+    private static func excludeFromBackupAndProtect(_ url: URL) {
+        var mutable = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutable.setResourceValues(values)
+        #if os(iOS)
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path
+        )
+        #endif
+    }
+
     /// Saves `data` to disk and returns the relative filename (never an absolute path).
     public func save(_ data: Data, mime: String?, filename: String?, id: UUID = UUID()) -> String? {
         let dir = mediaDirectory
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Self.excludeFromBackupAndProtect(dir)
             let ext = Self.fileExtension(mime: mime, filename: filename)
             let name = "\(id.uuidString.lowercased()).\(ext)"
             let dest = dir.appending(path: name)
+            #if os(iOS)
+            try data.write(to: dest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
             try data.write(to: dest, options: .atomic)
+            #endif
+            Self.excludeFromBackupAndProtect(dest)
             evictIfNeeded(excluding: name)
             return name
         } catch {
@@ -56,6 +75,7 @@ public struct ClipboardMediaStore: Sendable {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            Self.excludeFromBackupAndProtect(dir)
             let ext = Self.fileExtension(mime: mime, filename: filename ?? sourceURL.lastPathComponent)
             let name = "\(id.uuidString.lowercased()).\(ext)"
             let dest = dir.appending(path: name)
@@ -64,6 +84,7 @@ public struct ClipboardMediaStore: Sendable {
             }
             try fm.copyItem(at: sourceURL, to: dest)
             try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
+            Self.excludeFromBackupAndProtect(dest)
             evictIfNeeded(excluding: name)
             return name
         } catch {
@@ -166,9 +187,19 @@ public struct ClipboardMediaStore: Sendable {
         return try? Data(contentsOf: fileURL)
     }
 
+    private func deleteShareFolder(for mediaFileName: String) {
+        let stem = (mediaFileName as NSString).deletingPathExtension
+        guard !stem.isEmpty, !stem.contains("/"), !stem.contains("..") else { return }
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "AirClipboardShare", directoryHint: .isDirectory)
+            .appending(path: stem, directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     public func delete(_ mediaFileName: String) {
         guard let fileURL = url(for: mediaFileName) else { return }
         try? FileManager.default.removeItem(at: fileURL)
+        deleteShareFolder(for: mediaFileName)
     }
 
     public func deleteAll(mediaFileNames: [String]) {
@@ -215,6 +246,7 @@ public struct ClipboardMediaStore: Sendable {
             guard totalBytes > maxTotalBytes else { break }
             if let protectedFileName, file.name == protectedFileName { continue }
             if (try? fm.removeItem(at: file.url)) != nil {
+                deleteShareFolder(for: file.name)
                 totalBytes -= file.size
             }
         }

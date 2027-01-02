@@ -146,6 +146,7 @@ public struct LiveSubscriber: Sendable {
     /// Decodes and decrypts a JSON `WireEnvelope` data frame.
     public static func decodeMessage(_ data: Data, keys: ChannelKeys) -> (WireEnvelope, ClipboardPayload)? {
         guard let env = try? JSONDecoder().decode(WireEnvelope.self, from: data),
+              EndpointValidation.isValidMessageID(env.id),
               let payload = try? env.open(keys: keys)
         else { return nil }
         return (env, payload)
@@ -161,7 +162,7 @@ public struct LiveSubscriber: Sendable {
                 let cfg = URLSessionConfiguration.ephemeral
                 cfg.waitsForConnectivity = false
                 cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-                let session = URLSession(configuration: cfg)
+                let session = URLSession(configuration: cfg, delegate: NoRedirectSessionDelegate.shared, delegateQueue: nil)
                 defer {
                     session.invalidateAndCancel()
                     continuation.finish()
@@ -212,7 +213,11 @@ public struct LiveSubscriber: Sendable {
 
                         receiveLoop: while !Task.isCancelled {
                             do {
-                                let message = try await task.receive()
+                                let message = try await withTaskCancellationHandler {
+                                    try await task.receive()
+                                } onCancel: {
+                                    task.cancel(with: .goingAway, reason: nil)
+                                }
                                 switch message {
                                 case .string(let text):
                                     if let decoded = Self.decodeMessage(text, keys: keys) {
@@ -255,25 +260,29 @@ public struct LiveSubscriber: Sendable {
         _ task: URLSessionWebSocketTask,
         timeout: Duration
     ) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask {
-                try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                    task.sendPing { error in
-                        if let error {
-                            cont.resume(throwing: error)
-                        } else {
-                            cont.resume()
+        try await withTaskCancellationHandler {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                        task.sendPing { error in
+                            if let error {
+                                cont.resume(throwing: error)
+                            } else {
+                                cont.resume()
+                            }
                         }
                     }
                 }
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    task.cancel(with: .goingAway, reason: nil)
+                    throw ClipError.timeout
+                }
+                defer { group.cancelAll() }
+                _ = try await group.next()
             }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                task.cancel(with: .goingAway, reason: nil)
-                throw ClipError.timeout
-            }
-            defer { group.cancelAll() }
-            _ = try await group.next()
+        } onCancel: {
+            task.cancel(with: .goingAway, reason: nil)
         }
     }
 }
