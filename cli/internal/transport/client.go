@@ -17,10 +17,17 @@ import (
 )
 
 const (
-	DirectTimeout      = 150 * time.Millisecond
-	DirectMediaTimeout = 3 * time.Second
-	RelayTimeout       = 15 * time.Second
+	DirectTimeout           = 150 * time.Millisecond
+	DirectMediaTimeout      = 3 * time.Second
+	RelayTimeout            = 15 * time.Second
+	maxEnvelopeResponseSize = crypto.MaxEnvelopeBytes + 64*1024
+	maxHistoryResponseSize  = 40 * 1024 * 1024
+	maxGuestResponseSize    = 64 * 1024
 )
+
+func noRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
 
 type Client struct {
 	RelayURL        string
@@ -35,8 +42,8 @@ func NewClient(relayURL, relayToken string, directEndpoints []string) *Client {
 		RelayURL:        strings.TrimRight(relayURL, "/"),
 		RelayToken:      relayToken,
 		DirectEndpoints: directEndpoints,
-		DirectClient:    &http.Client{Timeout: DirectTimeout},
-		RelayClient:     &http.Client{Timeout: RelayTimeout},
+		DirectClient:    &http.Client{Timeout: DirectTimeout, CheckRedirect: noRedirect},
+		RelayClient:     &http.Client{Timeout: RelayTimeout, CheckRedirect: noRedirect},
 	}
 }
 
@@ -86,7 +93,11 @@ func (c *Client) Push(ctx context.Context, channelID string, env crypto.WireEnve
 			req.Header.Set("Content-Type", "application/json")
 			client := c.DirectClient
 			if directTO > DirectTimeout {
-				client = &http.Client{Timeout: directTO}
+				client = &http.Client{
+					Timeout:       directTO,
+					Transport:     c.DirectClient.Transport,
+					CheckRedirect: noRedirect,
+				}
 			}
 			resp, err := client.Do(req)
 			if err != nil {
@@ -183,20 +194,22 @@ func (c *Client) Pull(ctx context.Context, channelID string, burn bool) (*crypto
 			continue
 		}
 		resp, err := c.DirectClient.Do(req)
-		cancel()
 		if err != nil {
+			cancel()
 			continue
 		}
 		if resp.StatusCode == http.StatusOK {
 			var env crypto.WireEnvelope
-			err := json.NewDecoder(resp.Body).Decode(&env)
+			err := json.NewDecoder(io.LimitReader(resp.Body, maxEnvelopeResponseSize)).Decode(&env)
 			resp.Body.Close()
+			cancel()
 			if err == nil && env.V == crypto.ProtocolVersion {
 				return &env, "direct", nil
 			}
 			continue
 		}
 		resp.Body.Close()
+		cancel()
 	}
 
 	// Level 3: fallback to Relay.
@@ -229,7 +242,7 @@ func (c *Client) Pull(ctx context.Context, channelID string, burn bool) (*crypto
 		return nil, "", fmt.Errorf("relay returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var env crypto.WireEnvelope
-	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxEnvelopeResponseSize)).Decode(&env); err != nil {
 		return nil, "", err
 	}
 	return &env, "relay", nil
@@ -253,20 +266,22 @@ func (c *Client) FetchHistory(ctx context.Context, channelID string) ([]crypto.W
 			continue
 		}
 		resp, err := c.DirectClient.Do(req)
-		cancel()
 		if err != nil {
+			cancel()
 			continue
 		}
 		if resp.StatusCode == http.StatusOK {
 			var hr historyResponse
-			err := json.NewDecoder(resp.Body).Decode(&hr)
+			err := json.NewDecoder(io.LimitReader(resp.Body, maxHistoryResponseSize)).Decode(&hr)
 			resp.Body.Close()
+			cancel()
 			if err == nil {
 				return hr.Items, "direct", nil
 			}
 			continue
 		}
 		resp.Body.Close()
+		cancel()
 	}
 
 	if c.RelayURL == "" {
@@ -295,7 +310,7 @@ func (c *Client) FetchHistory(ctx context.Context, channelID string) ([]crypto.W
 		return nil, "", fmt.Errorf("relay returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var hr historyResponse
-	if err := json.NewDecoder(resp.Body).Decode(&hr); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxHistoryResponseSize)).Decode(&hr); err != nil {
 		return nil, "", err
 	}
 	return hr.Items, "relay", nil
@@ -397,7 +412,7 @@ func (c *Client) RegisterGuest(ctx context.Context, reqBody GuestCreateRequest) 
 		return nil, fmt.Errorf("relay guest register returned %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var out GuestCreateResponse
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxGuestResponseSize)).Decode(&out); err != nil {
 		return nil, err
 	}
 	return &out, nil

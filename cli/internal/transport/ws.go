@@ -76,7 +76,10 @@ func subscribeLoop(
 		if ctx.Err() != nil {
 			return
 		}
-		wsURL, err := BuildWSURL(relayURL, channelID, relayToken)
+		// Never put relayToken in the query string when connecting from Go;
+		// send it exclusively via Authorization: Bearer header so reverse proxies
+		// and access logs do not record it.
+		wsURL, err := BuildWSURL(relayURL, channelID, "")
 		if err != nil {
 			return
 		}
@@ -105,19 +108,43 @@ func subscribeLoop(
 			continue
 		}
 
-		backoff = time.Second
+		connectedAt := time.Now()
+		const (
+			wsReadWait   = 75 * time.Second
+			wsPingPeriod = 30 * time.Second
+		)
 		conn.SetReadLimit(crypto.MaxEnvelopeBytes)
+		_ = conn.SetReadDeadline(time.Now().Add(wsReadWait))
+		conn.SetPongHandler(func(string) error {
+			_ = conn.SetReadDeadline(time.Now().Add(wsReadWait))
+			return nil
+		})
+		conn.SetPingHandler(func(appData string) error {
+			_ = conn.SetReadDeadline(time.Now().Add(wsReadWait))
+			return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
+		})
 		if onConnected != nil {
 			onConnected(true)
 		}
 
-		// Close connection when context is cancelled so ReadMessage unblocks immediately.
+		// Close connection when context is cancelled and send periodic pings.
 		done := make(chan struct{})
 		go func() {
-			select {
-			case <-ctx.Done():
-				_ = conn.Close()
-			case <-done:
+			ticker := time.NewTicker(wsPingPeriod)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					_ = conn.Close()
+					return
+				case <-done:
+					return
+				case <-ticker.C:
+					if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+						_ = conn.Close()
+						return
+					}
+				}
 			}
 		}()
 
@@ -126,6 +153,7 @@ func subscribeLoop(
 			if err != nil {
 				break
 			}
+			_ = conn.SetReadDeadline(time.Now().Add(wsReadWait))
 			var env crypto.WireEnvelope
 			if err := json.Unmarshal(data, &env); err == nil && env.V == crypto.ProtocolVersion {
 				if onEnvelope != nil {
@@ -138,6 +166,12 @@ func subscribeLoop(
 		_ = conn.Close()
 		if onConnected != nil {
 			onConnected(false)
+		}
+
+		if time.Since(connectedAt) >= 5*time.Second {
+			backoff = time.Second
+		} else {
+			backoff = min(backoff*2, maxBackoff)
 		}
 
 		select {

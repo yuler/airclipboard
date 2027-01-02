@@ -153,6 +153,25 @@ func (d *Daemon) handleDirectBlobPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enforce bounded concurrency for large blob uploads.
+	select {
+	case d.blobUploadSem <- struct{}{}:
+		defer func() { <-d.blobUploadSem }()
+	default:
+		http.Error(w, "too many concurrent blob uploads", http.StatusTooManyRequests)
+		return
+	}
+
+	// Reject duplicate blob_id uploads so a replayed ciphertext cannot overwrite
+	// or accumulate orphaned files with tampered X-Airclipboard-Filename headers.
+	d.mu.Lock()
+	_, alreadyExists := d.blobs[blobID]
+	d.mu.Unlock()
+	if alreadyExists {
+		http.Error(w, "blob already exists", http.StatusConflict)
+		return
+	}
+
 	inboxDir := d.InboxDir()
 	destPath, err := blobInboxDestPath(inboxDir, blobID, r.Header.Get("X-Airclipboard-Filename"))
 	if err != nil {
@@ -160,21 +179,17 @@ func (d *Daemon) handleDirectBlobPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmpFile, err := os.CreateTemp(inboxDir, ".blob-*")
-	if err != nil {
-		http.Error(w, "failed to create temp file", http.StatusInternalServerError)
-		return
-	}
-	tmpPath := tmpFile.Name()
+	// Defer creating the temp file until ACBL header + chunk 0 are authenticated.
+	tmpWriter := &lazyTempFile{dir: inboxDir, pattern: ".blob-*"}
 	cleanupTmp := true
 	defer func() {
 		if cleanupTmp {
-			_ = os.Remove(tmpPath)
+			tmpWriter.Remove()
 		}
 	}()
 
-	n, decErr := crypto.DecryptBlobStream(encKey, chID, blobID, r.Body, tmpFile)
-	closeErr := tmpFile.Close()
+	n, decErr := crypto.DecryptBlobStream(encKey, chID, blobID, r.Body, tmpWriter)
+	closeErr := tmpWriter.Close()
 	if decErr != nil {
 		http.Error(w, decErr.Error(), http.StatusBadRequest)
 		return
@@ -183,22 +198,34 @@ func (d *Daemon) handleDirectBlobPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to flush blob file", http.StatusInternalServerError)
 		return
 	}
+	tmpPath := tmpWriter.path
+	if tmpPath == "" {
+		http.Error(w, "empty blob payload", http.StatusBadRequest)
+		return
+	}
 	if err := os.Chmod(tmpPath, 0o600); err != nil {
 		http.Error(w, "failed to chmod blob file", http.StatusInternalServerError)
 		return
 	}
-	if err := os.Rename(tmpPath, destPath); err != nil {
-		http.Error(w, "failed to save blob file", http.StatusInternalServerError)
-		return
-	}
-	cleanupTmp = false
 
-	updatedRecent := false
+	// Re-check under lock before committing to disk to close concurrent races.
 	d.mu.Lock()
 	if d.blobs == nil {
 		d.blobs = make(map[string]string)
 	}
+	if _, dup := d.blobs[blobID]; dup {
+		d.mu.Unlock()
+		http.Error(w, "blob already exists", http.StatusConflict)
+		return
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		d.mu.Unlock()
+		http.Error(w, "failed to save blob file", http.StatusInternalServerError)
+		return
+	}
+	cleanupTmp = false
 	d.blobs[blobID] = destPath
+	updatedRecent := false
 	for i := range d.recent {
 		if d.recent[i].BlobID == blobID && d.recent[i].SavedPath == "" {
 			d.recent[i].SavedPath = destPath
@@ -246,8 +273,8 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 	if !found {
 		return "", 0, ErrRecentNotFound
 	}
-	if target.BlobID == "" {
-		return "", 0, fmt.Errorf("%w: recent item is not a LAN blob", ErrInvalidConfig)
+	if target.BlobID == "" || !crypto.ValidBlobID(target.BlobID) {
+		return "", 0, fmt.Errorf("%w: invalid LAN blob_id", ErrInvalidConfig)
 	}
 
 	// Already on disk?
@@ -271,31 +298,56 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 		}
 	}
 
-	// Build deduplicated candidate direct endpoint list.
-	seen := make(map[string]struct{}, len(target.DirectURLs)+len(cfg.DirectEndpoints))
-	endpoints := make([]string, 0, len(target.DirectURLs)+len(cfg.DirectEndpoints))
-	for _, ep := range append(append([]string(nil), target.DirectURLs...), cfg.DirectEndpoints...) {
-		trimmed := strings.TrimRight(strings.TrimSpace(ep), "/")
-		if trimmed == "" {
+	// Build deduplicated candidate direct endpoint list. Prefer locally configured
+	// DirectEndpoints ahead of peer-supplied direct_urls; strictly validate peer URLs
+	// to prevent SSRF and channel_id leakage.
+	type candidateEndpoint struct {
+		url      string
+		fromPeer bool
+	}
+	seen := make(map[string]struct{}, len(cfg.DirectEndpoints)+len(target.DirectURLs))
+	endpoints := make([]candidateEndpoint, 0, len(cfg.DirectEndpoints)+len(target.DirectURLs))
+	for _, ep := range cfg.DirectEndpoints {
+		valid, err := validateConfiguredDirectURL(ep)
+		if err != nil {
 			continue
 		}
-		if _, dup := seen[trimmed]; dup {
+		if _, dup := seen[valid]; dup {
 			continue
 		}
-		seen[trimmed] = struct{}{}
-		endpoints = append(endpoints, trimmed)
+		seen[valid] = struct{}{}
+		endpoints = append(endpoints, candidateEndpoint{url: valid, fromPeer: false})
+	}
+	for _, ep := range target.DirectURLs {
+		valid, err := validateDirectBlobURL(ep, d.allowLoopbackDirectURLs)
+		if err != nil {
+			continue
+		}
+		if _, dup := seen[valid]; dup {
+			continue
+		}
+		seen[valid] = struct{}{}
+		endpoints = append(endpoints, candidateEndpoint{url: valid, fromPeer: true})
 	}
 	if len(endpoints) == 0 {
-		return "", 0, errors.New("no direct endpoints available for LAN blob")
+		return "", 0, errors.New("no valid direct endpoints available for LAN blob")
 	}
 
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-			ResponseHeaderTimeout: 10 * time.Second,
-			IdleConnTimeout:       30 * time.Second,
-		},
+	configuredTransport := &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 10 * time.Second,
+		IdleConnTimeout:       30 * time.Second,
 	}
+	defer configuredTransport.CloseIdleConnections()
+	peerTransport := &http.Transport{
+		DialContext:           safeBlobDialContext(d.allowLoopbackDirectURLs),
+		ResponseHeaderTimeout: 10 * time.Second,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	defer peerTransport.CloseIdleConnections()
+
+	configuredClient := &http.Client{Transport: configuredTransport, CheckRedirect: noRedirectPolicy}
+	peerClient := &http.Client{Transport: peerTransport, CheckRedirect: noRedirectPolicy}
 
 	inboxDir := d.InboxDir()
 	destPath, err := blobInboxDestPath(inboxDir, target.BlobID, target.Filename)
@@ -305,21 +357,25 @@ func (d *Daemon) DownloadRecentBlob(ctx context.Context, id string) (savedPath s
 
 	var lastErr error
 	for _, ep := range endpoints {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, ep+"/blobs/"+target.BlobID, nil)
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, ep.url+"/blobs/"+target.BlobID, nil)
 		if reqErr != nil {
 			lastErr = reqErr
 			continue
 		}
 		req.Header.Set("X-Airclipboard-Channel", chID)
 
-		resp, doErr := httpClient.Do(req)
+		client := configuredClient
+		if ep.fromPeer {
+			client = peerClient
+		}
+		resp, doErr := client.Do(req)
 		if doErr != nil {
 			lastErr = doErr
 			continue
 		}
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
-			lastErr = fmt.Errorf("%s returned HTTP %d", ep, resp.StatusCode)
+			lastErr = fmt.Errorf("%s returned HTTP %d", ep.url, resp.StatusCode)
 			continue
 		}
 

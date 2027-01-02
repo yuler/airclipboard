@@ -144,6 +144,7 @@ func TestLANBlobPushServeAndDownloadRoundTrip(t *testing.T) {
 	}
 
 	// Inject senderDirect.URL into metadata DirectURLs and deliver to receiver.
+	receiver.allowLoopbackDirectURLs = true
 	payload.DirectURLs = []string{senderDirect.URL}
 	envWithURL, err := crypto.EncryptPayload(encKey, chID, "mac-sender-1", payload)
 	if err != nil {
