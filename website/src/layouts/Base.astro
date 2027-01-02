@@ -1,0 +1,55 @@
+---
+import "../styles/global.css";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { SITE_URL } from "../config.ts";
+import { href, type Lang } from "../lib/i18n.ts";
+
+type Props = { lang: Lang; page?: string; title: string; description: string };
+const { lang, page = "", title, description } = Astro.props;
+const url = (l: Lang) => SITE_URL + href(l, page);
+---
+
+<!doctype html>
+<html lang={lang === "zh" ? "zh-CN" : "en"}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={url(lang)} />
+    <meta property="og:image" content={`${SITE_URL}/icon.png`} />
+    <link rel="canonical" href={url(lang)} />
+    <link rel="alternate" hreflang="en" href={url("en")} />
+    <link rel="alternate" hreflang="zh-CN" href={url("zh")} />
+    <link rel="alternate" hreflang="x-default" href={url("en")} />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <script is:inline>
+      // Before first paint: saved theme (or the system's) and the visitor's device.
+      (() => {
+        const root = document.documentElement;
+        const system = matchMedia("(prefers-color-scheme: dark)");
+        const apply = () => {
+          root.dataset.theme = localStorage.getItem("theme") || (system.matches ? "dark" : "light");
+        };
+        system.addEventListener("change", apply);
+        apply();
+        const ua = navigator.userAgent;
+        root.dataset.os = /iPhone|iPod|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios"
+          : /Android/.test(ua) ? "android"
+          : /Windows/.test(ua) ? "windows"
+          : /Linux|X11/.test(ua) ? "linux"
+          : "mac";
+      })();
+    </script>
+  </head>
+  <body>
+    <Header lang={lang} page={page} />
+    <main><slot /></main>
+    <Footer lang={lang} />
+  </body>
+</html>

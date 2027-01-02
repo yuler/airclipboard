@@ -59,32 +59,22 @@ run = "./scripts/dev-switch.sh prod"
 description = "Show whether CLI binary, systemd daemon, and Omarchy plugin are running local or prod"
 run = "./scripts/dev-switch.sh status"
 
-# ── Website (Static) ──────────────────────────────────────────────────────────
+# ── Website (Astro) ───────────────────────────────────────────────────────────
 
 [tasks."website:dev"]
-description = "Start local static dev server for website/public (default http://localhost:4321)"
+description = "Start the Astro dev server for website/ (default http://localhost:4321)"
 dir = "website"
-run = '''
-PORT="${PORT:-4321}" bun -e '
-  const port = Number(process.env.PORT || 4321);
-  Bun.serve({
-    port,
-    async fetch(req) {
-      const url = new URL(req.url);
-      const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
-      const file = Bun.file("./public" + pathname);
-      if (await file.exists()) return new Response(file);
-      return new Response("Not Found", { status: 404 });
-    },
-  });
-  console.log(`Serving website/public at http://localhost:${port}`);
-'
-'''
+run = "bun install --frozen-lockfile && bun run dev --port ${PORT:-4321}"
+
+[tasks."website:build"]
+description = "Build the static website into website/dist"
+dir = "website"
+run = "bun install --frozen-lockfile && bun run build"
 
 [tasks."website:clean"]
 description = "Remove generated website release metadata and build output"
 dir = "website"
-run = "rm -rf public/releases dist"
+run = "rm -rf public/releases dist .astro"
 
 # ── CLI (Go) ──────────────────────────────────────────────────────────────────
 

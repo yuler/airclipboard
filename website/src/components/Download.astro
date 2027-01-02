@@ -1,0 +1,122 @@
+---
+// Device picker: radio tabs (work without JS), preselected for the visitor's device.
+import QRCode from "qrcode";
+import { INSTALL_COMMAND, IOS_URL, SITE_URL, SUPPORT_EMAIL } from "../config.ts";
+import { HOME } from "../i18n/home.ts";
+import { href, type Lang } from "../lib/i18n.ts";
+import { getMacDownload } from "../lib/releases.ts";
+
+type Props = { lang: Lang };
+const { lang } = Astro.props;
+const t = HOME[lang].cta;
+const macUrl = await getMacDownload();
+const iosUrl = IOS_URL || `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t.iosMail)}`;
+// Without a TestFlight link the code opens this site, which preselects iPhone.
+const qr = await QRCode.toString(IOS_URL || SITE_URL + href(lang), { type: "svg", margin: 2 });
+const tabs = [["mac", "Mac"], ["ios", "iPhone"], ["linux", "Linux"]];
+---
+
+<div class="download" id="download">
+  <fieldset>
+    <legend class="sr-only">{t.label}</legend>
+    {tabs.map(([id, label], i) => (
+      <label><input type="radio" name="device" value={id} checked={i === 0} /><span>{label}</span></label>
+    ))}
+  </fieldset>
+  <script is:inline>
+    {
+      const input = document.querySelector(`input[name="device"][value="${document.documentElement.dataset.os}"]`);
+      if (input) input.checked = true;
+    }
+  </script>
+
+  <div class="panel mac">
+    <a class="btn" href={macUrl}>{t.mac}</a>
+    <p>{t.macNote}</p>
+    <div class="command"><code>{INSTALL_COMMAND}</code><button type="button" data-copy={INSTALL_COMMAND} data-done={t.copied}>{t.copy}</button></div>
+  </div>
+
+  <div class="panel ios">
+    <div class="ios-row">
+      <div class="ios-main">
+        <a class="btn" href={iosUrl}>{t.ios}</a>
+        <p>{t.iosNote}</p>
+        <p class="needs">{t.iosNeeds}</p>
+        <button class="btn secondary share" type="button" data-url={SITE_URL + href(lang)} data-done={t.iosShared}>{t.iosShare}</button>
+      </div>
+      <figure class="qr"><Fragment set:html={qr} /><figcaption>{t.iosScan}</figcaption></figure>
+    </div>
+  </div>
+
+  <div class="panel linux">
+    <div class="command"><code>{INSTALL_COMMAND}</code><button type="button" data-copy={INSTALL_COMMAND} data-done={t.copied}>{t.copy}</button></div>
+    <p>{t.linuxNote}</p>
+  </div>
+
+  <p class="planned">{t.planned}</p>
+</div>
+
+<script>
+  const flash = (button: HTMLButtonElement) => {
+    const label = button.textContent;
+    button.textContent = button.dataset.done!;
+    button.disabled = true;
+    setTimeout(() => { button.textContent = label; button.disabled = false; }, 1500);
+  };
+  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) =>
+    button.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(button.dataset.copy!);
+      flash(button);
+    }));
+  document.querySelector<HTMLButtonElement>(".share")!.addEventListener("click", async (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    const url = button.dataset.url!;
+    if (navigator.share) {
+      await navigator.share({ title: "AirClipboard", url }).catch(() => {}); // closing the sheet rejects
+    } else {
+      await navigator.clipboard.writeText(url);
+      flash(button);
+    }
+  });
+</script>
+
+<style>
+  .download { display: grid; gap: 1rem; width: 100%; max-width: 30rem; min-width: 0; scroll-margin-top: 6rem; }
+  fieldset { display: inline-flex; justify-self: start; min-width: 0; margin: 0; padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: var(--subtle); }
+  label { position: relative; cursor: pointer; }
+  input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  label span { display: flex; align-items: center; height: 38px; padding: 0 1.1rem; border: 1px solid transparent; border-radius: 9px; font-size: 0.92rem; font-weight: 550; color: var(--fg2); }
+  input:checked + span { background: var(--bg); border-color: var(--border-strong); color: var(--fg); }
+  input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  .panel { display: none; gap: 0.7rem; min-width: 0; }
+  .download:has([value="mac"]:checked) .mac,
+  .download:has([value="ios"]:checked) .ios,
+  .download:has([value="linux"]:checked) .linux { display: grid; }
+  .panel > .btn, .ios-main > .btn { justify-self: start; }
+  p { font-size: 0.9rem; color: var(--muted); }
+  .needs { color: var(--fg2); }
+
+  .command { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.35rem 0.35rem 0.35rem 0.9rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--panel); }
+  code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: 0.82rem/2.4 var(--mono); scrollbar-width: none; }
+  .command button { flex: none; min-width: 4.6rem; height: 40px; border: 0; border-radius: 9px; background: var(--inv-bg); color: var(--inv-fg); font-size: 0.86rem; font-weight: 600; }
+
+  .ios-row { display: flex; gap: 1.5rem; align-items: start; }
+  .ios-main { display: grid; gap: 0.7rem; flex: 1; }
+  .qr { flex: none; width: 132px; text-align: center; font-size: 0.8rem; color: var(--muted); }
+  .qr :global(svg) { display: block; width: 100%; margin-bottom: 0.4rem; border: 1px solid var(--border); border-radius: 12px; }
+  .share { display: none; }
+  :global([data-os="ios"]) .share { display: inline-flex; }
+  :global([data-os="ios"]) .qr { display: none; }
+  .planned { display: none; }
+  :global(:is([data-os="android"], [data-os="windows"])) .planned { display: block; }
+
+  @media (max-width: 680px) {
+    .download { max-width: none; }
+    fieldset { display: flex; justify-self: stretch; }
+    label { flex: 1; }
+    label span { justify-content: center; height: 42px; padding: 0; }
+    .panel > .btn, .ios-main > .btn { justify-self: stretch; }
+    .qr { display: none; }
+  }
+</style>

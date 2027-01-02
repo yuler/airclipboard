@@ -1,0 +1,161 @@
+import type { Lang } from "../lib/i18n.ts";
+
+const en = {
+  title: "AirClipboard: Copy here. Paste there.",
+  description: "End-to-end encrypted clipboard sync for iPhone, Mac and Linux. No account.",
+  nav: { features: "Features", faq: "Q&A", download: "Download", theme: "Toggle theme", lang: "中文", langLabel: "切换到中文" },
+  hero: {
+    slogan: ["Copy here.", "Paste there."],
+    subtitle: "End-to-end encrypted clipboard sync for iPhone, Mac and Linux. No account.",
+    video: "Watch the demo",
+    videoClose: "Close",
+    videoSoon: "The demo video goes here.",
+    art: "A sheet of paper flies from a phone to a laptop, then another one flies back.",
+  },
+  cta: {
+    label: "Choose your device",
+    mac: "Download for Mac",
+    macNote: "macOS 14 or later. Or install from the terminal:",
+    ios: "Join the iOS beta",
+    iosNote: "iOS 18 or later, through TestFlight.",
+    iosNeeds: "Set up AirClipboard on a Mac or Linux computer first, then scan its QR code to pair.",
+    iosScan: "Scan with your iPhone",
+    iosShare: "Send the desktop link to myself",
+    iosShared: "Link copied",
+    iosMail: "AirClipboard iOS beta invite",
+    linuxNote: "Installs the command-line app for amd64 or arm64.",
+    copy: "Copy",
+    copied: "Copied",
+    planned: "Android and Windows are planned, but not available yet.",
+  },
+  features: {
+    title: "Everything you copy, where you need it",
+    items: [
+      ["Works across ecosystems", "Copy on an iPhone, paste on Linux. Copy on a Mac, pull it up on your phone. Your devices don't need to come from the same company."],
+      ["One tap from your phone", "Send or fetch with Back Tap, the Action Button, Control Center or the share sheet. You rarely need to open the app."],
+      ["End-to-end encrypted", "Pair with a QR code, no sign-up. Content is encrypted on your device, and a relay only ever handles ciphertext."],
+      ["More than text", "Send images and files too, up to 1 GiB each on your local network."],
+      ["Guest QR codes", "Let someone send you text, or read one note once, from a web page. Nothing to install. Requires a relay they can reach."],
+      ["Direct or self-hosted", "Connect over your local network or Tailscale, or run the open-source relay yourself."],
+    ],
+  },
+  cases: {
+    title: "Small trips your clipboard makes all day",
+    items: [
+      ["Phone → computer", "482 913", "A login code lands on your phone. Double-tap its back, then paste on your computer."],
+      ["Mac → Linux", "ssh deploy@10.0.0.8", "Copy a command on your Mac and paste it into the terminal on your Linux machine."],
+      ["Colleague → you", "API_URL=https://…", "Show a guest QR code. They paste a config snippet, and it arrives on your clipboard."],
+    ],
+  },
+  faq: {
+    title: "Questions & answers",
+    items: [
+      ["How is this different from Apple's Universal Clipboard?", "Universal Clipboard works between Apple devices signed in to the same Apple Account. AirClipboard also works with Linux and needs no account. If all your devices are from Apple and Universal Clipboard works well for you, you may not need this."],
+      ["Can I use only the iPhone app?", "No. The iPhone joins a channel created on a computer, so install AirClipboard on a Mac or Linux machine first and scan its pairing QR code."],
+      ["Does it work when my devices are on different networks?", "Yes, with some setup. On the same local network, devices connect directly. Elsewhere, use Tailscale or host your own relay. We don't run a public relay."],
+      ["Can the relay read my clipboard?", "No. Content is encrypted before it leaves your device, and the relay never receives the key. It can see connection details such as IP addresses, timing and message sizes."],
+      ["Why doesn't my iPhone send everything I copy automatically?", "iOS limits how apps read the clipboard in the background. That's why AirClipboard uses quick triggers such as Back Tap and Control Center."],
+      ["Is it free?", "It's free right now, and the code is open source under the MIT license."],
+      ["What about Android and Windows?", "Both are planned. There is no release date yet."],
+    ],
+  },
+  footer: {
+    tagline: "Encrypted clipboard sync for iPhone, Mac and Linux.",
+    product: "Product",
+    help: "Support & legal",
+    changelog: "Changelog",
+    support: "Support",
+    privacy: "Privacy",
+    terms: "Terms",
+  },
+  changelog: {
+    title: "Changelog",
+    lead: "New features and fixes, straight from GitHub Releases.",
+    lines: { desktop: "Mac", cli: "CLI", ios: "iPhone" } as Record<string, string>,
+    minor: "Maintenance release.",
+    empty: "Releases could not be loaded. See them on GitHub.",
+  },
+  back: "← Back to home",
+};
+
+export type HomeCopy = typeof en;
+
+const zh: HomeCopy = {
+  title: "AirClipboard：这边复制，那边粘贴。",
+  description: "iPhone、Mac、Linux 之间的端到端加密剪贴板，无需账号。",
+  nav: { features: "功能", faq: "常见问题", download: "下载", theme: "切换主题", lang: "EN", langLabel: "Switch to English" },
+  hero: {
+    slogan: ["这边复制，", "那边粘贴。"],
+    subtitle: "iPhone、Mac、Linux 之间的端到端加密剪贴板，无需账号。",
+    video: "观看演示",
+    videoClose: "关闭",
+    videoSoon: "演示视频将放在这里。",
+    art: "一张纸片从手机飞到电脑，另一张再飞回手机。",
+  },
+  cta: {
+    label: "选择你的设备",
+    mac: "下载 Mac 版",
+    macNote: "需要 macOS 14 或更高版本。也可以在终端安装：",
+    ios: "加入 iOS 测试版",
+    iosNote: "通过 TestFlight 安装，需要 iOS 18 或更高版本。",
+    iosNeeds: "请先在 Mac 或 Linux 电脑上安装 AirClipboard，再扫描电脑上的二维码配对。",
+    iosScan: "用 iPhone 扫码",
+    iosShare: "把电脑版链接发给自己",
+    iosShared: "链接已复制",
+    iosMail: "申请 AirClipboard iOS 测试资格",
+    linuxNote: "安装命令行版本，支持 amd64 和 arm64。",
+    copy: "复制",
+    copied: "已复制",
+    planned: "Android 和 Windows 版在计划中，目前还不能使用。",
+  },
+  features: {
+    title: "复制的内容，出现在你需要的地方",
+    items: [
+      ["跨生态同步", "iPhone 上复制，Linux 上粘贴；Mac 上复制，手机上取用。你的设备不必来自同一家公司。"],
+      ["手机上一触即发", "轻点背面、操作按钮、控制中心、分享菜单都能收发，大多数时候不用打开 App。"],
+      ["端到端加密", "扫码配对，无需注册。内容在设备上加密，中继只经手密文。"],
+      ["不止文本", "图片和文件也能传，局域网内单个文件最大 1 GiB。"],
+      ["访客二维码", "对方打开网页就能发文本给你，或查看一次你分享的内容，无需安装。需要双方都能访问的中继。"],
+      ["直连或自托管", "通过局域网或 Tailscale 直连，也可以自己部署开源中继。"],
+    ],
+  },
+  cases: {
+    title: "剪贴板每天都在跑的这几趟",
+    items: [
+      ["手机 → 电脑", "482 913", "手机收到登录验证码，轻点两下背面，直接在电脑上粘贴。"],
+      ["Mac → Linux", "ssh deploy@10.0.0.8", "在 Mac 上复制命令，到 Linux 的终端里粘贴。"],
+      ["同事 → 你", "API_URL=https://…", "出示访客二维码，对方贴上一段配置，内容就到了你的剪贴板。"],
+    ],
+  },
+  faq: {
+    title: "常见问题",
+    items: [
+      ["和 Apple 的通用剪贴板有什么区别？", "通用剪贴板用于登录了同一 Apple 账户的 Apple 设备。AirClipboard 还支持 Linux，也不需要账号。如果你只用 Apple 设备，而且通用剪贴板用着顺手，可能不需要它。"],
+      ["只装 iPhone 版能用吗？", "不能。iPhone 需要加入电脑上创建的频道，所以请先在 Mac 或 Linux 上安装，再扫码配对。"],
+      ["设备不在同一个网络能用吗？", "可以，但需要一些设置。在同一局域网内，设备会直接连接；不在同一网络时，请使用 Tailscale 或自建中继。我们不提供公共中继。"],
+      ["中继能看到我的剪贴板内容吗？", "不能。内容离开设备前就已加密，中继拿不到密钥。但它能看到 IP 地址、时间和消息大小等连接信息。"],
+      ["为什么 iPhone 不能自动发送我复制的所有内容？", "iOS 限制应用在后台读取剪贴板，所以 AirClipboard 改用轻点背面、控制中心等快捷方式触发。"],
+      ["收费吗？", "目前免费，代码以 MIT 许可证开源。"],
+      ["什么时候支持 Android 和 Windows？", "都在计划中，暂时没有发布日期。"],
+    ],
+  },
+  footer: {
+    tagline: "iPhone、Mac、Linux 之间的加密剪贴板。",
+    product: "产品",
+    help: "支持与条款",
+    changelog: "更新日志",
+    support: "技术支持",
+    privacy: "隐私政策",
+    terms: "使用条款",
+  },
+  changelog: {
+    title: "更新日志",
+    lead: "新功能与修复，内容来自 GitHub Releases（英文）。",
+    lines: { desktop: "Mac", cli: "CLI", ios: "iPhone" },
+    minor: "维护性更新。",
+    empty: "暂时无法加载版本信息，请前往 GitHub 查看。",
+  },
+  back: "← 返回首页",
+};
+
+export const HOME: Record<Lang, HomeCopy> = { en, zh };

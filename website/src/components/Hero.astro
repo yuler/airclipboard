@@ -1,0 +1,74 @@
+---
+import { VIDEO_URL } from "../config.ts";
+import { HOME } from "../i18n/home.ts";
+import type { Lang } from "../lib/i18n.ts";
+import Download from "./Download.astro";
+import HeroArt from "./HeroArt.astro";
+
+type Props = { lang: Lang };
+const { lang } = Astro.props;
+const t = HOME[lang].hero;
+const showVideo = Boolean(VIDEO_URL) || import.meta.env.DEV;
+---
+
+<section class="wrap hero">
+  <div class="copy">
+    <h1>{t.slogan.map((line) => <span>{line} </span>)}</h1>
+    <p class="subtitle">{t.subtitle}</p>
+    <Download lang={lang} />
+    {showVideo && (
+      <button class="watch" type="button" id="watch">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>
+        {t.video}
+      </button>
+    )}
+  </div>
+  <HeroArt label={t.art} />
+</section>
+
+{showVideo && (
+  <dialog id="video" aria-label={t.video}>
+    <form method="dialog">
+      <strong>{t.video}</strong>
+      <button aria-label={t.videoClose}><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+    </form>
+    {VIDEO_URL ? <video src={VIDEO_URL} controls playsinline preload="none" /> : <div class="soon">{t.videoSoon}</div>}
+  </dialog>
+)}
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>("#video");
+  if (dialog) {
+    const video = dialog.querySelector("video");
+    document.getElementById("watch")!.addEventListener("click", () => {
+      dialog.showModal();
+      video?.play().catch(() => {}); // autoplay may be blocked; controls stay available
+    });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => video?.pause());
+  }
+</script>
+
+<style>
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: clamp(2rem, 5vw, 4.5rem); padding-block: clamp(2.5rem, 7vw, 6rem); }
+  .copy { display: grid; justify-items: start; min-width: 0; }
+  h1 { font-size: clamp(2.6rem, 6vw, 4.5rem); font-weight: 700; line-height: 1.04; letter-spacing: -0.045em; }
+  h1 span { display: block; }
+  :lang(zh-CN) h1 { font-size: clamp(2.4rem, 5.2vw, 3.9rem); line-height: 1.18; letter-spacing: 0; }
+  .subtitle { max-width: 27em; margin-block: 1.1rem 1.75rem; font-size: clamp(1.02rem, 1.6vw, 1.15rem); color: var(--fg2); }
+  .watch { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 44px; margin-top: 0.75rem; padding: 0; border: 0; background: none; font-size: 0.95rem; font-weight: 600; }
+  .watch svg { width: 28px; padding: 7px 6px 7px 8px; border-radius: 50%; background: var(--inv-bg); fill: var(--inv-fg); }
+
+  dialog { width: min(960px, calc(100vw - 2rem)); max-width: none; padding: 0; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); color: var(--fg); overflow: hidden; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.65); }
+  form { display: flex; align-items: center; justify-content: space-between; padding: 0.4rem 0.4rem 0.4rem 1.1rem; }
+  form button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; }
+  form svg { width: 20px; }
+  video, .soon { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 75dvh; background: #000; }
+  .soon { display: grid; place-items: center; background: var(--subtle); color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: minmax(0, 1fr); }
+    .hero > :global(.art) { max-width: 520px; margin-inline: auto; }
+  }
+</style>

@@ -1,0 +1,67 @@
+---
+import { HOME } from "../i18n/home.ts";
+import type { Lang } from "../lib/i18n.ts";
+
+type Props = { lang: Lang };
+const { lang } = Astro.props;
+const t = HOME[lang].features;
+const [ecosystem, trigger, ...rest] = t.items;
+// Same order as `rest`: encryption, files, guest QR, self-hosting.
+const icons = [
+  "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 14.5v2",
+  "M6 3h8l4 4v14H6zM14 3v4h4M9 17l2.5-3 1.8 2 1.2-1.4L16 17",
+  "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 20h2",
+  "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01M11 8h6M11 16h6",
+];
+---
+
+<section class="wrap section" id="features">
+  <h2>{t.title}</h2>
+  <ul>
+    <li class="large">
+      <svg class="line visual" viewBox="0 0 320 130" aria-hidden="true">
+        <path class="link" d="M76 66H122M198 66H244" />
+        <rect x="36" y="28" width="40" height="76" rx="8" /><path d="M51 35h10" />
+        <rect x="126" y="34" width="68" height="48" rx="5" /><path d="M116 90h88l5 8h-98z" />
+        <rect x="248" y="34" width="54" height="64" rx="5" /><path d="M257 48l7 6-7 6M269 61h10" />
+      </svg>
+      <h3>{ecosystem[0]}</h3><p>{ecosystem[1]}</p>
+    </li>
+    <li class="large">
+      <svg class="line visual" viewBox="0 0 320 130" aria-hidden="true">
+        <rect x="128" y="10" width="64" height="112" rx="13" />
+        <rect x="136" y="18" width="22" height="22" rx="6" /><circle cx="143" cy="25" r="2.5" /><circle cx="151" cy="33" r="2.5" />
+        <circle class="tap" cx="160" cy="76" r="9" /><circle class="tap late" cx="160" cy="76" r="9" /><circle cx="160" cy="76" r="5" fill="currentColor" />
+      </svg>
+      <h3>{trigger[0]}</h3><p>{trigger[1]}</p>
+    </li>
+    {rest.map(([title, body], i) => (
+      <li>
+        <svg class="line icon" viewBox="0 0 24 24" aria-hidden="true"><path d={icons[i]} /></svg>
+        <h3>{title}</h3><p>{body}</p>
+      </li>
+    ))}
+  </ul>
+</section>
+
+<style>
+  ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+  li { display: flex; flex-direction: column; gap: 0.5rem; padding: 1.4rem; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+  .large { grid-column: span 2; padding: 1.75rem; }
+  .large h3 { font-size: 1.3rem; }
+  p { color: var(--fg2); font-size: 0.95rem; }
+  .icon { width: 26px; margin-bottom: 0.6rem; }
+  .visual { width: 100%; max-height: 170px; margin-bottom: 1rem; }
+  .link { stroke-dasharray: 4 6; animation: flow 1.4s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -20; } }
+  .tap { transform-origin: 160px 76px; animation: tap 2.4s ease-out infinite; }
+  .late { animation-delay: 0.3s; }
+  @keyframes tap { 0% { transform: scale(0.6); opacity: 1; } 60%, 100% { transform: scale(2.6); opacity: 0; } }
+  @media (max-width: 960px) {
+    ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 680px) {
+    ul { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+    .large { grid-column: auto; padding: 1.4rem; }
+  }
+</style>

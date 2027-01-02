@@ -1,6 +1,6 @@
 name: Pages
 
-# Deploys website/public plus releases/<line>/latest.json generated from GitHub Releases.
+# Builds website/ (Astro) and deploys it with releases/<line>/latest.json generated from GitHub Releases.
 # Release workflows run `gh workflow run pages.yml --ref main` after publishing:
 # releases made with GITHUB_TOKEN emit no `release` event, and the github-pages
 # environment only accepts deploys from main. After a release edited by hand, run this manually.
@@ -36,9 +36,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: ./scripts/pages-latest-json.sh website/public/releases
+      - uses: oven-sh/setup-bun@v2
+      - name: Build website
+        working-directory: website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun install --frozen-lockfile && bun run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: website/public
+          path: website/dist
       - id: deployment
         uses: actions/deploy-pages@v5

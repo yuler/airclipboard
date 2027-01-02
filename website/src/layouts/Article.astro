@@ -1,0 +1,26 @@
+---
+import { HOME } from "../i18n/home.ts";
+import { href, type Lang } from "../lib/i18n.ts";
+import Base from "./Base.astro";
+
+type Props = { lang: Lang; page: string; title: string; lead: string; updated?: string };
+const { lang, page, title, lead, updated } = Astro.props;
+---
+
+<Base lang={lang} page={page} title={`${title} · AirClipboard`} description={lead}>
+  <article class="wrap">
+    <a class="back" href={href(lang)}>{HOME[lang].back}</a>
+    <h1>{title}</h1>
+    <p class="lead">{lead}</p>
+    {updated && <p class="updated">{updated}</p>}
+    <slot />
+  </article>
+</Base>
+
+<style>
+  article { max-width: 760px; padding-block: 2rem 5rem; }
+  .back { display: inline-flex; align-items: center; min-height: 44px; margin-bottom: 1.25rem; color: var(--muted); font-size: 0.92rem; }
+  h1 { font-size: clamp(2rem, 5vw, 2.9rem); font-weight: 700; }
+  .lead { margin-top: 1rem; font-size: 1.08rem; color: var(--fg2); }
+  .updated { margin-top: 0.75rem; font-size: 0.88rem; color: var(--muted); }
+</style>
