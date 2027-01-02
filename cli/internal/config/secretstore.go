@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Values of Config.SecretStore. A config without secret_store is treated as
@@ -45,7 +46,53 @@ func warnf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "airclipboard: warning: "+format+"\n", args...)
 }
 
-// storeSecret writes cfg.MasterSecret to the Keychain when possible, sets
+// keychainBundle stores multiple group secrets in a single Keychain item so
+// macOS only maintains one ACL entry per config file path.
+type keychainBundle struct {
+	Version      int               `json:"v"`
+	MasterSecret string            `json:"master_secret"`
+	Groups       map[string]string `json:"groups,omitempty"`
+}
+
+func encodeKeychainSecret(cfg *Config) (string, error) {
+	if len(cfg.Groups) == 0 {
+		return cfg.MasterSecret, nil
+	}
+	if len(cfg.Groups) == 1 && (cfg.Groups[0].MasterSecret == "" || cfg.Groups[0].MasterSecret == cfg.MasterSecret) {
+		return cfg.MasterSecret, nil
+	}
+	groups := make(map[string]string, len(cfg.Groups))
+	for _, g := range cfg.Groups {
+		if g.ID != "" && g.MasterSecret != "" {
+			groups[g.ID] = g.MasterSecret
+		}
+	}
+	raw, err := json.Marshal(keychainBundle{
+		Version:      1,
+		MasterSecret: cfg.MasterSecret,
+		Groups:       groups,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+func stripOnDiskSecrets(cfg *Config) *Config {
+	onDisk := *cfg
+	onDisk.MasterSecret = ""
+	if len(cfg.Groups) > 0 {
+		groups := make([]Group, len(cfg.Groups))
+		copy(groups, cfg.Groups)
+		for i := range groups {
+			groups[i].MasterSecret = ""
+		}
+		onDisk.Groups = groups
+	}
+	return &onDisk
+}
+
+// storeSecret writes cfg's Master Secret(s) to the Keychain when possible, sets
 // cfg.SecretStore, and returns the copy of cfg to write to disk.
 func storeSecret(path string, cfg *Config, keychain SecretStore) (*Config, error) {
 	account, err := secretAccount(path)
@@ -55,13 +102,17 @@ func storeSecret(path string, cfg *Config, keychain SecretStore) (*Config, error
 	if keychain != nil {
 		if os.Getenv(SecretStoreEnv) == SecretStoreFile {
 			warnf("%s=file is set; storing the Master Secret in %s", SecretStoreEnv, path)
-		} else if err := keychain.Set(account, cfg.MasterSecret); err != nil {
-			warnf("Keychain write failed (%v); storing the Master Secret in %s", err, path)
 		} else {
-			cfg.SecretStore = SecretStoreKeychain
-			onDisk := *cfg
-			onDisk.MasterSecret = ""
-			return &onDisk, nil
+			encoded, encErr := encodeKeychainSecret(cfg)
+			if encErr != nil {
+				return nil, encErr
+			}
+			if err := keychain.Set(account, encoded); err != nil {
+				warnf("Keychain write failed (%v); storing the Master Secret in %s", err, path)
+			} else {
+				cfg.SecretStore = SecretStoreKeychain
+				return stripOnDiskSecrets(cfg), nil
+			}
 		}
 		// Don't leave an old secret behind when this path moves to the file.
 		if previousStore(path) == SecretStoreKeychain {
@@ -90,7 +141,7 @@ func previousStore(path string) string {
 	return c.SecretStore
 }
 
-// resolveSecret fills cfg.MasterSecret from the store named by cfg.SecretStore.
+// resolveSecret fills cfg's Master Secret(s) from the store named by cfg.SecretStore.
 func resolveSecret(path string, cfg *Config, keychain SecretStore) error {
 	switch cfg.SecretStore {
 	case "", SecretStoreFile:
@@ -113,6 +164,29 @@ func resolveSecret(path string, cfg *Config, keychain SecretStore) error {
 	if err != nil {
 		return fmt.Errorf("read Master Secret from the Keychain: %w (if the login keychain is locked, e.g. over SSH, run `security unlock-keychain`)", err)
 	}
+	if strings.HasPrefix(secret, "{") {
+		var bundle keychainBundle
+		if err := json.Unmarshal([]byte(secret), &bundle); err != nil {
+			return fmt.Errorf("decode Master Secret bundle from Keychain: %w", err)
+		}
+		cfg.MasterSecret = bundle.MasterSecret
+		for i := range cfg.Groups {
+			if s, ok := bundle.Groups[cfg.Groups[i].ID]; ok && s != "" {
+				cfg.Groups[i].MasterSecret = s
+			}
+		}
+		return nil
+	}
 	cfg.MasterSecret = secret
+	if len(cfg.Groups) > 0 {
+		idx := 0
+		for i := range cfg.Groups {
+			if cfg.Groups[i].ID == cfg.ActiveGroupID {
+				idx = i
+				break
+			}
+		}
+		cfg.Groups[idx].MasterSecret = secret
+	}
 	return nil
 }

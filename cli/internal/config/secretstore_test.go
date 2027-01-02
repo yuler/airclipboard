@@ -196,3 +196,100 @@ func TestLoadKeychainErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveStripsGroupSecretsWhenUsingKeychain(t *testing.T) {
+	t.Setenv(SecretStoreEnv, "")
+	store := newFakeStore()
+	path := filepath.Join(t.TempDir(), "config.json")
+
+	s1, err := crypto.GenerateMasterSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := crypto.GenerateMasterSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &Config{
+		MasterSecret:  s1,
+		RelayURL:      "https://relay.example.com",
+		DeviceName:    "Mac",
+		SenderID:      "sender-1",
+		ActiveGroupID: "work",
+		Groups: []Group{
+			{ID: "default", Name: "Personal", MasterSecret: s1, RelayURL: "https://relay.example.com"},
+			{ID: "work", Name: "Work", MasterSecret: s2, RelayURL: "https://relay2.example.com"},
+		},
+	}
+	cfg.EnsureGroups()
+
+	if err := save(path, cfg, store); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ensure in-memory cfg still retains all secrets.
+	if cfg.MasterSecret != s2 || cfg.Groups[0].MasterSecret != s1 || cfg.Groups[1].MasterSecret != s2 {
+		t.Fatal("save mutated in-memory secrets")
+	}
+
+	// Ensure disk JSON contains zero plaintext secrets.
+	diskBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diskStr := string(diskBytes)
+	if strings.Contains(diskStr, s1) || strings.Contains(diskStr, s2) {
+		t.Fatalf("plaintext group master_secret leaked to config.json:\n%s", diskStr)
+	}
+
+	// Verify file permissions are 0600.
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("config file mode = %o, want 0600", perm)
+	}
+
+	// Round-trip load restores every group's secret from Keychain.
+	loaded, err := load(path, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MasterSecret != s2 {
+		t.Fatalf("loaded active MasterSecret = %q, want %q", loaded.MasterSecret, s2)
+	}
+	if len(loaded.Groups) != 2 || loaded.Groups[0].MasterSecret != s1 || loaded.Groups[1].MasterSecret != s2 {
+		t.Fatalf("loaded group secrets mismatch: %+v", loaded.Groups)
+	}
+}
+
+func TestSaveSingleGroupEnsureGroupsStripsDiskSecret(t *testing.T) {
+	t.Setenv(SecretStoreEnv, "")
+	store := newFakeStore()
+	path := filepath.Join(t.TempDir(), "config.json")
+
+	cfg := testConfig(t)
+	cfg.EnsureGroups()
+
+	if err := save(path, cfg, store); err != nil {
+		t.Fatal(err)
+	}
+
+	diskBytes, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(diskBytes), cfg.MasterSecret) {
+		t.Fatalf("plaintext master_secret leaked to config.json:\n%s", string(diskBytes))
+	}
+
+	loaded, err := load(path, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MasterSecret != cfg.MasterSecret || len(loaded.Groups) != 1 || loaded.Groups[0].MasterSecret != cfg.MasterSecret {
+		t.Fatalf("loaded single-group config mismatch: %+v", loaded)
+	}
+}
