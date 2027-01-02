@@ -104,7 +104,7 @@ struct GuestView: View {
 
                 HStack {
                     Button(copied ? "Copied" : "Copy Link") {
-                        model.copyToClipboard(session.guestUrl)
+                        model.copyToClipboard(session.guestUrl, concealed: true)
                         copied = true
                         Task {
                             try? await Task.sleep(nanoseconds: 1_500_000_000)

@@ -90,7 +90,28 @@ enum FileMetadataHelper {
         return isVideo(utType: utType, mime: mime, filename: filename)
     }
 
+    private static let safeVideoExtensions: Set<String> = [
+        "mp4", "mov", "m4v", "webm", "mkv", "avi", "ts", "m2ts",
+    ]
+
+    static func isSafeOpenableFileExtension(for filename: String?) -> Bool {
+        guard let filename, !filename.isEmpty else { return false }
+        let ext = URL(fileURLWithPath: filename).pathExtension.lowercased()
+        let allowed: Set<String> = [
+            "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tiff", "tif", "bmp",
+            "mp4", "mov", "m4v", "webm", "mkv", "avi",
+            "mp3", "m4a", "wav", "flac", "aac", "ogg", "opus",
+            "pdf", "txt", "md", "csv", "json", "rtf",
+        ]
+        return allowed.contains(ext)
+    }
+
     private static func isVideo(utType: UTType?, mime: String?, filename: String?) -> Bool {
+        let ext = filename.map { URL(fileURLWithPath: $0).pathExtension.lowercased() } ?? ""
+        // Prevent MIME/extension spoofing (e.g. mime="video/mp4" + filename="clip.terminal").
+        if !ext.isEmpty && !safeVideoExtensions.contains(ext) {
+            return false
+        }
         if let mime, mime.lowercased().hasPrefix("video/") {
             return true
         }
@@ -207,8 +228,13 @@ enum FileMetadataHelper {
     }
 
     static func thumbnailImage(fromBase64 base64: String?) -> NSImage? {
-        guard let base64, !base64.isEmpty, let data = Data(base64Encoded: base64) else { return nil }
-        return NSImage(data: data)
+        guard let base64, !base64.isEmpty,
+              base64.utf8.count <= (maxThumbnailBytes * 4 / 3) + 16,
+              let data = Data(base64Encoded: base64),
+              data.count <= maxThumbnailBytes
+        else { return nil }
+        guard let cg = HistoryStorage.orientedCGImage(from: data, maxPixelSize: 320) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     static func fileIcon(path: String?, filename: String?, mime: String?) -> NSImage? {

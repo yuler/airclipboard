@@ -5,7 +5,11 @@ import Darwin
 enum UnixHTTP {
     struct Response { var status: Int; var body: Data }
 
-    static func connect(path: String) throws -> Int32 {
+    static let maxHeaderBytes = 64 * 1024
+    static let maxBodyBytes = 64 * 1024 * 1024
+    static let defaultTimeoutSeconds: Int = 15
+
+    static func connect(path: String, timeoutSeconds: Int? = defaultTimeoutSeconds) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw DaemonError.unreachable }
         var addr = sockaddr_un()
@@ -23,15 +27,25 @@ enum UnixHTTP {
         guard rc == 0 else { close(fd); throw DaemonError.unreachable }
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        if let secs = timeoutSeconds, secs > 0 {
+            var tv = timeval(tv_sec: secs, tv_usec: 0)
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        }
         return fd
     }
 
     static func writeAll(_ fd: Int32, _ data: Data) throws {
         var sent = 0
         try data.withUnsafeBytes { buf in
+            guard let base = buf.baseAddress else { return }
             while sent < data.count {
-                let n = write(fd, buf.baseAddress! + sent, data.count - sent)
-                if n <= 0 { throw DaemonError.unreachable }
+                let n = write(fd, base + sent, data.count - sent)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    throw DaemonError.unreachable
+                }
+                if n == 0 { throw DaemonError.unreachable }
                 sent += n
             }
         }
@@ -48,8 +62,12 @@ enum UnixHTTP {
 
     static func readSome(_ fd: Int32) -> Data? {
         var buf = [UInt8](repeating: 0, count: 8192)
-        let n = read(fd, &buf, buf.count)
-        return n > 0 ? Data(buf[0..<n]) : nil
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n > 0 { return Data(buf[0..<n]) }
+            if n < 0 && errno == EINTR { continue }
+            return nil
+        }
     }
 
     /// Reads until the blank line; returns (status, header block, leftover body bytes).
@@ -57,23 +75,33 @@ enum UnixHTTP {
         var acc = Data()
         let sep = Data("\r\n\r\n".utf8)
         while acc.range(of: sep) == nil {
+            guard acc.count <= maxHeaderBytes else { throw DaemonError.malformed }
             guard let chunk = readSome(fd) else { throw DaemonError.unreachable }
             acc.append(chunk)
         }
-        let r = acc.range(of: sep)!
+        guard let r = acc.range(of: sep) else { throw DaemonError.malformed }
         let headers = String(decoding: acc[..<r.lowerBound], as: UTF8.self)
         let parts = headers.split(separator: " ", maxSplits: 2)
         guard parts.count >= 2, let status = Int(parts[1]) else { throw DaemonError.malformed }
         return (status, headers, Data(acc[r.upperBound...]))
     }
 
-    static func request(path socketPath: String, method: String, route: String, body: Data? = nil) throws -> Response {
-        let fd = try connect(path: socketPath)
+    static func request(
+        path socketPath: String,
+        method: String,
+        route: String,
+        body: Data? = nil,
+        timeoutSeconds: Int? = defaultTimeoutSeconds
+    ) throws -> Response {
+        let fd = try connect(path: socketPath, timeoutSeconds: timeoutSeconds)
         defer { close(fd) }
         try sendRequest(fd: fd, method: method, path: route, body: body)
         let (status, headers, rest) = try readHead(fd: fd)
         var raw = rest
-        while let chunk = readSome(fd) { raw.append(chunk) }
+        while let chunk = readSome(fd) {
+            guard raw.count + chunk.count <= maxBodyBytes else { throw DaemonError.malformed }
+            raw.append(chunk)
+        }
         let chunked = headers.lowercased().contains("transfer-encoding: chunked")
         return Response(status: status, body: chunked ? try dechunk(raw) : raw)
     }
@@ -82,15 +110,29 @@ enum UnixHTTP {
         var out = Data(), idx = data.startIndex
         let crlf = Data("\r\n".utf8)
         while true {
-            guard let r = data.range(of: crlf, in: idx..<data.endIndex),
-                  let size = Int(String(decoding: data[idx..<r.lowerBound], as: UTF8.self), radix: 16)
+            guard let r = data.range(of: crlf, in: idx..<data.endIndex) else {
+                throw DaemonError.malformed
+            }
+            let sizeLine = String(decoding: data[idx..<r.lowerBound], as: UTF8.self)
+            let hexPart = sizeLine.split(separator: ";", maxSplits: 1).first
+                .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            guard !hexPart.isEmpty,
+                  hexPart.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 70) || ($0 >= 97 && $0 <= 102) }),
+                  let size = Int(hexPart, radix: 16),
+                  size >= 0
             else { throw DaemonError.malformed }
             if size == 0 { return out }
             let start = r.upperBound
-            guard start + size <= data.endIndex else { throw DaemonError.malformed }
-            out.append(data[start..<start + size])
-            idx = start + size + 2
-            if idx > data.endIndex { throw DaemonError.malformed }
+            let remaining = data.endIndex - start
+            guard size <= remaining, remaining - size >= 2, out.count + size <= maxBodyBytes else {
+                throw DaemonError.malformed
+            }
+            let end = start + size
+            guard data[end] == 0x0D && data[end + 1] == 0x0A else {
+                throw DaemonError.malformed
+            }
+            out.append(data[start..<end])
+            idx = end + 2
         }
     }
 }

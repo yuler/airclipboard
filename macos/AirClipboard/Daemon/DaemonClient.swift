@@ -106,14 +106,23 @@ struct DaemonClient: Sendable {
         }
         return (try? JSONDecoder().decode(PushResponse.self, from: res.body)) ?? PushResponse()
     }
+    private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+
+    private static func escapeSegment(_ value: String) throws -> String {
+        guard !value.isEmpty,
+              let escaped = value.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed)
+        else { throw DaemonError.malformed }
+        return escaped
+    }
+
     func pull() throws { _ = try call("POST", "/pull") }
     func writeRecent(id: String) throws {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         _ = try call("POST", "/recent/\(esc)/write")
     }
     @discardableResult
     func rebroadcastRecent(id: String) throws -> PushResponse {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/rebroadcast", body: nil)
         guard (200..<300).contains(res.status) else {
             let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -125,8 +134,8 @@ struct DaemonClient: Sendable {
         return (try? JSONDecoder().decode(PushResponse.self, from: res.body)) ?? PushResponse()
     }
     func downloadRecent(id: String) throws -> String {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/download", body: nil)
+        let esc = try Self.escapeSegment(id)
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/\(esc)/download", body: nil, timeoutSeconds: 600)
         guard (200..<300).contains(res.status) else {
             let msg = String(decoding: res.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             if !msg.isEmpty {
@@ -137,11 +146,11 @@ struct DaemonClient: Sendable {
         return try decode(DownloadRecentResponse.self, res).savedPath
     }
     func recentMedia(id: String) throws -> Data {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         return try call("GET", "/recent/\(esc)/media").body
     }
     func deleteRecent(id: String) throws {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         _ = try call("DELETE", "/recent/\(esc)")
     }
     func clearRecent() throws {
@@ -157,11 +166,11 @@ struct DaemonClient: Sendable {
         return try decode(DaemonStatus.self, call("POST", "/groups", json: payload))
     }
     func switchGroup(id: String) throws -> DaemonStatus {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         return try decode(DaemonStatus.self, call("POST", "/groups/\(esc)/activate"))
     }
     func deleteGroup(id: String) throws -> DaemonStatus {
-        let esc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let esc = try Self.escapeSegment(id)
         return try decode(DaemonStatus.self, call("DELETE", "/groups/\(esc)"))
     }
     func listGuests() throws -> [GuestSession] { try decode([GuestSession].self, call("GET", "/guest")) }
@@ -173,17 +182,23 @@ struct DaemonClient: Sendable {
         ]))
     }
     func closeGuest(channelId: String) throws {
-        let esc = channelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? channelId
+        let esc = try Self.escapeSegment(channelId)
         _ = try call("DELETE", "/guest/\(esc)")
     }
     func pushBatch(paths: [String]) throws -> BatchPushResponse {
-        try decode(BatchPushResponse.self, call("POST", "/push-batch", json: ["paths": paths]))
+        let body = try JSONSerialization.data(withJSONObject: ["paths": paths], options: [.withoutEscapingSlashes])
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/push-batch", body: body, timeoutSeconds: 300)
+        guard (200..<300).contains(res.status) else { throw DaemonError.http(res.status) }
+        return try decode(BatchPushResponse.self, res)
     }
     func saveBatch(batchId: String, dir: String? = nil) throws -> BatchSaveResponse {
-        let esc = batchId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? batchId
+        let esc = try Self.escapeSegment(batchId)
         var payload: [String: Any] = [:]
         if let dir, !dir.isEmpty { payload["dir"] = dir }
-        return try decode(BatchSaveResponse.self, call("POST", "/recent/batch/\(esc)/save", json: payload))
+        let body = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
+        let res = try UnixHTTP.request(path: socketPath, method: "POST", route: "/recent/batch/\(esc)/save", body: body, timeoutSeconds: 300)
+        guard (200..<300).contains(res.status) else { throw DaemonError.http(res.status) }
+        return try decode(BatchSaveResponse.self, res)
     }
 
     /// Streams `/events` forever, reconnecting with backoff; cancel the consuming task to stop.
@@ -194,13 +209,17 @@ struct DaemonClient: Sendable {
             let task = Task.detached {
                 var delay: UInt64 = 500_000_000
                 while !Task.isCancelled {
-                    if let fd = try? UnixHTTP.connect(path: path) {
-                        box.set(fd)
-                        delay = 500_000_000
-                        Self.pump(fd: fd, into: cont)
-                        box.set(-1)
+                    if let fd = try? UnixHTTP.connect(path: path, timeoutSeconds: nil) {
+                        if box.set(fd) {
+                            let ranOK = Self.pump(fd: fd, into: cont)
+                            if ranOK {
+                                delay = 500_000_000
+                            }
+                            box.clear(fd)
+                        }
                         close(fd)
                     }
+                    if Task.isCancelled { break }
                     try? await Task.sleep(nanoseconds: delay)
                     delay = min(delay * 2, 5_000_000_000)
                 }
@@ -210,29 +229,114 @@ struct DaemonClient: Sendable {
         }
     }
 
-    private static func pump(fd: Int32, into cont: AsyncStream<DaemonEvent>.Continuation) {
+    private static let maxSSEBufferBytes = 1024 * 1024
+
+    private static func pump(fd: Int32, into cont: AsyncStream<DaemonEvent>.Continuation) -> Bool {
         guard (try? UnixHTTP.sendRequest(fd: fd, method: "GET", path: "/events", body: nil)) != nil,
-              let head = try? UnixHTTP.readHead(fd: fd), head.status == 200 else { return }
-        var buf = head.rest
-        while true {
-            while let r = buf.range(of: Data("\n".utf8)) {
-                let line = String(decoding: buf[..<r.lowerBound], as: UTF8.self).trimmingCharacters(in: .whitespaces)
-                buf.removeSubrange(..<r.upperBound)
+              let head = try? UnixHTTP.readHead(fd: fd), head.status == 200 else { return false }
+        let isChunked = head.headers.lowercased().contains("transfer-encoding: chunked")
+        var rawBuf = head.rest
+        var sseBuf = Data()
+        var chunkRemaining: Int? = nil
+        var skipChunkCRLF = false
+        let crlf = Data("\r\n".utf8)
+        let nl = Data("\n".utf8)
+        var receivedEvent = false
+
+        func drainSSELines() -> Bool {
+            if sseBuf.count > maxSSEBufferBytes { return false }
+            while let r = sseBuf.range(of: nl) {
+                let line = String(decoding: sseBuf[..<r.lowerBound], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                sseBuf.removeSubrange(..<r.upperBound)
                 if line.hasPrefix("data:"),
                    let ev = try? JSONDecoder().decode(DaemonEvent.self, from: Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8)) {
+                    receivedEvent = true
                     cont.yield(ev)
                 }
             }
-            guard let chunk = UnixHTTP.readSome(fd) else { return }
-            buf.append(chunk)
+            return true
+        }
+
+        while true {
+            if isChunked {
+                // Incrementally decode HTTP/1.1 chunked framing so JSON lines split
+                // across chunks are reassembled without injecting chunk sizes.
+                parseLoop: while !rawBuf.isEmpty {
+                    if skipChunkCRLF {
+                        guard rawBuf.count >= 2 else { break parseLoop }
+                        rawBuf.removeFirst(2)
+                        skipChunkCRLF = false
+                        continue
+                    }
+                    if let rem = chunkRemaining {
+                        let take = min(rem, rawBuf.count)
+                        sseBuf.append(rawBuf.prefix(take))
+                        rawBuf.removeFirst(take)
+                        if take == rem {
+                            chunkRemaining = nil
+                            skipChunkCRLF = true
+                        } else {
+                            chunkRemaining = rem - take
+                        }
+                    } else {
+                        guard let r = rawBuf.range(of: crlf) else {
+                            if rawBuf.count > 64 { return receivedEvent }
+                            break parseLoop
+                        }
+                        let sizeLine = String(decoding: rawBuf[..<r.lowerBound], as: UTF8.self)
+                        let hexPart = sizeLine.split(separator: ";", maxSplits: 1).first
+                            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+                        rawBuf.removeSubrange(..<r.upperBound)
+                        guard let size = Int(hexPart, radix: 16), size >= 0 else {
+                            return receivedEvent
+                        }
+                        if size == 0 {
+                            _ = drainSSELines()
+                            return receivedEvent
+                        }
+                        chunkRemaining = size
+                    }
+                }
+            } else if !rawBuf.isEmpty {
+                sseBuf.append(rawBuf)
+                rawBuf.removeAll(keepingCapacity: true)
+            }
+
+            if !drainSSELines() { return receivedEvent }
+            guard let chunk = UnixHTTP.readSome(fd) else { return receivedEvent }
+            rawBuf.append(chunk)
         }
     }
 }
 
-/// Lets termination unblock a pending read() by shutting the socket down.
+/// Lets termination unblock a pending read() by shutting the socket down, and closes
+/// any fd attached after termination has already fired.
 private final class FDBox: @unchecked Sendable {
     private let lock = NSLock()
     private var fd: Int32 = -1
-    func set(_ v: Int32) { lock.lock(); fd = v; lock.unlock() }
-    func shutdown() { lock.lock(); if fd >= 0 { Darwin.shutdown(fd, SHUT_RDWR) }; lock.unlock() }
+    private var closed = false
+
+    func set(_ v: Int32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if closed {
+            Darwin.shutdown(v, SHUT_RDWR)
+            return false
+        }
+        fd = v
+        return true
+    }
+
+    func clear(_ v: Int32) {
+        lock.lock()
+        if fd == v { fd = -1 }
+        lock.unlock()
+    }
+
+    func shutdown() {
+        lock.lock()
+        closed = true
+        if fd >= 0 { Darwin.shutdown(fd, SHUT_RDWR) }
+        lock.unlock()
+    }
 }

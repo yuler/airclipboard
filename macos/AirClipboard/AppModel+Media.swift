@@ -286,21 +286,30 @@ extension AppModel {
     }
 
     func saveImageToDownloads(id: String, filename: String?, mime: String?, savedPath: String?) async {
-        guard let data = await loadMediaData(id: id, savedPath: savedPath) else {
-            onBroadcastFeedback?(BroadcastFeedback(
-                succeeded: false,
-                title: String(localized: "Save failed"),
-                detail: String(localized: "Image data is no longer available.")
-            ))
-            return
-        }
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
         let preferred = MediaFormatters.suggestedFilename(filename: filename, mime: mime)
         let dest = MediaFormatters.uniqueURL(in: downloads, preferredFilename: preferred)
         do {
             try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-            try data.write(to: dest, options: [.atomic])
+            if let savedPath, !savedPath.isEmpty, FileManager.default.fileExists(atPath: savedPath) {
+                let srcURL = URL(fileURLWithPath: savedPath)
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.copyItem(at: srcURL, to: dest)
+                    FileQuarantine.apply(to: dest)
+                }.value
+            } else {
+                guard let data = await loadMediaData(id: id, savedPath: savedPath) else {
+                    onBroadcastFeedback?(BroadcastFeedback(
+                        succeeded: false,
+                        title: String(localized: "Save failed"),
+                        detail: String(localized: "Image data is no longer available.")
+                    ))
+                    return
+                }
+                try data.write(to: dest, options: [.atomic])
+                FileQuarantine.apply(to: dest)
+            }
             onBroadcastFeedback?(BroadcastFeedback(
                 succeeded: true,
                 title: String(localized: "Saved to Downloads"),
@@ -316,13 +325,18 @@ extension AppModel {
     }
 
     func saveImageWithPanel(id: String, filename: String?, mime: String?, savedPath: String?) async {
-        guard let data = await loadMediaData(id: id, savedPath: savedPath) else {
-            onBroadcastFeedback?(BroadcastFeedback(
-                succeeded: false,
-                title: String(localized: "Save failed"),
-                detail: String(localized: "Image data is no longer available.")
-            ))
-            return
+        let hasLocalSource = savedPath.map { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) } ?? false
+        var loadedData: Data?
+        if !hasLocalSource {
+            loadedData = await loadMediaData(id: id, savedPath: savedPath)
+            guard loadedData != nil else {
+                onBroadcastFeedback?(BroadcastFeedback(
+                    succeeded: false,
+                    title: String(localized: "Save failed"),
+                    detail: String(localized: "Image data is no longer available.")
+                ))
+                return
+            }
         }
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
@@ -333,7 +347,19 @@ extension AppModel {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         do {
-            try data.write(to: dest, options: [.atomic])
+            if hasLocalSource, let savedPath {
+                let srcURL = URL(fileURLWithPath: savedPath)
+                try await Task.detached(priority: .userInitiated) {
+                    if FileManager.default.fileExists(atPath: dest.path) {
+                        try FileManager.default.removeItem(at: dest)
+                    }
+                    try FileManager.default.copyItem(at: srcURL, to: dest)
+                    FileQuarantine.apply(to: dest)
+                }.value
+            } else if let data = loadedData {
+                try data.write(to: dest, options: [.atomic])
+                FileQuarantine.apply(to: dest)
+            }
             onBroadcastFeedback?(BroadcastFeedback(
                 succeeded: true,
                 title: String(localized: "Image saved"),
@@ -367,7 +393,19 @@ extension AppModel {
                 ))
                 return
             }
-            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            let fileURL = URL(fileURLWithPath: path)
+            // Always quarantine remote files and refuse to execute non-allowlisted
+            // extensions (.terminal, .command, .app, .inetloc, .workflow, etc.).
+            if item.remoteID != nil {
+                FileQuarantine.apply(to: fileURL)
+                let checkName = item.filename ?? fileURL.lastPathComponent
+                if !FileMetadataHelper.isSafeOpenableFileExtension(for: checkName)
+                    || !FileMetadataHelper.isSafeOpenableFileExtension(for: fileURL.lastPathComponent) {
+                    NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                    return
+                }
+            }
+            NSWorkspace.shared.open(fileURL)
             return
         }
         guard item.isImage else { return }

@@ -27,18 +27,52 @@ struct HistoryStorage {
         }
     }
 
+    static let maxDecodedPixelEdge: Int = 4096
+
+    /// Writes `data` to `dest` atomically via a `0600` temp file in the same directory
+    /// so sensitive files are never created with world-readable default permissions.
+    static func writePrivateAtomic(data: Data, to dest: URL) throws {
+        let dir = dest.deletingLastPathComponent()
+        try FileManager.default.createDirectory(
+            at: dir,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let tmp = dir.appendingPathComponent(".tmp-\(UUID().uuidString)")
+        let fd = Darwin.open(tmp.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        guard fd >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        var closed = false
+        defer {
+            if !closed { Darwin.close(fd) }
+            try? FileManager.default.removeItem(at: tmp)
+        }
+        var written = 0
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            while written < data.count {
+                let n = Darwin.write(fd, base + written, data.count - written)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                }
+                written += n
+            }
+        }
+        Darwin.close(fd)
+        closed = true
+        if Darwin.rename(tmp.path, dest.path) != 0 {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+    }
+
     func saveItems(_ items: [HistoryItem]) {
         do {
-            let dir = storageURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(items)
-            try data.write(to: storageURL, options: [.atomic])
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: storageURL.path
-            )
+            try Self.writePrivateAtomic(data: data, to: storageURL)
         } catch {
             // Non-fatal: keep in-memory history intact.
         }
@@ -48,9 +82,7 @@ struct HistoryStorage {
         let ext = mime == "image/jpeg" ? "jpg" : "png"
         let fileURL = mediaDirectoryURL.appendingPathComponent("\(id.uuidString).\(ext)")
         do {
-            try FileManager.default.createDirectory(at: mediaDirectoryURL, withIntermediateDirectories: true)
-            try data.write(to: fileURL, options: [.atomic])
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            try Self.writePrivateAtomic(data: data, to: fileURL)
             return fileURL.path
         } catch {
             return nil
@@ -58,8 +90,11 @@ struct HistoryStorage {
     }
 
     func removeMediaFileIfManaged(path: String?) {
-        guard let path, path.hasPrefix(mediaDirectoryURL.path) else { return }
-        try? FileManager.default.removeItem(atPath: path)
+        guard let path else { return }
+        let cleanDir = mediaDirectoryURL.standardizedFileURL.path + "/"
+        let cleanPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        guard cleanPath.hasPrefix(cleanDir) else { return }
+        try? FileManager.default.removeItem(atPath: cleanPath)
     }
 
     func removeAllPersistedFiles() {
@@ -105,12 +140,14 @@ struct HistoryStorage {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         if let maxPixelSize, maxPixelSize > 0 {
-            options[kCGImageSourceThumbnailMaxPixelSize] = Int(ceil(maxPixelSize))
+            options[kCGImageSourceThumbnailMaxPixelSize] = min(Int(ceil(maxPixelSize)), maxDecodedPixelEdge)
         } else if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let w = props[kCGImagePropertyPixelWidth] as? Int,
                   let h = props[kCGImagePropertyPixelHeight] as? Int,
                   max(w, h) > 0 {
-            options[kCGImageSourceThumbnailMaxPixelSize] = max(w, h)
+            options[kCGImageSourceThumbnailMaxPixelSize] = min(max(w, h), maxDecodedPixelEdge)
+        } else {
+            options[kCGImageSourceThumbnailMaxPixelSize] = maxDecodedPixelEdge
         }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
