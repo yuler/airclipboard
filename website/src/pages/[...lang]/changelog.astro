@@ -1,0 +1,34 @@
+---
+import { GITHUB_URL } from "../../config.ts";
+import { HOME } from "../../i18n/home.ts";
+import Article from "../../layouts/Article.astro";
+import { langPaths } from "../../lib/i18n.ts";
+import { getChangelog } from "../../lib/releases.ts";
+
+export const getStaticPaths = langPaths;
+const { lang } = Astro.props;
+const t = HOME[lang].changelog;
+const releases = await getChangelog();
+---
+
+<Article lang={lang} page="changelog" title={t.title} lead={t.lead}>
+  {releases.length === 0 && <p class="empty"><a href={`${GITHUB_URL}/releases`}>{t.empty}</a></p>}
+  {releases.map((r) => (
+    <section>
+      <h2><a href={r.url}>{t.lines[r.line]} {r.version}</a> <time datetime={r.date}>{r.date}</time></h2>
+      {r.changes.length ? (
+        <ul lang="en">{r.changes.map((c) => <li><a href={c.url}>{c.text}</a></li>)}</ul>
+      ) : <p>{t.minor}</p>}
+    </section>
+  ))}
+</Article>
+
+<style>
+  section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+  h2 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; margin-bottom: 0.75rem; font-size: 1.2rem; }
+  time { font-size: 0.88rem; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+  ul { padding-left: 1.1rem; list-style: disc; color: var(--fg2); }
+  li { padding-block: 0.2rem; overflow-wrap: anywhere; }
+  p { color: var(--muted); }
+  .empty { margin-top: 2rem; text-decoration: underline; }
+</style>

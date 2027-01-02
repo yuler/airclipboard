@@ -1,0 +1,55 @@
+---
+import { GITHUB_URL } from "../config.ts";
+import { HOME } from "../i18n/home.ts";
+import { href, type Lang } from "../lib/i18n.ts";
+
+type Props = { lang: Lang };
+const { lang } = Astro.props;
+const { footer: t, nav } = HOME[lang];
+const columns = [
+  { title: t.product, links: [
+    [nav.download, `${href(lang)}#download`],
+    [t.changelog, href(lang, "changelog")],
+    ["GitHub", GITHUB_URL],
+  ] },
+  { title: t.help, links: [
+    [t.support, href(lang, "support")],
+    [t.privacy, href(lang, "privacy")],
+    [t.terms, href(lang, "terms")],
+  ] },
+];
+---
+
+<footer>
+  <div class="wrap grid">
+    <div class="about">
+      <strong>AirClipboard</strong>
+      <p>{t.tagline}</p>
+      <p class="legal">© {new Date().getFullYear()} yuler</p>
+    </div>
+    {columns.map((c) => (
+      <nav aria-label={c.title}>
+        <h2>{c.title}</h2>
+        <ul>{c.links.map(([label, url]) => <li><a href={url}>{label}</a></li>)}</ul>
+      </nav>
+    ))}
+  </div>
+</footer>
+
+<style>
+  footer { border-top: 1px solid var(--border); background: var(--panel); font-size: 0.92rem; }
+  .grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 2rem; padding-block: 3rem calc(3rem + env(safe-area-inset-bottom)); }
+  .about { display: grid; gap: 0.4rem; align-content: start; }
+  .about p { max-width: 22em; color: var(--fg2); }
+  .about .legal { margin-top: 0.75rem; color: var(--muted); font-size: 0.84rem; }
+  h2 { margin-bottom: 0.4rem; font-size: 0.92rem; font-weight: 600; letter-spacing: 0; }
+  li a { display: inline-block; padding-block: 0.35rem; color: var(--fg2); }
+  @media (hover: hover) {
+    li a:hover { color: var(--fg); }
+  }
+  @media (max-width: 680px) {
+    .grid { grid-template-columns: 1fr 1fr; }
+    .about { grid-column: 1 / -1; }
+    li a { padding-block: 0.6rem; }
+  }
+</style>

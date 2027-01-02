@@ -12,7 +12,7 @@ Multi-platform encrypted clipboard sync. See [`README.md`](./README.md) for the 
 | `cli/`         | Go CLI / daemon / TUI                                                    |
 | `macos/`       | Swift menu bar app                                                       |
 | `ios/`         | Swift AppIntent + Share Extension                                        |
-| `website/`     | Static landing page + installer (`website/public`)                       |
+| `website/`     | Astro landing page + installer (`website/public`)                        |
 | `plugins/`     | Ecosystem plugins (e.g. `plugins/omarchy/`)                              |
 | `spec/`        | Protocol docs + cross-language E2EE test vectors                         |
 | `docs/`        | Architecture and ADRs                                                    |
@@ -32,7 +32,7 @@ Run `mise run menu` for the interactive picker, or invoke tasks directly:
 | `mise run macos:install`      | Build local Release `AirClipboard Dev.app` into `/Applications/` & launch        |
 | `mise run macos:install:prod` | Download latest production DMG from GitHub Releases into `/Applications/`        |
 | `mise run ios:gen`            | Generate `ios/AirClipboard.xcodeproj` via XcodeGen                               |
-| `mise run website:dev`        | Serve `website/public` locally with Bun                                          |
+| `mise run website:dev`        | Start the Astro dev server for `website/`                                        |
 
 ## Rules
 

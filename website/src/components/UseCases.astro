@@ -1,0 +1,31 @@
+---
+// Holds the testimonials slot until there are real quotes we have permission to publish.
+import { HOME } from "../i18n/home.ts";
+import type { Lang } from "../lib/i18n.ts";
+
+type Props = { lang: Lang };
+const { lang } = Astro.props;
+const t = HOME[lang].cases;
+---
+
+<div class="band">
+  <section class="wrap section">
+    <h2>{t.title}</h2>
+    <ul>
+      {t.items.map(([route, clip, body]) => (
+        <li><h3>{route}</h3><code>{clip}</code><p>{body}</p></li>
+      ))}
+    </ul>
+  </section>
+</div>
+
+<style>
+  .band { border-block: 1px solid var(--border); background: var(--panel); }
+  ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 4vw, 3rem); }
+  li { display: grid; gap: 0.8rem; align-content: start; min-width: 0; }
+  code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.8rem 1rem; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); font: 600 0.95rem var(--mono); }
+  p { color: var(--fg2); font-size: 0.95rem; }
+  @media (max-width: 800px) {
+    ul { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  }
+</style>

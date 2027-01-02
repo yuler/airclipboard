@@ -1,0 +1,30 @@
+---
+import { ISSUES_URL, DOCS, DOC_SLUGS } from "../../i18n/docs.ts";
+import { SUPPORT_EMAIL } from "../../config.ts";
+import Article from "../../layouts/Article.astro";
+import { langPaths } from "../../lib/i18n.ts";
+
+export const getStaticPaths = () =>
+  langPaths().flatMap(({ params, props }) =>
+    DOC_SLUGS.map((doc) => ({ params: { ...params, doc }, props: { ...props, doc } })));
+
+const { lang, doc } = Astro.props;
+const t = DOCS[lang][doc];
+---
+
+<Article lang={lang} page={doc} title={t.title} lead={t.lead} updated={t.updated}>
+  {doc === "support" && (
+    <p class="contact">
+      <a class="btn" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+      <a class="btn secondary" href={ISSUES_URL}>GitHub Issues</a>
+    </p>
+  )}
+  {t.sections.map(([heading, body]) => <section><h2>{heading}</h2><p>{body}</p></section>)}
+</Article>
+
+<style>
+  .contact { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+  section { margin-top: 2.25rem; }
+  h2 { margin-bottom: 0.5rem; font-size: 1.2rem; }
+  section p { color: var(--fg2); }
+</style>
