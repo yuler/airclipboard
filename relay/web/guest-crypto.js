@@ -10,7 +10,12 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
+  const B64URL_RE = /^[A-Za-z0-9_-]*$/;
+
   function fromBase64Url(str) {
+    if (typeof str !== "string" || !B64URL_RE.test(str) || str.length % 4 === 1) {
+      throw new Error("Invalid base64url input");
+    }
     const base64 = str.replace(/-/g, "+").replace(/_/g, "/");
     const pad = base64.length % 4 === 0 ? "" : "=".repeat(4 - (base64.length % 4));
     const bin = atob(base64 + pad);
@@ -65,16 +70,28 @@
   }
 
   async function decryptEnvelope(channel, aesKey, envelope) {
-    if (!envelope || envelope.v !== 1) throw new Error("Unsupported envelope version");
+    if (!envelope || typeof envelope !== "object" || envelope.v !== 1) {
+      throw new Error("Unsupported envelope version");
+    }
     const nonce = fromBase64Url(envelope.nonce);
+    if (nonce.length !== 12) {
+      throw new Error("Invalid AES-GCM nonce length");
+    }
     const ct = fromBase64Url(envelope.ciphertext);
+    if (ct.length < 16) {
+      throw new Error("Invalid ciphertext length");
+    }
     const aad = encoder.encode(`v1:${channel}`);
     const pt = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: aad },
+      { name: "AES-GCM", iv: nonce, additionalData: aad, tagLength: 128 },
       aesKey,
       ct
     );
-    return JSON.parse(decoder.decode(pt));
+    const parsed = JSON.parse(decoder.decode(pt));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid decrypted payload");
+    }
+    return parsed;
   }
 
   return { fromBase64Url, toBase64Url, randomId, importAesKey, encryptEnvelope, decryptEnvelope };
