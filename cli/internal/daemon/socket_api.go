@@ -104,6 +104,7 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 		writeJSON(w, d.Status())
 	})
 	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, crypto.MaxEnvelopeBytes+64*1024)
 		var body struct {
 			Text            string  `json:"text"`
 			ImagePath       string  `json:"image_path"`
@@ -142,6 +143,11 @@ func (d *Daemon) socketMux(rootCtx context.Context) http.Handler {
 		case body.ImagePath != "" || body.ImageBase64 != "":
 			var raw []byte
 			if body.ImagePath != "" {
+				info, statErr := os.Stat(body.ImagePath)
+				if statErr != nil || info.IsDir() || info.Size() > 32*1024*1024 {
+					http.Error(w, "invalid or oversized image_path", http.StatusBadRequest)
+					return
+				}
 				raw, err = os.ReadFile(body.ImagePath)
 				if err != nil {
 					http.Error(w, "failed to read image_path: "+err.Error(), http.StatusBadRequest)

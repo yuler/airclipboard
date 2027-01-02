@@ -187,21 +187,42 @@ func defaultBatchSaveDir(itemCount int) (string, error) {
 	return downloads, nil
 }
 
-func uniqueDestPath(dir, filename string) string {
+func uniqueDestPath(dir, filename string) (string, error) {
+	cleanDir := filepath.Clean(dir)
 	safe := sanitizeFilename(filename)
-	candidate := filepath.Join(dir, safe)
-	if _, err := os.Stat(candidate); errors.Is(err, os.ErrNotExist) {
-		return candidate
+	check := func(p string) (string, bool, error) {
+		clean := filepath.Clean(p)
+		if !strings.HasPrefix(clean, cleanDir+string(filepath.Separator)) {
+			return "", false, errors.New("resolved destination escapes target directory")
+		}
+		_, err := os.Lstat(clean)
+		if errors.Is(err, os.ErrNotExist) {
+			return clean, true, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+		return clean, false, nil
+	}
+	if c, ok, err := check(filepath.Join(cleanDir, safe)); err != nil {
+		return "", err
+	} else if ok {
+		return c, nil
 	}
 	ext := filepath.Ext(safe)
 	stem := strings.TrimSuffix(safe, ext)
 	for i := 1; i < 1000; i++ {
-		c := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, i, ext))
-		if _, err := os.Stat(c); errors.Is(err, os.ErrNotExist) {
-			return c
+		if c, ok, err := check(filepath.Join(cleanDir, fmt.Sprintf("%s (%d)%s", stem, i, ext))); err != nil {
+			return "", err
+		} else if ok {
+			return c, nil
 		}
 	}
-	return filepath.Join(dir, fmt.Sprintf("%s-%d%s", stem, time.Now().UnixNano(), ext))
+	c := filepath.Clean(filepath.Join(cleanDir, fmt.Sprintf("%s-%d%s", stem, time.Now().UnixNano(), ext)))
+	if !strings.HasPrefix(c, cleanDir+string(filepath.Separator)) {
+		return "", errors.New("resolved destination escapes target directory")
+	}
+	return c, nil
 }
 
 func copyFileAtomic(src, dst string) error {
@@ -210,7 +231,8 @@ func copyFileAtomic(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	// O_CREATE|O_EXCL refuses to follow an existing or dangling symlink at dst.
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -222,12 +244,25 @@ func copyFileAtomic(src, dst string) error {
 	return out.Close()
 }
 
+func writeFileExclusive(dst string, data []byte) error {
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := out.Write(data); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}
+
 // SaveBatch saves every item in batchID into targetDir (auto-creating
 // ~/Downloads/AirClipboard-YYYYMMDD-HHMM/ when targetDir is empty and >=2 items).
 // Undownloaded LAN-only blobs are fetched on demand.
 func (d *Daemon) SaveBatch(ctx context.Context, batchID, targetDir string) (BatchSaveResult, error) {
-	if strings.TrimSpace(batchID) == "" {
-		return BatchSaveResult{}, fmt.Errorf("%w: empty batch_id", ErrInvalidConfig)
+	if !crypto.ValidBlobID(batchID) {
+		return BatchSaveResult{}, fmt.Errorf("%w: invalid batch_id", ErrInvalidConfig)
 	}
 	d.mu.Lock()
 	items := d.batchItemsLocked(batchID)
@@ -244,7 +279,7 @@ func (d *Daemon) SaveBatch(ctx context.Context, batchID, targetDir string) (Batc
 			return BatchSaveResult{}, err
 		}
 	}
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return BatchSaveResult{}, err
 	}
 
@@ -258,7 +293,11 @@ func (d *Daemon) SaveBatch(ctx context.Context, batchID, targetDir string) (Batc
 		if name == "" {
 			name = item.ID + extForMime(item.Mime)
 		}
-		dest := uniqueDestPath(destDir, name)
+		dest, err := uniqueDestPath(destDir, name)
+		if err != nil {
+			res.Failed = append(res.Failed, BatchSkippedItem{Path: name, Reason: err.Error()})
+			continue
+		}
 
 		if item.LANOnly && item.BlobID != "" && item.SavedPath == "" {
 			savedPath, _, err := d.DownloadRecentBlob(ctx, item.ID)
@@ -283,7 +322,7 @@ func (d *Daemon) SaveBatch(ctx context.Context, batchID, targetDir string) (Batc
 			res.Failed = append(res.Failed, BatchSkippedItem{Path: name, Reason: err.Error()})
 			continue
 		}
-		if err := os.WriteFile(dest, raw, 0o644); err != nil {
+		if err := writeFileExclusive(dest, raw); err != nil {
 			res.Failed = append(res.Failed, BatchSkippedItem{Path: name, Reason: err.Error()})
 			continue
 		}
@@ -301,8 +340,8 @@ func (d *Daemon) WriteBatchToClipboard(batchID string) ([]string, error) {
 // WriteBatchToClipboardContext auto-downloads any undownloaded LAN blobs in
 // batchID and writes the local file paths to the system clipboard.
 func (d *Daemon) WriteBatchToClipboardContext(ctx context.Context, batchID string) ([]string, error) {
-	if strings.TrimSpace(batchID) == "" {
-		return nil, fmt.Errorf("%w: empty batch_id", ErrInvalidConfig)
+	if !crypto.ValidBlobID(batchID) {
+		return nil, fmt.Errorf("%w: invalid batch_id", ErrInvalidConfig)
 	}
 	d.mu.Lock()
 	items := d.batchItemsLocked(batchID)

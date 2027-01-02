@@ -136,6 +136,23 @@ func ApplyEXIFOrientation(img image.Image, orientation int) image.Image {
 	return dst
 }
 
+const (
+	MaxImageDimension = 16384
+	MaxImagePixels    = 64 * 1000 * 1000 // 64 MP decompression bomb cap
+)
+
+// ImageDimensionsSafe reports whether decoded image dimensions stay within safe
+// memory limits to prevent decompression bombs.
+func ImageDimensionsSafe(width, height int) bool {
+	if width <= 0 || height <= 0 {
+		return false
+	}
+	if width > MaxImageDimension || height > MaxImageDimension {
+		return false
+	}
+	return int64(width)*int64(height) <= MaxImagePixels
+}
+
 // NormalizeImageToPNG converts non-PNG image bytes (such as JPEG or GIF) into
 // upright PNG bytes (baking any JPEG EXIF Orientation 1–8 into pixels) for
 // reliable clipboard paste compatibility. Already-PNG payloads or undecodable
@@ -146,6 +163,14 @@ func NormalizeImageToPNG(data []byte, mime string) ([]byte, string) {
 	}
 	if mime == "image/png" || bytes.HasPrefix(data, pngMagic) {
 		return data, "image/png"
+	}
+	if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr == nil {
+		if !ImageDimensionsSafe(cfg.Width, cfg.Height) {
+			if mime == "" {
+				mime = "image/png"
+			}
+			return data, mime
+		}
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

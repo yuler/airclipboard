@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	wsSendBuffer = 32
-	wsWriteWait  = 5 * time.Second
-	wsPingPeriod = 30 * time.Second
-	wsPongWait   = 65 * time.Second
+	wsSendBuffer       = 32
+	wsWriteWait        = 5 * time.Second
+	wsPingPeriod       = 30 * time.Second
+	wsPongWait         = 65 * time.Second
+	maxDirectWSClients = 32
 )
 
 var directWSUpgrader = websocket.Upgrader{
@@ -183,6 +184,11 @@ func (d *Daemon) handleDirectWS(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(provided) != len(chID) || subtle.ConstantTimeCompare([]byte(provided), []byte(chID)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if d.wsHub.Count() >= maxDirectWSClients {
+		http.Error(w, "too many websocket connections", http.StatusServiceUnavailable)
 		return
 	}
 

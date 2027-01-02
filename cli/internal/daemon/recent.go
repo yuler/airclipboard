@@ -84,6 +84,9 @@ func (d *Daemon) recordRecentLocked(item RecentPayload, env *crypto.WireEnvelope
 		}
 		if len(next) >= maxRecentPayloads {
 			d.removeCachedPayloadFileLocked(existing.SavedPath)
+			if existing.BlobID != "" && d.blobs != nil {
+				delete(d.blobs, existing.BlobID)
+			}
 			continue
 		}
 		next = append(next, existing)
@@ -212,9 +215,14 @@ func (d *Daemon) Recent() []RecentPayload {
 }
 
 func (d *Daemon) loadRecentMediaBytes(item RecentPayload) ([]byte, error) {
+	if item.LANOnly {
+		return nil, errors.New("LAN blob exceeds inline media memory limit")
+	}
 	if item.SavedPath != "" {
-		if raw, err := os.ReadFile(item.SavedPath); err == nil && len(raw) > 0 {
-			return raw, nil
+		if info, statErr := os.Stat(item.SavedPath); statErr == nil && !info.IsDir() && info.Size() > 0 && info.Size() <= crypto.MaxMediaBytes {
+			if raw, err := os.ReadFile(item.SavedPath); err == nil && len(raw) > 0 {
+				return raw, nil
+			}
 		}
 	}
 	d.mu.Lock()
@@ -496,10 +504,20 @@ func (d *Daemon) SyncHistory(ctx context.Context) (int, error) {
 	var maxClearTS int64
 	deleted := make(map[string]struct{})
 	for _, env := range items {
+		if !crypto.ValidMessageID(env.ID) {
+			continue
+		}
 		p, err := crypto.DecryptEnvelope(encKey, chID, env)
 		if err != nil {
 			continue
 		}
+		if p.BatchID != "" && !crypto.ValidBlobID(p.BatchID) {
+			continue
+		}
+		if p.IsLANBlob() && !crypto.ValidBlobID(p.BlobID) {
+			continue
+		}
+		p.Thumbnail = sanitizeThumbnailBase64(p.Thumbnail)
 		switch p.Op {
 		case crypto.OpClear:
 			if p.TS > maxClearTS {

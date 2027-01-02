@@ -136,6 +136,9 @@ type Daemon struct {
 	sseMu   sync.Mutex
 	sseSubs map[chan Event]struct{}
 	wsHub   *wsHub
+
+	blobUploadSem           chan struct{}
+	allowLoopbackDirectURLs bool
 }
 
 // New creates a Headless Daemon. If cfg is nil, the daemon starts in unpaired mode
@@ -145,14 +148,15 @@ func New(cfg *config.Config, clip clipboard.Provider, socketPath string) (*Daemo
 		clip = clipboard.NewSystemProvider()
 	}
 	d := &Daemon{
-		clip:       clip,
-		socketPath: socketPath,
-		seenIDs:    make(map[string]time.Time),
-		peers:      make(map[string]PeerInfo),
-		blobs:      make(map[string]string),
-		guests:     make(map[string]*activeGuest),
-		sseSubs:    make(map[chan Event]struct{}),
-		wsHub:      newWSHub(),
+		clip:          clip,
+		socketPath:    socketPath,
+		seenIDs:       make(map[string]time.Time),
+		peers:         make(map[string]PeerInfo),
+		blobs:         make(map[string]string),
+		guests:        make(map[string]*activeGuest),
+		sseSubs:       make(map[chan Event]struct{}),
+		wsHub:         newWSHub(),
+		blobUploadSem: make(chan struct{}, maxBlobUploadConcurrency),
 	}
 	if cfg != nil {
 		if err := d.applyConfigLocked(cfg); err != nil {
@@ -305,6 +309,19 @@ func (d *Daemon) recordPeerLocked(senderID, name, route string, ts int64) (isNew
 		d.peers = make(map[string]PeerInfo)
 	}
 	prev, existed := d.peers[senderID]
+	if !existed && len(d.peers) >= maxPeers {
+		var oldestID string
+		var oldestTS int64
+		for id, p := range d.peers {
+			if oldestID == "" || p.LastSeenUnix < oldestTS {
+				oldestID = id
+				oldestTS = p.LastSeenUnix
+			}
+		}
+		if oldestID != "" {
+			delete(d.peers, oldestID)
+		}
+	}
 	if name == "" {
 		if existed && prev.Name != "" {
 			name = prev.Name
@@ -338,6 +355,10 @@ func (d *Daemon) emit(ev Event) {
 func (d *Daemon) markSeen(id string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.markSeenLocked(id)
+}
+
+func (d *Daemon) markSeenLocked(key string) bool {
 	now := time.Now()
 	if len(d.seenIDs) > 512 {
 		for k, ts := range d.seenIDs {
@@ -346,10 +367,38 @@ func (d *Daemon) markSeen(id string) bool {
 			}
 		}
 	}
-	if _, exists := d.seenIDs[id]; exists {
+	if _, exists := d.seenIDs[key]; exists {
 		return false
 	}
-	d.seenIDs[id] = now
+	if len(d.seenIDs) >= maxSeenIDs {
+		var oldestKey string
+		var oldestTS time.Time
+		for k, ts := range d.seenIDs {
+			if oldestKey == "" || ts.Before(oldestTS) {
+				oldestKey = k
+				oldestTS = ts
+			}
+		}
+		if oldestKey != "" {
+			delete(d.seenIDs, oldestKey)
+		}
+	}
+	d.seenIDs[key] = now
+	return true
+}
+
+func (d *Daemon) markEnvelopeSeen(env crypto.WireEnvelope) bool {
+	digestKey := "ct:" + envelopeDigest(env)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, exists := d.seenIDs[env.ID]; exists {
+		return false
+	}
+	if _, exists := d.seenIDs[digestKey]; exists {
+		return false
+	}
+	d.markSeenLocked(env.ID)
+	d.markSeenLocked(digestKey)
 	return true
 }
 
@@ -358,16 +407,38 @@ func (d *Daemon) handleIncoming(key []byte, channelID string, env crypto.WireEnv
 	if cfg == nil {
 		return ErrNotPaired
 	}
+	if !crypto.ValidMessageID(env.ID) {
+		return errors.New("invalid envelope id")
+	}
 	if env.SenderID == cfg.SenderID {
 		return nil // echo-loop prevention
 	}
-	if !d.markSeen(env.ID) {
-		return nil // cross-tier deduplication
-	}
+	// Authenticate ciphertext BEFORE recording seenIDs so unauthenticated
+	// messages cannot poison deduplication or grow seenIDs memory.
 	payload, err := crypto.DecryptEnvelope(key, channelID, env)
 	if err != nil {
 		return err
 	}
+	if !d.markEnvelopeSeen(env) {
+		return nil // cross-tier deduplication & ciphertext replay protection
+	}
+	// Restrict write-only guest senders to plain text and small inline media;
+	// guests must never issue history control ops or LAN blob/batch metadata.
+	if route == "guest" {
+		if payload.Op != "" {
+			return errors.New("guest channel cannot execute history control operations")
+		}
+		if payload.IsLANBlob() || payload.BlobID != "" || len(payload.DirectURLs) > 0 || payload.BatchID != "" {
+			return errors.New("guest channel cannot send LAN blob or batch metadata")
+		}
+	}
+	if payload.BatchID != "" && !crypto.ValidBlobID(payload.BatchID) {
+		return errors.New("invalid batch_id")
+	}
+	if payload.IsLANBlob() && !crypto.ValidBlobID(payload.BlobID) {
+		return errors.New("invalid blob_id")
+	}
+	payload.Thumbnail = sanitizeThumbnailBase64(payload.Thumbnail)
 	nowUnix := time.Now().UTC().Unix()
 	switch payload.Op {
 	case crypto.OpDelete:
@@ -619,6 +690,16 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 	if err != nil {
 		return nil, route, err
 	}
+	if payload.Op != "" {
+		return nil, route, nil
+	}
+	if payload.BatchID != "" && !crypto.ValidBlobID(payload.BatchID) {
+		return nil, route, errors.New("invalid batch_id")
+	}
+	if payload.IsLANBlob() && !crypto.ValidBlobID(payload.BlobID) {
+		return nil, route, errors.New("invalid blob_id")
+	}
+	payload.Thumbnail = sanitizeThumbnailBase64(payload.Thumbnail)
 	nowUnix := time.Now().UTC().Unix()
 	kind := payload.EffectiveKind()
 	if kind == crypto.KindImage || kind == crypto.KindFile {
@@ -657,6 +738,9 @@ func (d *Daemon) PullLatest(ctx context.Context) (*crypto.PlaintextPayload, stri
 		d.mu.Unlock()
 		d.emit(Event{Type: "clipboard_received", Sender: payload.Sender, Route: route})
 		return &payload, route, nil
+	}
+	if len(payload.Text) > crypto.MaxTextBytes {
+		return nil, route, errors.New("decrypted text exceeds 64 KiB cap")
 	}
 	d.mu.Lock()
 	d.lastClipHash = clipboard.HashText(payload.Text)
@@ -718,7 +802,7 @@ func (d *Daemon) directMux() http.Handler {
 			http.Error(w, err.Error(), http.StatusForbidden)
 			return
 		}
-		if env.SenderID != cfg.SenderID {
+		if env.SenderID != cfg.SenderID && d.markSeen("hello:"+envelopeDigest(env)) {
 			nowUnix := time.Now().UTC().Unix()
 			d.mu.Lock()
 			isNew := d.recordPeerLocked(env.SenderID, payload.Sender, "direct", nowUnix)
@@ -928,7 +1012,11 @@ func (d *Daemon) startSyncLoopsLocked() error {
 		d.directError = ""
 		d.mu.Unlock()
 
-		directSrv := &http.Server{Handler: d.directMux()}
+		directSrv := &http.Server{
+			Handler:           d.directMux(),
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       30 * time.Second,
+		}
 		d.directSrv = directSrv
 		go func() { _ = directSrv.Serve(directLn) }()
 		if warn := checkDirectFirewallWarning(boundAddr.String()); warn != "" {
@@ -999,7 +1087,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("unix socket failed at %s: %w", d.socketPath, err)
 		}
-		_ = os.Chmod(d.socketPath, 0o600)
+		if err := os.Chmod(d.socketPath, 0o600); err != nil {
+			_ = sockLn.Close()
+			_ = os.Remove(d.socketPath)
+			return fmt.Errorf("chmod unix socket %s: %w", d.socketPath, err)
+		}
 	}
 
 	d.syncMu.Lock()
@@ -1015,7 +1107,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 
 	if sockLn != nil {
-		sockSrv = &http.Server{Handler: d.socketMux(ctx)}
+		sockSrv = &http.Server{
+			Handler:           d.socketMux(ctx),
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
 		go func() { _ = sockSrv.Serve(sockLn) }()
 	}
 

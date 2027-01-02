@@ -36,6 +36,23 @@ func ValidBlobID(blobID string) bool {
 	return true
 }
 
+// ValidMessageID checks that an envelope ID is 1..64 safe ASCII chars
+// (alphanumeric, '_', '-', '.') with no path separators or traversal.
+func ValidMessageID(id string) bool {
+	if len(id) < 1 || len(id) > 64 || id == "." || id == ".." {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		isAlpha := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
 // BlobChunkAAD builds the per-chunk AAD per PROTOCOL.md §5.1.
 func BlobChunkAAD(channelID, blobID string, chunkIndex uint32, flags byte) []byte {
 	return []byte(fmt.Sprintf("v1-blob:%s:%s:%d:%d", channelID, blobID, chunkIndex, flags))
@@ -204,6 +221,12 @@ func DecryptBlobStream(encKey []byte, channelID, blobID string, r io.Reader, w i
 		if cipherLen < blobTagBytes || cipherLen > blobMaxCipherLen {
 			return totalPlain, fmt.Errorf("invalid chunk cipher_len: %d", cipherLen)
 		}
+		if flags == blobFlagIntermediate && cipherLen <= blobTagBytes {
+			return totalPlain, errors.New("empty intermediate blob chunk")
+		}
+		if expectedIdx > uint32(MaxLANBlobBytes/BlobChunkSize)+1 {
+			return totalPlain, errors.New("blob chunk count exceeds limit")
+		}
 
 		if cap(ctBuf) < int(cipherLen) {
 			ctBuf = make([]byte, cipherLen)
@@ -236,8 +259,7 @@ func DecryptBlobStream(encKey []byte, channelID, blobID string, r io.Reader, w i
 			if totalPlain < 1 {
 				return 0, errors.New("blob plaintext is empty")
 			}
-			var extra [1]byte
-			n, err := r.Read(extra[:])
+			n, err := io.CopyN(io.Discard, r, 1)
 			if n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
 				return totalPlain, errors.New("unexpected trailing data after final blob chunk")
 			}

@@ -37,6 +37,9 @@ func PrepareImageForSend(data []byte, mime string) (out []byte, outMime string, 
 		}
 	}
 	if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(data)); cfgErr == nil {
+		if !clipboard.ImageDimensionsSafe(cfg.Width, cfg.Height) {
+			return nil, "", cfg.Width, cfg.Height, errors.New("image dimensions exceed safe limit")
+		}
 		width = cfg.Width
 		height = cfg.Height
 	}
@@ -75,7 +78,7 @@ func (d *Daemon) inboxDirLocked() string {
 	if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
 		return filepath.Join(cacheDir, "airclipboard", "inbox")
 	}
-	return filepath.Join(os.TempDir(), "airclipboard-inbox")
+	return filepath.Join(os.TempDir(), fmt.Sprintf("airclipboard-inbox-%d", os.Getuid()))
 }
 
 // InboxDir returns the disk-backed cache directory where incoming file payloads
@@ -101,7 +104,7 @@ func (d *Daemon) mediaCacheDirLocked() string {
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
 		return filepath.Join(rt, "airclipboard", "media")
 	}
-	return filepath.Join(os.TempDir(), "airclipboard-media")
+	return filepath.Join(os.TempDir(), fmt.Sprintf("airclipboard-media-%d", os.Getuid()))
 }
 
 // MediaCacheDir returns the private runtime directory used to cache image
@@ -214,8 +217,15 @@ func sanitizeFilename(name string) string {
 	normalized := strings.ReplaceAll(name, "\\", "/")
 	base := filepath.Base(normalized)
 	base = strings.ReplaceAll(base, "\x00", "")
-	base = strings.TrimLeft(base, ".")
-	base = strings.TrimSpace(base)
+	// Loop trimming whitespace and leading dots so inputs like " .zshenv" cannot
+	// survive as hidden dotfiles.
+	for {
+		next := strings.TrimLeft(strings.TrimSpace(base), ".")
+		if next == base {
+			break
+		}
+		base = next
+	}
 	if base == "" || base == "." || base == ".." || base == "/" {
 		return "file.bin"
 	}
@@ -229,7 +239,7 @@ func sanitizeFilename(name string) string {
 			b.WriteRune(r)
 		}
 	}
-	cleaned := strings.TrimSpace(b.String())
+	cleaned := strings.TrimLeft(strings.TrimSpace(b.String()), ".")
 	if cleaned == "" || cleaned == "." || cleaned == ".." {
 		return "file.bin"
 	}
@@ -238,7 +248,16 @@ func sanitizeFilename(name string) string {
 		if len(ext) > 16 {
 			ext = ""
 		}
-		cleaned = cleaned[:128-len(ext)] + ext
+		maxStemBytes := 128 - len(ext)
+		stem := strings.TrimSuffix(cleaned, ext)
+		var out strings.Builder
+		for _, r := range stem {
+			if out.Len()+len(string(r)) > maxStemBytes {
+				break
+			}
+			out.WriteRune(r)
+		}
+		cleaned = out.String() + ext
 	}
 	return cleaned
 }

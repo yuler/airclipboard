@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -24,7 +25,8 @@ func NewSocketClient(socketPath string) *SocketClient {
 	return &SocketClient{
 		socketPath: socketPath,
 		httpClient: &http.Client{
-			Timeout: 5 * time.Second,
+			Timeout:       5 * time.Second,
+			CheckRedirect: noRedirectPolicy,
 			Transport: &http.Transport{
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 					var d net.Dialer
@@ -146,8 +148,9 @@ func (c *SocketClient) Push(ctx context.Context, text string) (*transport.PushRe
 func (c *SocketClient) PushBatch(ctx context.Context, paths []string) (*BatchPushResult, error) {
 	var res BatchPushResult
 	longClient := &http.Client{
-		Timeout:   5 * time.Minute,
-		Transport: c.httpClient.Transport,
+		Timeout:       5 * time.Minute,
+		Transport:     c.httpClient.Transport,
+		CheckRedirect: noRedirectPolicy,
 	}
 	raw, err := json.Marshal(map[string]any{"paths": paths})
 	if err != nil {
@@ -174,16 +177,20 @@ func (c *SocketClient) PushBatch(ctx context.Context, paths []string) (*BatchPus
 }
 
 func (c *SocketClient) SaveBatch(ctx context.Context, batchID, dir string) (*BatchSaveResult, error) {
+	if !crypto.ValidBlobID(batchID) {
+		return nil, fmt.Errorf("%w: invalid batch_id", ErrInvalidConfig)
+	}
 	var res BatchSaveResult
 	longClient := &http.Client{
-		Timeout:   5 * time.Minute,
-		Transport: c.httpClient.Transport,
+		Timeout:       5 * time.Minute,
+		Transport:     c.httpClient.Transport,
+		CheckRedirect: noRedirectPolicy,
 	}
 	raw, err := json.Marshal(map[string]string{"dir": dir})
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://daemon/recent/batch/"+batchID+"/save", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://daemon/recent/batch/"+url.PathEscape(batchID)+"/save", bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +235,7 @@ func (c *SocketClient) Recent(ctx context.Context) ([]RecentPayload, error) {
 }
 
 func (c *SocketClient) WriteRecent(ctx context.Context, id string) error {
-	return c.doJSON(ctx, http.MethodPost, "/recent/"+id+"/write", nil, nil)
+	return c.doJSON(ctx, http.MethodPost, "/recent/"+url.PathEscape(id)+"/write", nil, nil)
 }
 
 func (c *SocketClient) ListGuests(ctx context.Context) ([]GuestSessionResult, error) {
@@ -240,7 +247,7 @@ func (c *SocketClient) ListGuests(ctx context.Context) ([]GuestSessionResult, er
 }
 
 func (c *SocketClient) CloseGuest(ctx context.Context, channelID string) error {
-	return c.doJSON(ctx, http.MethodDelete, "/guest/"+channelID, nil, nil)
+	return c.doJSON(ctx, http.MethodDelete, "/guest/"+url.PathEscape(channelID), nil, nil)
 }
 
 func (c *SocketClient) CreateGuest(ctx context.Context, mode string, ttlSeconds int, text string) (*GuestSessionResult, error) {
