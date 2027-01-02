@@ -285,6 +285,12 @@ enum AirClipboardService {
         guard let outcome = try await client.pull() else {
             return (AppLanguage.text("Nothing in group yet"), nil)
         }
+        if outcome.payload.op != nil {
+            return (AppLanguage.text("Nothing in group yet"), nil)
+        }
+        if outcome.payload.isLANBlob {
+            return (AppLanguage.text("Open AirClipboard to download large file"), outcome.payload.filename)
+        }
         let sender = outcome.payload.sender.isEmpty ? nil : outcome.payload.sender
         let kind = outcome.payload.effectiveKind
         if (kind == .image || kind == .file), let raw = outcome.payload.decodedMediaData() {
@@ -305,6 +311,9 @@ enum AirClipboardService {
             return (Feedback.pulled(outcome), outcome.payload.filename ?? AppLanguage.text("Image"))
         }
         let text = outcome.payload.text
+        guard !text.isEmpty else {
+            return (AppLanguage.text("Nothing in group yet"), nil)
+        }
         await MainActor.run { UIPasteboard.general.string = text }
         history.record(text: text, source: .pulled, deviceName: sender, groupID: pairing.id)
         return (Feedback.pulled(outcome), text)

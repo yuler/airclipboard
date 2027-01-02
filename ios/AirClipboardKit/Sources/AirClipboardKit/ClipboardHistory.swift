@@ -233,15 +233,25 @@ public struct ClipboardHistoryStore: Sendable {
         var puts: [(WireEnvelope, ClipboardPayload)] = []
 
         for (env, payload) in entries {
+            guard EndpointValidation.isValidMessageID(env.id) else { continue }
             switch payload.op {
             case "clear":
                 if payload.ts > maxClearTS { maxClearTS = payload.ts }
             case "delete":
-                if let target = payload.targetID, !target.isEmpty { deletedIDs.insert(target) }
+                if let target = payload.targetID, EndpointValidation.isValidMessageID(target) {
+                    deletedIDs.insert(target)
+                }
             default:
+                if let batchID = payload.batchID, !batchID.isEmpty, !EndpointValidation.isValidBlobID(batchID) {
+                    continue
+                }
                 let kind = payload.effectiveKind
                 if kind == .image || kind == .file {
-                    if payload.decodedMediaData() != nil || payload.isLANBlob {
+                    if payload.isLANBlob {
+                        if let blobID = payload.blobID, EndpointValidation.isValidBlobID(blobID) {
+                            puts.append((env, payload))
+                        }
+                    } else if payload.decodedMediaData() != nil {
                         puts.append((env, payload))
                     }
                 } else if !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -283,6 +293,11 @@ public struct ClipboardHistoryStore: Sendable {
 
                 if payload.isLANBlob {
                     let preservedMedia = existing?.mediaFileName.flatMap { mediaStore.exists($0) ? $0 : nil }
+                    let safeThumb = EndpointValidation.sanitizedThumbnailBase64(payload.thumbnail)
+                    let safeDirectURLs = payload.directURLs?.filter { raw in
+                        guard let u = URL(string: raw) else { return false }
+                        return EndpointValidation.isAllowedDirectEndpointURL(u)
+                    }
                     items.removeAll { $0.remoteID == env.id }
                     items.insert(
                         ClipboardHistoryItem(
@@ -297,10 +312,10 @@ public struct ClipboardHistoryStore: Sendable {
                             width: payload.width ?? existing?.width,
                             height: payload.height ?? existing?.height,
                             duration: payload.duration ?? existing?.duration,
-                            thumbnailBase64: payload.thumbnail ?? existing?.thumbnailBase64,
+                            thumbnailBase64: safeThumb ?? existing?.thumbnailBase64,
                             blobID: payload.blobID,
                             lanOnly: true,
-                            directURLs: payload.directURLs ?? existing?.directURLs,
+                            directURLs: safeDirectURLs ?? existing?.directURLs,
                             batchID: payload.batchID ?? existing?.batchID,
                             batchIndex: payload.batchIndex ?? existing?.batchIndex,
                             batchTotal: payload.batchTotal ?? existing?.batchTotal,
@@ -321,6 +336,7 @@ public struct ClipboardHistoryStore: Sendable {
                     } else {
                         continue
                     }
+                    let safeThumb = EndpointValidation.sanitizedThumbnailBase64(payload.thumbnail)
                     items.removeAll { $0.remoteID == env.id }
                     items.insert(
                         ClipboardHistoryItem(
@@ -335,7 +351,7 @@ public struct ClipboardHistoryStore: Sendable {
                             width: payload.width,
                             height: payload.height,
                             duration: payload.duration,
-                            thumbnailBase64: payload.thumbnail,
+                            thumbnailBase64: safeThumb,
                             batchID: payload.batchID ?? existing?.batchID,
                             batchIndex: payload.batchIndex ?? existing?.batchIndex,
                             batchTotal: payload.batchTotal ?? existing?.batchTotal,

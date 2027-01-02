@@ -1,4 +1,5 @@
 import AirClipboardKit
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -281,6 +282,10 @@ final class ShareViewController: UIViewController {
         return nil
     }
 
+    // Stay well below the ~120 MiB iOS Share Extension Jetsam ceiling.
+    private static let maxShareImageInputBytes = 48 * 1024 * 1024
+    private static let maxShareImagePixelEdge = 2400
+
     nonisolated private static func extractImage(from item: NSSecureCoding, suggestedName: String?) -> MediaLoadResult {
         if let image = item as? UIImage {
             return Self.prepareUIImage(image, suggestedName: suggestedName)
@@ -288,10 +293,19 @@ final class ShareViewController: UIViewController {
         if let url = item as? URL, url.isFileURL {
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize), fileSize > maxShareImageInputBytes {
+                return .tooLarge(bytes: fileSize)
+            }
+            if let downsampled = Self.downsampleImage(at: url, maxPixelSize: maxShareImagePixelEdge) {
+                return Self.prepareUIImage(downsampled, suggestedName: url.lastPathComponent)
+            }
             guard let data = try? Data(contentsOf: url), !data.isEmpty else { return .unsupported }
             return Self.prepareImageData(data, suggestedName: url.lastPathComponent)
         }
         if let data = item as? Data, !data.isEmpty {
+            if data.count > maxShareImageInputBytes {
+                return .tooLarge(bytes: data.count)
+            }
             return Self.prepareImageData(data, suggestedName: suggestedName)
         }
         return .unsupported
@@ -311,11 +325,27 @@ final class ShareViewController: UIViewController {
         guard let url = fileURL else { return .unsupported }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return .unsupported }
 
         let filename = url.lastPathComponent.isEmpty ? (suggestedName ?? "file.bin") : url.lastPathComponent
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-        if mime.hasPrefix("image/") {
+        let isImage = mime.hasPrefix("image/")
+
+        // Check file size BEFORE reading bytes into RAM so large videos/archives
+        // never trigger an iOS Share Extension Jetsam OOM crash.
+        if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
+            guard fileSize > 0 else { return .unsupported }
+            let limit = isImage ? maxShareImageInputBytes : ClipClient.maxMediaBytes
+            if fileSize > limit {
+                return .tooLarge(bytes: fileSize)
+            }
+        }
+
+        if isImage, let downsampled = Self.downsampleImage(at: url, maxPixelSize: maxShareImagePixelEdge) {
+            return Self.prepareUIImage(downsampled, suggestedName: filename)
+        }
+
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else { return .unsupported }
+        if isImage {
             let prepared = Self.prepareImageData(data, suggestedName: filename)
             if case .unsupported = prepared {
                 // Fall through to sending as a regular file if UIImage can't decode (e.g., SVG).
@@ -329,7 +359,32 @@ final class ShareViewController: UIViewController {
         return .file(data: data, mime: mime, filename: filename)
     }
 
+    nonisolated private static func downsampleImage(at url: URL, maxPixelSize: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cg)
+    }
+
     nonisolated private static func prepareImageData(_ data: Data, suggestedName: String?) -> MediaLoadResult {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxShareImagePixelEdge,
+            ]
+            if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return Self.prepareUIImage(UIImage(cgImage: cg), suggestedName: suggestedName, fallbackByteCount: data.count)
+            }
+        }
         guard let image = UIImage(data: data) else { return .unsupported }
         return Self.prepareUIImage(image, suggestedName: suggestedName, fallbackByteCount: data.count)
     }

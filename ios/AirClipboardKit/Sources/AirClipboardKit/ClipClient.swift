@@ -6,18 +6,34 @@ public protocol HTTPTransport: Sendable {
 }
 
 public struct URLSessionTransport: HTTPTransport {
+    public static let maxResponseBytes = 40 * 1024 * 1024 // 40 MiB hard cap (covers 32 MiB /history + JSON)
+
     let session: URLSession
 
     public init() {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: cfg)
+        session = URLSession(configuration: cfg, delegate: NoRedirectSessionDelegate.shared, delegateQueue: nil)
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
-        let (data, resp) = try await session.data(for: request)
-        return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        let (bytes, resp) = try await session.bytes(for: request)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if resp.expectedContentLength > Int64(Self.maxResponseBytes) {
+            throw ClipError.tooLarge(bytes: Int(min(resp.expectedContentLength, Int64(Int.max))))
+        }
+        var data = Data()
+        if resp.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(resp.expectedContentLength), 1024 * 1024))
+        }
+        for try await byte in bytes {
+            if data.count >= Self.maxResponseBytes {
+                throw ClipError.tooLarge(bytes: Self.maxResponseBytes + 1)
+            }
+            data.append(byte)
+        }
+        return (data, status)
     }
 }
 
@@ -255,7 +271,7 @@ public struct ClipClient: Sendable {
         var seen = Set<String>()
 
         func appendDecoded(_ items: [WireEnvelope]) {
-            for env in items where !seen.contains(env.id) {
+            for env in items where EndpointValidation.isValidMessageID(env.id) && !seen.contains(env.id) {
                 seen.insert(env.id)
                 envelopes.append(env)
             }
@@ -290,24 +306,29 @@ public struct ClipClient: Sendable {
 
     /// Purges an item from Relay history and broadcasts an encrypted delete tombstone to the group.
     public func deleteHistoryItem(id: String, now: Date = .now) async throws {
-        if !id.isEmpty {
-            var delReq = URLRequest(url: pairing.relayURL.appending(path: "v1/channels/\(keys.channelID)/history/\(id)"))
-            delReq.httpMethod = "DELETE"
-            if let token = pairing.relayToken {
-                delReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            }
-            _ = try? await send(delReq, timeout: relayTimeout)
-
-            let payload = ClipboardPayload(
-                op: "delete",
-                text: "",
-                targetID: id,
-                sender: pairing.deviceName,
-                ts: Int64(now.timeIntervalSince1970)
-            )
-            let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
-            _ = try? await broadcastEnvelope(env)
+        guard EndpointValidation.isValidMessageID(id) else { return }
+        let delURL = pairing.relayURL
+            .appending(component: "v1")
+            .appending(component: "channels")
+            .appending(component: keys.channelID)
+            .appending(component: "history")
+            .appending(component: id)
+        var delReq = URLRequest(url: delURL)
+        delReq.httpMethod = "DELETE"
+        if let token = pairing.relayToken {
+            delReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        _ = try? await send(delReq, timeout: relayTimeout)
+
+        let payload = ClipboardPayload(
+            op: "delete",
+            text: "",
+            targetID: id,
+            sender: pairing.deviceName,
+            ts: Int64(now.timeIntervalSince1970)
+        )
+        let env = try WireEnvelope.seal(payload, keys: keys, senderID: pairing.senderID)
+        _ = try? await broadcastEnvelope(env)
     }
 
     /// Purges Relay history and broadcasts an encrypted clear watermark to the group.

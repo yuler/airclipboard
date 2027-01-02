@@ -85,7 +85,9 @@ public struct ClipboardHistoryItem: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var directEndpointURLs: [URL] {
-        (directURLs ?? []).compactMap(URL.init(string:))
+        (directURLs ?? [])
+            .compactMap(URL.init(string:))
+            .filter(EndpointValidation.isAllowedDirectEndpointURL)
     }
 
     public init(

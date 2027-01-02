@@ -3,15 +3,17 @@ import Foundation
 // Streaming LAN Direct blob download and upload (PROTOCOL.md §5 & §5.1).
 
 extension ClipClient {
-    /// Downloads and decrypts an `ACBL` v1 blob from reachable Direct Endpoints (`directURLs` first, then `candidates`).
-    /// Streams to disk so 100 MiB files never spike RAM. Returns the decrypted temporary file URL.
+    /// Downloads and decrypts an `ACBL` v1 blob from reachable Direct Endpoints (`candidates` first, then validated `directURLs`).
+    /// Streams to disk so large files never spike RAM. Returns the decrypted temporary file URL.
     public func downloadBlob(
         blobID: String,
         directURLs: [URL] = [],
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
-        guard !blobID.isEmpty else { throw ClipError.decryptFailed }
-        let ordered = uniqueDirectURLs(directURLs + candidates)
+        guard EndpointValidation.isValidBlobID(blobID) else { throw ClipError.decryptFailed }
+        let safePeerURLs = directURLs.filter(EndpointValidation.isAllowedDirectEndpointURL)
+        // Prefer locally trusted candidates ahead of peer-supplied direct_urls.
+        let ordered = uniqueDirectURLs(candidates + safePeerURLs)
         guard !ordered.isEmpty else { throw ClipError.lanRequired }
 
         let reachable = await reachableDirectEndpoints(from: ordered)
@@ -20,7 +22,7 @@ extension ClipClient {
         var lastDecryptError: Error?
         for base in reachable {
             try Task.checkCancellation()
-            var req = URLRequest(url: base.appending(path: "blobs/\(blobID)"))
+            var req = URLRequest(url: base.appending(component: "blobs").appending(component: blobID))
             req.httpMethod = "GET"
             req.setValue(keys.channelID, forHTTPHeaderField: Self.channelHeader)
 
@@ -104,12 +106,11 @@ extension ClipClient {
         var uploadedBases: [URL] = []
         for base in reachable {
             try Task.checkCancellation()
-            var req = URLRequest(url: base.appending(path: "blobs/\(blobID)"))
+            var req = URLRequest(url: base.appending(component: "blobs").appending(component: blobID))
             req.httpMethod = "POST"
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             req.setValue(keys.channelID, forHTTPHeaderField: Self.channelHeader)
-            let safeFilename = filename.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filename
-            req.setValue(safeFilename, forHTTPHeaderField: Self.filenameHeader)
+            // Filename stays strictly inside the E2EE ClipboardPayload (never sent in cleartext HTTP headers).
 
             do {
                 let status = try await Self.streamUpload(request: req, fileURL: encTempURL) { fraction in
@@ -215,12 +216,12 @@ extension ClipClient {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                delegate.start(continuation: continuation, session: session)
-                task.resume()
+                if delegate.start(continuation: continuation, session: session, task: task) {
+                    task.resume()
+                }
             }
         } onCancel: {
-            task.cancel()
-            session.invalidateAndCancel()
+            delegate.cancel()
         }
     }
 
@@ -239,32 +240,62 @@ extension ClipClient {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                delegate.start(continuation: continuation, session: session)
-                task.resume()
+                if delegate.start(continuation: continuation, session: session, task: task) {
+                    task.resume()
+                }
             }
         } onCancel: {
-            task.cancel()
-            session.invalidateAndCancel()
+            delegate.cancel()
         }
     }
 }
 
 private final class BlobDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    // 1 GiB plaintext + ACBL v1 framing overhead (~37 bytes per 1 MiB chunk).
+    private static let maxEncryptedBytes: Int64 = Int64(ClipClient.maxLANBlobBytes) + 64 * 1024 * 1024
+
     private let lock = NSLock()
     private let progress: @Sendable (Double) -> Void
     private var continuation: CheckedContinuation<URL, Error>?
     private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+    private var isCancelled = false
+    private var exceededSizeLimit = false
     private var movedURL: URL?
 
     init(progress: @escaping @Sendable (Double) -> Void) {
         self.progress = progress
     }
 
-    func start(continuation: CheckedContinuation<URL, Error>, session: URLSession) {
-        lock.withLock {
+    func start(
+        continuation: CheckedContinuation<URL, Error>,
+        session: URLSession,
+        task: URLSessionDownloadTask
+    ) -> Bool {
+        let alreadyCancelled: Bool = lock.withLock {
+            if self.isCancelled {
+                return true
+            }
             self.continuation = continuation
             self.session = session
+            self.task = task
+            return false
         }
+        if alreadyCancelled {
+            session.invalidateAndCancel()
+            continuation.resume(throwing: CancellationError())
+            return false
+        }
+        return true
+    }
+
+    func cancel() {
+        let (task, sess): (URLSessionDownloadTask?, URLSession?) = lock.withLock {
+            self.isCancelled = true
+            return (self.task, self.session)
+        }
+        task?.cancel()
+        sess?.invalidateAndCancel()
     }
 
     private func finish(_ result: Result<URL, Error>) {
@@ -273,6 +304,7 @@ private final class BlobDownloadDelegate: NSObject, URLSessionDownloadDelegate, 
             let s = self.session
             self.continuation = nil
             self.session = nil
+            self.task = nil
             return (c, s)
         }
         sess?.finishTasksAndInvalidate()
@@ -286,11 +318,26 @@ private final class BlobDownloadDelegate: NSObject, URLSessionDownloadDelegate, 
 
     func urlSession(
         _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(
+        _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
         didWriteData bytesWritten: Int64,
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
+        if totalBytesWritten > Self.maxEncryptedBytes || totalBytesExpectedToWrite > Self.maxEncryptedBytes {
+            lock.withLock { self.exceededSizeLimit = true }
+            downloadTask.cancel()
+            return
+        }
         var expected = totalBytesExpectedToWrite
         if expected <= 0,
            let http = downloadTask.response as? HTTPURLResponse,
@@ -325,10 +372,15 @@ private final class BlobDownloadDelegate: NSObject, URLSessionDownloadDelegate, 
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
-            if let url = lock.withLock({ self.movedURL }) {
+            let (url, tooLarge): (URL?, Bool) = lock.withLock {
+                (self.movedURL, self.exceededSizeLimit)
+            }
+            if let url {
                 try? FileManager.default.removeItem(at: url)
             }
-            if (error as NSError).code == NSURLErrorCancelled {
+            if tooLarge {
+                finish(.failure(ClipError.tooLarge(bytes: ClipClient.maxLANBlobBytes + 1)))
+            } else if (error as NSError).code == NSURLErrorCancelled {
                 finish(.failure(CancellationError()))
             } else {
                 finish(.failure(ClipError.network(error.localizedDescription)))
@@ -348,16 +400,42 @@ private final class BlobUploadDelegate: NSObject, URLSessionTaskDelegate, @unche
     private let progress: @Sendable (Double) -> Void
     private var continuation: CheckedContinuation<Int, Error>?
     private var session: URLSession?
+    private var task: URLSessionUploadTask?
+    private var isCancelled = false
 
     init(progress: @escaping @Sendable (Double) -> Void) {
         self.progress = progress
     }
 
-    func start(continuation: CheckedContinuation<Int, Error>, session: URLSession) {
-        lock.withLock {
+    func start(
+        continuation: CheckedContinuation<Int, Error>,
+        session: URLSession,
+        task: URLSessionUploadTask
+    ) -> Bool {
+        let alreadyCancelled: Bool = lock.withLock {
+            if self.isCancelled {
+                return true
+            }
             self.continuation = continuation
             self.session = session
+            self.task = task
+            return false
         }
+        if alreadyCancelled {
+            session.invalidateAndCancel()
+            continuation.resume(throwing: CancellationError())
+            return false
+        }
+        return true
+    }
+
+    func cancel() {
+        let (task, sess): (URLSessionUploadTask?, URLSession?) = lock.withLock {
+            self.isCancelled = true
+            return (self.task, self.session)
+        }
+        task?.cancel()
+        sess?.invalidateAndCancel()
     }
 
     private func finish(_ result: Result<Int, Error>) {
@@ -366,6 +444,7 @@ private final class BlobUploadDelegate: NSObject, URLSessionTaskDelegate, @unche
             let s = self.session
             self.continuation = nil
             self.session = nil
+            self.task = nil
             return (c, s)
         }
         sess?.finishTasksAndInvalidate()
@@ -375,6 +454,16 @@ private final class BlobUploadDelegate: NSObject, URLSessionTaskDelegate, @unche
             case .failure(let err): cont.resume(throwing: err)
             }
         }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 
     func urlSession(

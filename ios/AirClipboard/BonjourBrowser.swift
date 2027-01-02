@@ -1,3 +1,4 @@
+import AirClipboardKit
 import Foundation
 import Network
 
@@ -48,7 +49,12 @@ enum BonjourBrowser {
                 case .ready:
                     if case .hostPort(let host, let port) = connection.currentPath?.remoteEndpoint {
                         let h = "\(host)".split(separator: "%").first.map(String.init) ?? "\(host)"
-                        finish(URL(string: "http://\(h):\(port.rawValue)"))
+                        if let url = URL(string: "http://\(h):\(port.rawValue)"),
+                           EndpointValidation.isAllowedDirectEndpointURL(url) {
+                            finish(url)
+                        } else {
+                            finish(nil)
+                        }
                     } else {
                         finish(nil)
                     }
