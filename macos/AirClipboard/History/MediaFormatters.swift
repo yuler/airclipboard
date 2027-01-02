@@ -84,11 +84,28 @@ enum MediaFormatters {
     }
 
     static func suggestedFilename(filename: String?, mime: String?, date: Date = Date()) -> String {
-        let trimmed = (filename ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            let base = URL(fileURLWithPath: trimmed).lastPathComponent
-            if !base.isEmpty && base != "." && base != ".." {
-                return base
+        if let raw = filename {
+            let normalized = raw.replacingOccurrences(of: "\\", with: "/")
+            let last = normalized.split(separator: "/", omittingEmptySubsequences: true).last.map(String.init) ?? ""
+            var cleaned = String(last.unicodeScalars.filter { scalar in
+                let v = scalar.value
+                // Strip NUL, ASCII control chars, DEL, and Unicode BiDi override/isolate controls.
+                if v < 0x20 || v == 0x7F { return false }
+                if (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v) || v == 0x200E || v == 0x200F {
+                    return false
+                }
+                return true
+            })
+            cleaned = cleaned.replacingOccurrences(of: ":", with: "_")
+            // Loop trimming whitespace and leading dots so " .zshrc" cannot create hidden dotfiles.
+            while true {
+                let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+                let noDots = String(trimmed.drop(while: { $0 == "." }))
+                if noDots == cleaned { break }
+                cleaned = noDots
+            }
+            if !cleaned.isEmpty && cleaned != "." && cleaned != ".." {
+                return String(cleaned.prefix(128))
             }
         }
         let fmt = DateFormatter()

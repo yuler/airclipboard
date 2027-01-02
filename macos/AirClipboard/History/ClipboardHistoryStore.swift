@@ -77,6 +77,7 @@ final class ClipboardHistoryStore: ObservableObject {
         }
         self.lastChangeCount = NSPasteboard.general.changeCount
         self.imageCache.countLimit = 64
+        self.imageCache.totalCostLimit = 64 * 1024 * 1024
 
         if !self.memoryOnly {
             self.localItems = storage.loadItems(maxItems: Self.maxItems)

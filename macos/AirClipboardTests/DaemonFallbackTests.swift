@@ -54,19 +54,36 @@ final class DaemonFallbackTests: XCTestCase {
         try "#!/bin/sh\n".write(to: localBinURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: localBinURL.path)
 
-        // When bundled helper doesn't exist, falls back to ~/.local/bin/airclipboard
+        // In release builds, must NOT fall back to user-writable ~/.local/bin/airclipboard
+        XCTAssertNil(
+            DaemonLauncher.resolveDaemonBinaryURL(
+                bundleURL: bundleURL,
+                homeDirectory: homeURL.path,
+                allowLocalBinFallback: false
+            )
+        )
+
+        // In dev builds, falls back to ~/.local/bin/airclipboard when bundled helper is absent
         XCTAssertEqual(
-            DaemonLauncher.resolveDaemonBinaryURL(bundleURL: bundleURL, homeDirectory: homeURL.path),
+            DaemonLauncher.resolveDaemonBinaryURL(
+                bundleURL: bundleURL,
+                homeDirectory: homeURL.path,
+                allowLocalBinFallback: true
+            ),
             localBinURL
         )
 
-        // When bundled helper exists and is executable, prefers it
+        // When bundled helper exists and is executable, prefers it in both dev and release builds
         try FileManager.default.createDirectory(at: helperURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "#!/bin/sh\n".write(to: helperURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helperURL.path)
 
         XCTAssertEqual(
-            DaemonLauncher.resolveDaemonBinaryURL(bundleURL: bundleURL, homeDirectory: homeURL.path),
+            DaemonLauncher.resolveDaemonBinaryURL(
+                bundleURL: bundleURL,
+                homeDirectory: homeURL.path,
+                allowLocalBinFallback: false
+            ),
             helperURL
         )
     }

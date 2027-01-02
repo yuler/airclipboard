@@ -597,9 +597,24 @@ final class AppModel: ObservableObject {
 
     // MARK: Utilities & Quit
 
-    func copyToClipboard(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    func copyToClipboard(_ text: String, concealed: Bool = false) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if concealed {
+            let types: [NSPasteboard.PasteboardType] = [
+                .string,
+                NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+                NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
+                ClipboardHistoryStore.internalPasteboardType,
+            ]
+            pb.declareTypes(types, owner: nil)
+            pb.setString(text, forType: .string)
+            pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+            pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            pb.setData(Data([1]), forType: ClipboardHistoryStore.internalPasteboardType)
+        } else {
+            pb.setString(text, forType: .string)
+        }
     }
 
     func stopSyncingAndQuit() {

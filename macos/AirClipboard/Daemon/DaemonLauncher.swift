@@ -39,12 +39,19 @@ final class DaemonLauncher: DaemonLaunching {
     static func resolveDaemonBinaryURL(
         bundleURL: URL = Bundle.main.bundleURL,
         homeDirectory: String = NSHomeDirectory(),
+        allowLocalBinFallback: Bool = AppIdentity.isDevBuild,
         fileManager: FileManager = .default
     ) -> URL? {
-        let candidates = [
+        var candidates = [
             bundleURL.appendingPathComponent("Contents/Helpers/airclipboard"),
-            URL(fileURLWithPath: homeDirectory).appendingPathComponent(".local/bin/airclipboard"),
         ]
+        // Only allow falling back to user-writable ~/.local/bin in dev builds so signed
+        // release bundles never execute an untrusted binary inheriting TCC grants.
+        if allowLocalBinFallback {
+            candidates.append(
+                URL(fileURLWithPath: homeDirectory).appendingPathComponent(".local/bin/airclipboard")
+            )
+        }
         return candidates.first { fileManager.isExecutableFile(atPath: $0.path) }
     }
 
@@ -56,11 +63,10 @@ final class DaemonLauncher: DaemonLaunching {
 
     func launchFallbackProcess() throws {
         lock.lock()
+        defer { lock.unlock() }
         if let existing = fallbackProcess, existing.isRunning {
-            lock.unlock()
             return
         }
-        lock.unlock()
 
         guard let binaryURL = Self.resolveDaemonBinaryURL() else {
             throw DaemonLaunchError.binaryNotFound
@@ -74,10 +80,7 @@ final class DaemonLauncher: DaemonLaunching {
         process.standardError = FileHandle.nullDevice
 
         try process.run()
-
-        lock.lock()
         fallbackProcess = process
-        lock.unlock()
     }
 
     func terminateFallbackProcess() {

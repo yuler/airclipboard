@@ -74,7 +74,7 @@ struct PairView: View {
                 } else {
                     HStack {
                         Button(copied ? "Copied" : "Copy Pairing URI") {
-                            model.copyToClipboard(uri)
+                            model.copyToClipboard(uri, concealed: true)
                             copied = true
                             Task {
                                 try? await Task.sleep(nanoseconds: 1_500_000_000)
