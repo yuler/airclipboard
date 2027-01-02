@@ -1,9 +1,11 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
@@ -11,6 +13,8 @@ use tokio::sync::broadcast;
 use crate::config::RelayConfig;
 use crate::protocol::{GuestMode, WireEnvelope};
 use crate::rate_limit::RateLimiter;
+
+const BROADCAST_CAPACITY: usize = 16;
 
 #[derive(Debug, Clone)]
 pub struct GuestPolicy {
@@ -26,28 +30,29 @@ fn hash_token(token: &str) -> [u8; 32] {
 }
 
 fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
 }
 
 #[derive(Debug, Clone)]
 pub struct StoredEnvelope {
     pub id: String,
-    pub json: String,
+    pub json: Arc<String>,
     pub expires_at: Instant,
 }
 
 pub struct ChannelSlot {
-    pub latest: Option<String>, // serialized WireEnvelope JSON
+    pub latest: Option<Arc<String>>, // serialized WireEnvelope JSON
     pub history: VecDeque<StoredEnvelope>,
     pub expires_at: Instant,
     pub last_accessed: Instant,
     pub guest: Option<GuestPolicy>,
-    pub tx: broadcast::Sender<String>,
+    pub tx: broadcast::Sender<Arc<String>>,
 }
 
 impl ChannelSlot {
     fn new(expires_at: Instant, guest: Option<GuestPolicy>) -> Self {
-        let (tx, _) = broadcast::channel(64);
+        let (tx, _) = broadcast::channel(BROADCAST_CAPACITY);
         let now = Instant::now();
         Self {
             latest: None,
@@ -59,12 +64,23 @@ impl ChannelSlot {
         }
     }
 
-    fn prune_history(&mut self, now: Instant) {
+    fn prune_history(&mut self, now: Instant) -> usize {
+        let before = self.stored_bytes();
         self.history.retain(|item| now < item.expires_at);
+        before.saturating_sub(self.stored_bytes())
     }
 
     fn history_bytes(&self) -> usize {
         self.history.iter().map(|item| item.json.len()).sum()
+    }
+
+    fn stored_bytes(&self) -> usize {
+        let hist = self.history_bytes();
+        if hist > 0 {
+            hist
+        } else {
+            self.latest.as_ref().map_or(0, |s| s.len())
+        }
     }
 
     fn is_expired(&self, now: Instant) -> bool {
@@ -82,6 +98,7 @@ pub enum StoreError {
     Forbidden(&'static str),
     NotFound(&'static str),
     Conflict(&'static str),
+    PayloadTooLarge(&'static str),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -90,20 +107,98 @@ pub enum CloseError {
     NotFound,
 }
 
+pub struct WsConnectionGuard {
+    state: Arc<AppState>,
+}
+
+impl Drop for WsConnectionGuard {
+    fn drop(&mut self) {
+        self.state.active_ws.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+pub type Subscription = (Option<Arc<String>>, broadcast::Receiver<Arc<String>>);
+
 pub struct AppState {
     pub config: RelayConfig,
+    auth_token_hash: Option<[u8; 32]>,
     pub channels: DashMap<String, ChannelSlot>,
     pub rate_limiter: RateLimiter,
+    total_bytes: AtomicUsize,
+    active_ws: AtomicUsize,
+    started_at: Instant,
+    last_sweep_ms: AtomicU64,
 }
 
 impl AppState {
     pub fn new(config: RelayConfig) -> Arc<Self> {
+        let auth_token_hash = config.auth_token.as_deref().map(hash_token);
         let rate_limiter = RateLimiter::new(config.rate_limit_max, config.rate_limit_window);
         Arc::new(Self {
             config,
+            auth_token_hash,
             channels: DashMap::new(),
             rate_limiter,
+            total_bytes: AtomicUsize::new(0),
+            active_ws: AtomicUsize::new(0),
+            started_at: Instant::now(),
+            last_sweep_ms: AtomicU64::new(0),
         })
+    }
+
+    pub fn verify_auth_token(&self, token: &str) -> bool {
+        let Some(ref expected) = self.auth_token_hash else {
+            return true;
+        };
+        ct_eq(expected, &hash_token(token))
+    }
+
+    pub fn try_acquire_ws(self: &Arc<Self>) -> Option<WsConnectionGuard> {
+        let max = self.config.max_ws_connections;
+        let mut current = self.active_ws.load(Ordering::Relaxed);
+        loop {
+            if current >= max {
+                return None;
+            }
+            match self.active_ws.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    return Some(WsConnectionGuard {
+                        state: Arc::clone(self),
+                    });
+                }
+                Err(next) => current = next,
+            }
+        }
+    }
+
+    pub fn total_stored_bytes(&self) -> usize {
+        self.total_bytes.load(Ordering::Relaxed)
+    }
+
+    fn adjust_total_bytes(&self, before: usize, after: usize) {
+        if after > before {
+            self.total_bytes.fetch_add(after - before, Ordering::Relaxed);
+        } else if before > after {
+            let delta = before - after;
+            let mut cur = self.total_bytes.load(Ordering::Relaxed);
+            loop {
+                let next = cur.saturating_sub(delta);
+                match self.total_bytes.compare_exchange_weak(
+                    cur,
+                    next,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => break,
+                    Err(observed) => cur = observed,
+                }
+            }
+        }
     }
 
     pub fn is_active_guest_channel(&self, channel_id: &str) -> bool {
@@ -114,28 +209,82 @@ impl AppState {
         }
     }
 
-    fn ensure_capacity(&self, channel_id: &str) {
-        if self.channels.contains_key(channel_id) || self.channels.len() < self.config.max_channels
+    fn maybe_sweep_expired(&self) {
+        let elapsed_ms = Instant::now().duration_since(self.started_at).as_millis() as u64;
+        let prev = self.last_sweep_ms.load(Ordering::Relaxed);
+        if elapsed_ms.saturating_sub(prev) >= 1000
+            && self
+                .last_sweep_ms
+                .compare_exchange(prev, elapsed_ms, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
         {
-            return;
+            self.sweep_expired();
         }
-        self.sweep_expired();
-        if self.channels.len() < self.config.max_channels {
-            return;
-        }
-        // Evict the least recently accessed channel without active WS subscribers first,
-        // or globally oldest if all have subscribers.
-        let mut oldest: Option<(String, Instant)> = None;
+    }
+
+    fn evict_one_channel(&self, exclude_key: &str) -> bool {
+        // Prefer evicting the least recently accessed channel without active WS
+        // subscribers first; fall back to globally oldest only if all have subscribers.
+        let mut oldest_idle: Option<(String, Instant)> = None;
+        let mut oldest_any: Option<(String, Instant)> = None;
+
         for entry in self.channels.iter() {
-            let candidate = (entry.key().clone(), entry.value().last_accessed);
-            match &oldest {
-                None => oldest = Some(candidate),
-                Some((_, ts)) if candidate.1 < *ts => oldest = Some(candidate),
+            let key = entry.key();
+            if key == exclude_key {
+                continue;
+            }
+            let ts = entry.value().last_accessed;
+            let is_idle = entry.value().tx.receiver_count() == 0;
+            if is_idle {
+                match &oldest_idle {
+                    None => oldest_idle = Some((key.clone(), ts)),
+                    Some((_, best)) if ts < *best => oldest_idle = Some((key.clone(), ts)),
+                    _ => {}
+                }
+            }
+            match &oldest_any {
+                None => oldest_any = Some((key.clone(), ts)),
+                Some((_, best)) if ts < *best => oldest_any = Some((key.clone(), ts)),
                 _ => {}
             }
         }
-        if let Some((key, _)) = oldest {
-            self.channels.remove(&key);
+
+        if let Some((key, _)) = oldest_idle.or(oldest_any) {
+            if let Some((_, removed)) = self.channels.remove(&key) {
+                self.adjust_total_bytes(removed.stored_bytes(), 0);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn ensure_capacity(&self, channel_id: &str, incoming_bytes: usize) {
+        let need_channel_slot = !self.channels.contains_key(channel_id)
+            && self.channels.len() >= self.config.max_channels;
+        let need_memory = self.total_bytes.load(Ordering::Relaxed) + incoming_bytes
+            > self.config.max_total_bytes;
+
+        if !need_channel_slot && !need_memory {
+            return;
+        }
+        self.maybe_sweep_expired();
+
+        if !self.channels.contains_key(channel_id)
+            && self.channels.len() >= self.config.max_channels
+        {
+            self.evict_one_channel(channel_id);
+        }
+
+        // Evict up to 16 channels to keep global memory within budget.
+        for _ in 0..16 {
+            if self.total_bytes.load(Ordering::Relaxed) + incoming_bytes
+                <= self.config.max_total_bytes
+            {
+                break;
+            }
+            if !self.evict_one_channel(channel_id) {
+                break;
+            }
         }
     }
 
@@ -147,12 +296,21 @@ impl AppState {
         initial_envelope: Option<WireEnvelope>,
     ) -> Result<(u64, String), StoreError> {
         let now = Instant::now();
-        if let Some(existing) = self.channels.get(&channel_id) {
-            if !existing.is_expired(now) {
-                return Err(StoreError::Conflict("channel already exists"));
+        let initial_json = match initial_envelope {
+            Some(env) => {
+                let s = serde_json::to_string(&env)
+                    .map_err(|_| StoreError::Conflict("serialization error"))?;
+                if s.len() > self.config.max_guest_body_bytes {
+                    return Err(StoreError::PayloadTooLarge(
+                        "guest payload exceeds size limit",
+                    ));
+                }
+                Some(Arc::new(s))
             }
-        }
-        self.ensure_capacity(&channel_id);
+            None => None,
+        };
+        let incoming = initial_json.as_ref().map_or(0, |s| s.len());
+        self.ensure_capacity(&channel_id, incoming);
 
         let ttl = Duration::from_secs(ttl_seconds.clamp(30, 3600));
         let expires_at = now + ttl;
@@ -176,10 +334,24 @@ impl AppState {
                 owner_hash: hash_token(&owner_token),
             }),
         );
-        if let Some(env) = initial_envelope {
-            slot.latest = serde_json::to_string(&env).ok();
+        slot.latest = initial_json;
+        let new_bytes = slot.stored_bytes();
+
+        // Atomic check-and-insert under the DashMap shard write lock.
+        match self.channels.entry(channel_id) {
+            Entry::Occupied(mut occ) => {
+                if !occ.get().is_expired(now) {
+                    return Err(StoreError::Conflict("channel already exists"));
+                }
+                let old_bytes = occ.get().stored_bytes();
+                occ.insert(slot);
+                self.adjust_total_bytes(old_bytes, new_bytes);
+            }
+            Entry::Vacant(vac) => {
+                vac.insert(slot);
+                self.adjust_total_bytes(0, new_bytes);
+            }
         }
-        self.channels.insert(channel_id, slot);
         Ok((expires_at_unix, owner_token))
     }
 
@@ -209,7 +381,10 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|g| g.owner_hash == expected)
         }) {
-            Some(_) => Ok(()),
+            Some((_, removed)) => {
+                self.adjust_total_bytes(removed.stored_bytes(), 0);
+                Ok(())
+            }
             None => Err(CloseError::NotFound),
         }
     }
@@ -220,75 +395,153 @@ impl AppState {
         id: String,
         envelope_json: String,
     ) -> Result<usize, StoreError> {
-        let now = Instant::now();
-        self.ensure_capacity(channel_id);
-
-        let mut entry = self
-            .channels
-            .entry(channel_id.to_string())
-            .or_insert_with(|| ChannelSlot::new(now + self.config.default_ttl, None));
-
-        // If previously expired, reset to a normal channel slot (guest channels do not auto-revive).
-        if entry.is_expired(now) {
-            if entry.guest.is_some() {
-                drop(entry);
-                self.channels.remove(channel_id);
-                return Err(StoreError::NotFound("guest channel expired"));
-            }
-            entry.latest = None;
-            entry.history.clear();
-        }
-
-        if let Some(ref g) = entry.guest {
-            if g.mode == GuestMode::ReadOnce && entry.latest.is_some() {
-                return Err(StoreError::Forbidden(
-                    "read-once guest channel already populated",
-                ));
-            }
-            entry.expires_at = g.expires_at;
-        } else {
-            let item_exp = now + self.config.default_ttl;
-            entry.expires_at = item_exp;
-            entry.prune_history(now);
-            entry.history.retain(|item| item.id != id);
-            entry.history.push_front(StoredEnvelope {
-                id,
-                json: envelope_json.clone(),
-                expires_at: item_exp,
-            });
-            while entry.history.len() > self.config.max_history {
-                entry.history.pop_back();
-            }
-            while entry.history.len() > 1 && entry.history_bytes() > self.config.max_channel_bytes {
-                entry.history.pop_back();
-            }
-        }
-
-        entry.last_accessed = now;
-        entry.latest = Some(envelope_json.clone());
-        let subscribers = entry.tx.send(envelope_json).unwrap_or(0);
-        Ok(subscribers)
+        self.push_checked(channel_id, id, envelope_json, false)
     }
 
-    pub fn history(&self, channel_id: &str) -> Result<Vec<String>, StoreError> {
+    pub fn push_checked(
+        &self,
+        channel_id: &str,
+        id: String,
+        envelope_json: String,
+        guest_only: bool,
+    ) -> Result<usize, StoreError> {
         let now = Instant::now();
-        let mut entry = match self.channels.get_mut(channel_id) {
-            Some(e) => e,
-            None => return Ok(Vec::new()),
-        };
-        if entry.guest.is_some() {
-            return Err(StoreError::Forbidden(
-                "history is not available on guest channels",
-            ));
+        let payload = Arc::new(envelope_json);
+        self.ensure_capacity(channel_id, payload.len());
+
+        if guest_only {
+            return match self.channels.entry(channel_id.to_string()) {
+                Entry::Vacant(_) => Err(StoreError::NotFound("guest channel not found")),
+                Entry::Occupied(mut occ) => {
+                    if occ.get().guest.is_none() {
+                        return Err(StoreError::NotFound("guest channel not found"));
+                    }
+                    if occ.get().is_expired(now) {
+                        let removed = occ.remove();
+                        self.adjust_total_bytes(removed.stored_bytes(), 0);
+                        return Err(StoreError::NotFound("guest channel expired"));
+                    }
+                    if payload.len() > self.config.max_guest_body_bytes {
+                        return Err(StoreError::PayloadTooLarge(
+                            "guest payload exceeds size limit",
+                        ));
+                    }
+                    let slot = occ.get_mut();
+                    let g = slot.guest.as_ref().unwrap();
+                    if g.mode == GuestMode::ReadOnce && slot.latest.is_some() {
+                        return Err(StoreError::Forbidden(
+                            "read-once guest channel already populated",
+                        ));
+                    }
+                    let before = slot.stored_bytes();
+                    slot.expires_at = g.expires_at;
+                    slot.last_accessed = now;
+                    slot.latest = Some(Arc::clone(&payload));
+                    let after = slot.stored_bytes();
+                    self.adjust_total_bytes(before, after);
+                    let subscribers = slot.tx.send(payload).unwrap_or(0);
+                    Ok(subscribers)
+                }
+            };
         }
-        if entry.is_expired(now) {
-            drop(entry);
-            self.channels.remove(channel_id);
-            return Ok(Vec::new());
+
+        match self.channels.entry(channel_id.to_string()) {
+            Entry::Vacant(vac) => {
+                let mut slot = ChannelSlot::new(now + self.config.default_ttl, None);
+                let item_exp = now + self.config.default_ttl;
+                slot.history.push_front(StoredEnvelope {
+                    id,
+                    json: Arc::clone(&payload),
+                    expires_at: item_exp,
+                });
+                slot.last_accessed = now;
+                slot.latest = Some(Arc::clone(&payload));
+                let after = slot.stored_bytes();
+                let subscribers = slot.tx.send(payload).unwrap_or(0);
+                vac.insert(slot);
+                self.adjust_total_bytes(0, after);
+                Ok(subscribers)
+            }
+            Entry::Occupied(mut occ) => {
+                if occ.get().is_expired(now) {
+                    if occ.get().guest.is_some() {
+                        let removed = occ.remove();
+                        self.adjust_total_bytes(removed.stored_bytes(), 0);
+                        return Err(StoreError::NotFound("guest channel expired"));
+                    }
+                    let slot = occ.get_mut();
+                    let before = slot.stored_bytes();
+                    slot.latest = None;
+                    slot.history.clear();
+                    self.adjust_total_bytes(before, 0);
+                }
+
+                let slot = occ.get_mut();
+                let before = slot.stored_bytes();
+                if let Some(ref g) = slot.guest {
+                    if payload.len() > self.config.max_guest_body_bytes {
+                        return Err(StoreError::PayloadTooLarge(
+                            "guest payload exceeds size limit",
+                        ));
+                    }
+                    if g.mode == GuestMode::ReadOnce && slot.latest.is_some() {
+                        return Err(StoreError::Forbidden(
+                            "read-once guest channel already populated",
+                        ));
+                    }
+                    slot.expires_at = g.expires_at;
+                } else {
+                    let item_exp = now + self.config.default_ttl;
+                    slot.expires_at = item_exp;
+                    slot.prune_history(now);
+                    slot.history.retain(|item| item.id != id);
+                    slot.history.push_front(StoredEnvelope {
+                        id,
+                        json: Arc::clone(&payload),
+                        expires_at: item_exp,
+                    });
+                    while slot.history.len() > self.config.max_history {
+                        slot.history.pop_back();
+                    }
+                    while slot.history.len() > 1
+                        && slot.history_bytes() > self.config.max_channel_bytes
+                    {
+                        slot.history.pop_back();
+                    }
+                }
+
+                slot.last_accessed = now;
+                slot.latest = Some(Arc::clone(&payload));
+                let after = slot.stored_bytes();
+                self.adjust_total_bytes(before, after);
+                let subscribers = slot.tx.send(payload).unwrap_or(0);
+                Ok(subscribers)
+            }
         }
-        entry.prune_history(now);
-        entry.last_accessed = now;
-        Ok(entry.history.iter().map(|e| e.json.clone()).collect())
+    }
+
+    pub fn history(&self, channel_id: &str) -> Result<Vec<Arc<String>>, StoreError> {
+        let now = Instant::now();
+        match self.channels.entry(channel_id.to_string()) {
+            Entry::Vacant(_) => Ok(Vec::new()),
+            Entry::Occupied(mut occ) => {
+                if occ.get().guest.is_some() {
+                    return Err(StoreError::Forbidden(
+                        "history is not available on guest channels",
+                    ));
+                }
+                if occ.get().is_expired(now) {
+                    let removed = occ.remove();
+                    self.adjust_total_bytes(removed.stored_bytes(), 0);
+                    return Ok(Vec::new());
+                }
+                let slot = occ.get_mut();
+                let pruned = slot.prune_history(now);
+                self.adjust_total_bytes(pruned, 0);
+                slot.last_accessed = now;
+                Ok(slot.history.iter().map(|e| Arc::clone(&e.json)).collect())
+            }
+        }
     }
 
     pub fn delete_history_item(&self, channel_id: &str, item_id: &str) -> Result<(), StoreError> {
@@ -301,10 +554,13 @@ impl AppState {
                 "history delete is not available on guest channels",
             ));
         }
+        let before = entry.stored_bytes();
         entry.prune_history(now);
         entry.history.retain(|e| e.id != item_id);
-        entry.latest = entry.history.front().map(|e| e.json.clone());
+        entry.latest = entry.history.front().map(|e| Arc::clone(&e.json));
         entry.last_accessed = now;
+        let after = entry.stored_bytes();
+        self.adjust_total_bytes(before, after);
         Ok(())
     }
 
@@ -318,55 +574,89 @@ impl AppState {
                 "history clear is not available on guest channels",
             ));
         }
+        let before = entry.stored_bytes();
         entry.history.clear();
         entry.latest = None;
         entry.last_accessed = now;
+        self.adjust_total_bytes(before, 0);
         Ok(())
     }
 
-    pub fn pull(&self, channel_id: &str, burn: bool) -> Result<Option<String>, StoreError> {
+    pub fn pull(&self, channel_id: &str, burn: bool) -> Result<Option<Arc<String>>, StoreError> {
+        self.pull_checked(channel_id, burn, false)
+    }
+
+    pub fn pull_checked(
+        &self,
+        channel_id: &str,
+        burn: bool,
+        guest_only: bool,
+    ) -> Result<Option<Arc<String>>, StoreError> {
         let now = Instant::now();
-        let mut destroy_after = false;
-        let result = {
-            let mut entry = match self.channels.get_mut(channel_id) {
-                Some(e) => e,
-                None => return Ok(None),
-            };
-            if entry.is_expired(now) {
-                let was_guest = entry.guest.is_some();
-                drop(entry);
-                self.channels.remove(channel_id);
-                if was_guest {
-                    return Err(StoreError::NotFound("guest channel expired"));
+        match self.channels.entry(channel_id.to_string()) {
+            Entry::Vacant(_) => {
+                if guest_only {
+                    Err(StoreError::NotFound("guest channel not found"))
+                } else {
+                    Ok(None)
                 }
-                return Ok(None);
             }
-            entry.last_accessed = now;
-
-            if let Some(ref g) = entry.guest {
-                match g.mode {
-                    GuestMode::WriteOnly => {
-                        return Err(StoreError::Forbidden("guest channel is write-only"));
+            Entry::Occupied(mut occ) => {
+                if guest_only && occ.get().guest.is_none() {
+                    return Err(StoreError::NotFound("guest channel not found"));
+                }
+                if occ.get().is_expired(now) {
+                    let was_guest = occ.get().guest.is_some();
+                    let removed = occ.remove();
+                    self.adjust_total_bytes(removed.stored_bytes(), 0);
+                    if was_guest || guest_only {
+                        return Err(StoreError::NotFound("guest channel expired"));
                     }
-                    GuestMode::ReadOnce => {
-                        let data = entry.latest.take();
-                        if data.is_some() {
-                            destroy_after = true;
+                    return Ok(None);
+                }
+
+                let guest_mode = occ.get().guest.as_ref().map(|g| g.mode);
+                if let Some(mode) = guest_mode {
+                    match mode {
+                        GuestMode::WriteOnly => {
+                            return Err(StoreError::Forbidden("guest channel is write-only"));
                         }
-                        data
+                        GuestMode::ReadOnce => {
+                            let slot = occ.get_mut();
+                            slot.last_accessed = now;
+                            let data = slot.latest.take();
+                            if data.is_some() {
+                                // Atomically remove the burned read-once channel while holding
+                                // the shard write lock to prevent post-burn POST/GET races.
+                                let removed = occ.remove();
+                                let old = removed.stored_bytes() + data.as_ref().map_or(0, |d| d.len());
+                                self.adjust_total_bytes(old, 0);
+                            }
+                            return Ok(data);
+                        }
                     }
                 }
-            } else if burn {
-                entry.latest.take()
-            } else {
-                entry.latest.clone()
-            }
-        };
 
-        if destroy_after {
-            self.channels.remove(channel_id);
+                let slot = occ.get_mut();
+                slot.last_accessed = now;
+                if burn {
+                    let before = slot.stored_bytes();
+                    let taken = slot.latest.take();
+                    if let Some(ref burned) = taken {
+                        // Also remove the burned envelope from history so GET /history
+                        // cannot still return it or resurrect it on delete_history_item.
+                        if slot.history.front().is_some_and(|f| Arc::ptr_eq(&f.json, burned) || f.json.as_str() == burned.as_str()) {
+                            slot.history.pop_front();
+                        }
+                    }
+                    let after = slot.stored_bytes();
+                    self.adjust_total_bytes(before, after);
+                    Ok(taken)
+                } else {
+                    Ok(slot.latest.clone())
+                }
+            }
         }
-        Ok(result)
     }
 
     pub fn subscribe(
@@ -374,81 +664,101 @@ impl AppState {
         channel_id: &str,
         owner_token: Option<&str>,
         guest_only: bool,
-    ) -> Result<(Option<String>, broadcast::Receiver<String>), StoreError> {
+    ) -> Result<Subscription, StoreError> {
         let now = Instant::now();
         if guest_only {
-            let mut entry = match self.channels.get_mut(channel_id) {
-                Some(e) => e,
-                None => return Err(StoreError::NotFound("guest channel not found")),
-            };
-            if entry.is_expired(now) {
-                let was_guest = entry.guest.is_some();
-                drop(entry);
-                if was_guest {
-                    self.channels.remove(channel_id);
+            return match self.channels.entry(channel_id.to_string()) {
+                Entry::Vacant(_) => Err(StoreError::NotFound("guest channel not found")),
+                Entry::Occupied(mut occ) => {
+                    if occ.get().is_expired(now) {
+                        let was_guest = occ.get().guest.is_some();
+                        if was_guest {
+                            let removed = occ.remove();
+                            self.adjust_total_bytes(removed.stored_bytes(), 0);
+                        }
+                        return Err(StoreError::NotFound("guest channel expired"));
+                    }
+                    let slot = occ.get_mut();
+                    let Some(ref g) = slot.guest else {
+                        return Err(StoreError::NotFound("guest channel not found"));
+                    };
+                    if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
+                        return Err(StoreError::Forbidden("invalid owner token"));
+                    }
+                    slot.last_accessed = now;
+                    let cached = slot.latest.clone();
+                    let rx = slot.tx.subscribe();
+                    Ok((cached, rx))
                 }
-                return Err(StoreError::NotFound("guest channel expired"));
-            }
-            let Some(ref g) = entry.guest else {
-                return Err(StoreError::NotFound("guest channel not found"));
             };
-            if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
-                return Err(StoreError::Forbidden("invalid owner token"));
-            }
-            entry.last_accessed = now;
-            let cached = entry.latest.clone();
-            let rx = entry.tx.subscribe();
-            return Ok((cached, rx));
         }
 
-        self.ensure_capacity(channel_id);
+        self.ensure_capacity(channel_id, 0);
 
-        let mut entry = self
-            .channels
-            .entry(channel_id.to_string())
-            .or_insert_with(|| ChannelSlot::new(now + self.config.default_ttl, None));
-
-        if entry.is_expired(now) {
-            if entry.guest.is_some() {
-                drop(entry);
-                self.channels.remove(channel_id);
-                return Err(StoreError::NotFound("guest channel expired"));
+        match self.channels.entry(channel_id.to_string()) {
+            Entry::Vacant(vac) => {
+                let mut slot = ChannelSlot::new(now + self.config.default_ttl, None);
+                slot.last_accessed = now;
+                let rx = slot.tx.subscribe();
+                vac.insert(slot);
+                Ok((None, rx))
             }
-            entry.latest = None;
-            entry.expires_at = now + self.config.default_ttl;
-        }
+            Entry::Occupied(mut occ) => {
+                if occ.get().is_expired(now) {
+                    if occ.get().guest.is_some() {
+                        let removed = occ.remove();
+                        self.adjust_total_bytes(removed.stored_bytes(), 0);
+                        return Err(StoreError::NotFound("guest channel expired"));
+                    }
+                    let slot = occ.get_mut();
+                    let before = slot.stored_bytes();
+                    slot.latest = None;
+                    slot.history.clear();
+                    slot.expires_at = now + self.config.default_ttl;
+                    self.adjust_total_bytes(before, 0);
+                }
 
-        if let Some(ref g) = entry.guest {
-            if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
-                return Err(StoreError::Forbidden("invalid owner token"));
+                let slot = occ.get_mut();
+                if let Some(ref g) = slot.guest {
+                    if !owner_token.is_some_and(|t| ct_eq(&g.owner_hash, &hash_token(t))) {
+                        return Err(StoreError::Forbidden("invalid owner token"));
+                    }
+                }
+                slot.last_accessed = now;
+                let cached = slot.latest.clone();
+                let rx = slot.tx.subscribe();
+                Ok((cached, rx))
             }
         }
-
-        entry.last_accessed = now;
-        let cached = entry.latest.clone();
-        let rx = entry.tx.subscribe();
-        Ok((cached, rx))
     }
 
     pub fn sweep_expired(&self) {
         let now = Instant::now();
+        let mut freed: usize = 0;
         self.channels.retain(|_, slot| {
             let expired = slot.is_expired(now);
             if expired && slot.guest.is_some() {
+                freed = freed.saturating_add(slot.stored_bytes());
                 return false;
             }
             // Keep non-guest slot if it still has active WS subscribers; just clear stale payload.
             if expired {
+                let bytes = slot.stored_bytes();
                 if slot.tx.receiver_count() > 0 {
                     slot.latest = None;
                     slot.history.clear();
+                    freed = freed.saturating_add(bytes);
                     return true;
                 }
+                freed = freed.saturating_add(bytes);
                 return false;
             }
-            slot.prune_history(now);
+            freed = freed.saturating_add(slot.prune_history(now));
             true
         });
+        if freed > 0 {
+            self.adjust_total_bytes(freed, 0);
+        }
         self.rate_limiter.sweep();
     }
 }

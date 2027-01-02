@@ -2,6 +2,7 @@
   "use strict";
 
   const MAX_TEXT_BYTES = 65536;
+  const CHANNEL_ID_RE = /^[A-Za-z0-9_-]{16,64}$/;
   const encoder = new TextEncoder();
   const SHARE_ENDED = "This share has ended.";
 
@@ -28,7 +29,11 @@
     }
 
     const { channel, key, mode } = parseFragment();
-    if (!channel || !key || (mode !== "w" && mode !== "r")) {
+    // Strip the raw AES key fragment from the address bar and browser session history.
+    if (window.location.hash && window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (!CHANNEL_ID_RE.test(channel) || !key || (mode !== "w" && mode !== "r")) {
       showError("Invalid or incomplete guest link. Ask the owner for a fresh QR code.");
       return;
     }
